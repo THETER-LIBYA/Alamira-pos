@@ -54,6 +54,7 @@ import {
   PersistedState,
   ROLE_PERMISSION_PRESETS,
   RolePresetKey,
+  StartFromZeroOptions,
 } from '../hooks/usePosStore';
 import {
   getBrowserNotificationPermission,
@@ -151,6 +152,7 @@ interface ErpModulesViewProps {
   onUpdateUserPermissions: (userId: string, patch: Partial<StoreUser>) => void;
   onUpdateSettings: (patch: Partial<CashierSettings>) => void;
   onImportBackup: (rawJson: string) => boolean;
+  onStartFromZero: (options: StartFromZeroOptions) => void;
   onResetAllData: () => void;
   pendingOfflineSync?: boolean;
   onTriggerTestNotification?: () => void;
@@ -166,6 +168,7 @@ interface ErpModulesViewProps {
   onSignInCloud?: (email: string, password: string) => Promise<boolean>;
   onSignUpCloud?: (email: string, password: string) => Promise<boolean>;
   onSignOutCloud?: () => Promise<void>;
+  onEndShiftAndLogout?: () => void;
 }
 
 const SectionBar: React.FC<{
@@ -216,6 +219,21 @@ interface LedgerRow {
   voucherId?: string;
 }
 
+function parseLedgerDateTime(dateStr: string, timeStr?: string): number {
+  const normalizedDate = (dateStr || '').trim().replace(/\//g, '-');
+  const baseMs = Date.parse(normalizedDate);
+  if (!Number.isFinite(baseMs)) return 0;
+  if (!timeStr) return baseMs;
+  const match = timeStr.match(/(\d{1,2}):(\d{2})\s*([صمAMPM]*)/i);
+  if (!match) return baseMs;
+  let hours = parseInt(match[1], 10);
+  const mins = parseInt(match[2], 10);
+  const period = (match[3] || '').trim().toUpperCase();
+  if ((period === 'م' || period === 'PM') && hours < 12) hours += 12;
+  if ((period === 'ص' || period === 'AM') && hours === 12) hours = 0;
+  return baseMs + (hours * 60 + mins) * 60 * 1000;
+}
+
 export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   section,
   fullState,
@@ -259,6 +277,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   onUpdateUserPermissions,
   onUpdateSettings,
   onImportBackup,
+  onStartFromZero,
   onResetAllData,
   pendingOfflineSync = false,
   onTriggerTestNotification,
@@ -274,6 +293,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   onSignInCloud,
   onSignUpCloud,
   onSignOutCloud,
+  onEndShiftAndLogout,
 }) => {
   const isOnline = useOnlineStatus();
   const [notifPerm, setNotifPerm] = useState(() => getBrowserNotificationPermission());
@@ -359,12 +379,57 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   );
   const [taxRatePctInput, setTaxRatePctInput] = useState(String(Math.round(settings.taxRate * 100)));
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cleanSlateModalMode, setCleanSlateModalMode] = useState<'full' | 'accounts_only' | null>(null);
+  const [zeroStockOnClean, setZeroStockOnClean] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const [cloudEmail, setCloudEmail] = useState('');
   const [cloudPassword, setCloudPassword] = useState('');
   const [cloudAuthMode, setCloudAuthMode] = useState<'signin' | 'signup'>('signin');
   const [cloudBusy, setCloudBusy] = useState(false);
+
+  // Sync local form fields when settings or catalogs change externally (reset / clean slate / cloud sync)
+  useEffect(() => {
+    setOpeningCashInput(String(settings.openingCash));
+    setStoreNameInput(settings.storeName);
+    setStoreSubtitleInput(settings.storeSubtitle);
+    setStorePhoneInput(settings.storePhone ?? '');
+    setStoreAddressInput(settings.storeAddress ?? '');
+    setInvoiceFooterNoteInput(settings.invoiceFooterNote ?? '');
+    setTaxRatePctInput(String(Math.round(settings.taxRate * 100)));
+  }, [
+    settings.openingCash,
+    settings.storeName,
+    settings.storeSubtitle,
+    settings.storePhone,
+    settings.storeAddress,
+    settings.invoiceFooterNote,
+    settings.taxRate,
+  ]);
+
+  useEffect(() => {
+    if (products.length === 0) {
+      setDmgProductId('');
+    } else if (!products.some((p) => p.id === dmgProductId)) {
+      setDmgProductId(products[0].id);
+    }
+  }, [products, dmgProductId]);
+
+  useEffect(() => {
+    if (customers.length === 0) {
+      setVchCustomerId('');
+    } else if (!customers.some((c) => c.id === vchCustomerId)) {
+      setVchCustomerId(customers.find((c) => c.balance > 0)?.id ?? customers[0].id);
+    }
+  }, [customers, vchCustomerId]);
+
+  useEffect(() => {
+    if (suppliers.length === 0) {
+      setVchSupplierId('other');
+    } else if (vchSupplierId !== 'other' && !suppliers.some((s) => s.id === vchSupplierId)) {
+      setVchSupplierId(suppliers.find((s) => s.balance > 0)?.id ?? suppliers[0].id);
+    }
+  }, [suppliers, vchSupplierId]);
 
   const productCategories = useMemo(() => {
     const set = new Set<string>(['الكل']);
@@ -639,6 +704,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         products={products}
         suppliers={suppliers}
         purchases={purchases}
+        vouchers={vouchers}
         onBackToSales={onBackToSales}
         onNavigate={onNavigate}
         onRecordMultiPurchase={onRecordMultiPurchase}
@@ -849,17 +915,30 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             <span>إتلاف كمية وخصمها من المخزون وصافي الربح</span>
           </div>
 
-          <select
-            value={selectedDmgProd?.id ?? ''}
-            onChange={(e) => setDmgProductId(e.target.value)}
-            className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
-          >
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (المتاح: {p.stock} · التكلفة: {formatMoney(p.costPrice)} د.ل)
-              </option>
-            ))}
-          </select>
+          {products.length === 0 ? (
+            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 text-center flex flex-col items-center gap-2">
+              <span className="text-[12px] text-[#8589B5]">لا توجد أصناف مسجلة في المخزون حالياً</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('inventory_cards')}
+                className="h-9 px-3 rounded-xl pos-gradient-primary text-white text-[11.5px] font-bold"
+              >
+                إضافة أصناف للمخزون
+              </button>
+            </div>
+          ) : (
+            <select
+              value={selectedDmgProd?.id ?? ''}
+              onChange={(e) => setDmgProductId(e.target.value)}
+              className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
+            >
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (المتاح: {p.stock} · التكلفة: {formatMoney(p.costPrice)} د.ل)
+                </option>
+              ))}
+            </select>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -1190,7 +1269,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     return (
       <div className="px-3.5 pt-3.5 pb-6">
         <SectionBar
-          title="حساب آخر اليوم (إقفال الخزينة)"
+          title="إنهاء الوردية وحساب آخر اليوم"
           onBack={onBackToSales}
           actions={
             <button
@@ -1337,12 +1416,27 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             placeholder="ملاحظات الإقفال (اختياري)"
             className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
           />
-          <button
-            type="submit"
-            className="h-11 rounded-2xl pos-gradient-primary text-white text-[13.5px] font-bold"
-          >
-            اعتماد وحفظ إقفال اليوم
-          </button>
+          <div className={`grid gap-2 ${onEndShiftAndLogout ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            <button
+              type="submit"
+              className="h-11 rounded-2xl pos-gradient-primary text-white text-[12.5px] font-bold px-3"
+            >
+              اعتماد وحفظ الإقفال
+            </button>
+            {onEndShiftAndLogout && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseEod(actualVal, eodNotes);
+                  setEodNotes('');
+                  onEndShiftAndLogout();
+                }}
+                className="h-11 rounded-2xl bg-[#171B46] text-white text-[12px] font-bold px-3"
+              >
+                إقفال الوردية وتسجيل خروج
+              </button>
+            )}
+          </div>
         </form>
 
         {eodClosings.length > 0 && (
@@ -1430,10 +1524,13 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         party: inv.customerName ?? 'عميل نقدي',
         date: inv.date,
         time: inv.time,
-        note: `مدفوع ${formatMoney(t.paidAmount)} د.ل`,
+        note:
+          t.remainingAmount > 0
+            ? `مدفوع ${formatMoney(t.paidAmount)} · آجل ${formatMoney(t.remainingAmount)} د.ل`
+            : `مدفوع بالكامل (${formatMoney(t.paidAmount)} د.ل)`,
         amount: t.grandTotal,
         direction: 'in',
-        sortKey: inv.createdAt || 0,
+        sortKey: inv.createdAt || parseLedgerDateTime(inv.date, inv.time),
       });
     }
 
@@ -1449,23 +1546,26 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         note: `${pur.items.length} أصناف · مسدد ${formatMoney(pur.paidAmount)}`,
         amount: pur.totalCost,
         direction: pur.isReturn ? 'in' : 'out',
-        sortKey: Date.parse(pur.date.replace(/\//g, '-')) || 0,
+        sortKey: parseLedgerDateTime(pur.date, pur.time),
       });
     }
 
     for (const ret of fullState.returns) {
+      const linkedInv = completedInvoices.find(
+        (i) => i.id === ret.invoiceId || i.number === ret.invoiceNumber
+      );
       allLedgerRows.push({
         id: `r-${ret.id}`,
         category: 'return',
         label: 'مرتجع مبيعات',
         reference: ret.invoiceNumber,
-        party: 'إرجاع مبيعات',
+        party: linkedInv?.customerName ?? 'عميل نقدي',
         date: ret.date,
         time: ret.time,
         note: ret.reason,
         amount: ret.refundTotal,
         direction: 'out',
-        sortKey: Date.parse(ret.date.replace(/\//g, '-')) || 0,
+        sortKey: parseLedgerDateTime(ret.date, ret.time),
       });
     }
 
@@ -1481,7 +1581,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         note: `${dmg.quantity} قطعة · ${dmg.reason}`,
         amount: dmg.totalLoss,
         direction: 'out',
-        sortKey: 0,
+        sortKey: parseLedgerDateTime(dmg.date, dmg.time),
       });
     }
 
@@ -1591,6 +1691,25 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               {netLedger >= 0 ? '+' : ''}
               {formatMoney(netLedger)}
             </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-3 py-2 flex items-center justify-between">
+            <span className="text-[#565A85] font-semibold">رصيد الخزينة الفعلي</span>
+            <span className="font-extrabold text-[#17182D] tabular-nums">
+              {formatMoney(financialSummary.cashDrawerBalance)} د.ل
+            </span>
+          </div>
+          <div className="rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-3 py-2 flex items-center justify-between">
+            <span className="text-[#565A85] font-semibold">صافي الربح</span>
+            <span
+              className={`font-extrabold tabular-nums ${
+                financialSummary.netProfit >= 0 ? 'text-[#159447]' : 'text-[#ED4545]'
+              }`}
+            >
+              {formatMoney(financialSummary.netProfit)} د.ل
+            </span>
           </div>
         </div>
 
@@ -1792,42 +1911,60 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </div>
 
           {cfg.type === 'receipt' ? (
-            <div>
-              <label className="block text-[11.5px] font-semibold text-[#565A85] mb-1">
-                اختر العميل (يخصم تلقائياً من رصيده الآجل)
-              </label>
-              <select
-                value={vchCustomerId}
-                onChange={(e) => setVchCustomerId(e.target.value)}
-                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
-              >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} (آجل: {formatMoney(c.balance)} د.ل)
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : cfg.type === 'payment' ? (
-            <div className="flex flex-col gap-2">
+            customers.length === 0 ? (
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#565A85] mb-1">
-                  اختر المورد (يخصم تلقائياً من مستحقاته)
+                  اسم العميل / دافع المبلغ (لا يوجد عملاء مسجلون)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={vchParty}
+                  onChange={(e) => setVchParty(e.target.value)}
+                  placeholder={cfg.partyPlaceholder}
+                  className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[#565A85] mb-1">
+                  اختر العميل (يخصم تلقائياً من رصيده الآجل)
                 </label>
                 <select
-                  value={vchSupplierId}
-                  onChange={(e) => setVchSupplierId(e.target.value)}
+                  value={vchCustomerId}
+                  onChange={(e) => setVchCustomerId(e.target.value)}
                   className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
                 >
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} (مستحق له: {formatMoney(s.balance)} د.ل)
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} (آجل: {formatMoney(c.balance)} د.ل)
                     </option>
                   ))}
-                  <option value="other">مستفيد آخر (إدخال يدوي)</option>
                 </select>
               </div>
-              {vchSupplierId === 'other' && (
+            )
+          ) : cfg.type === 'payment' ? (
+            <div className="flex flex-col gap-2">
+              {suppliers.length > 0 && (
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[#565A85] mb-1">
+                    اختر المورد (يخصم تلقائياً من مستحقاته)
+                  </label>
+                  <select
+                    value={vchSupplierId}
+                    onChange={(e) => setVchSupplierId(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} (مستحق له: {formatMoney(s.balance)} د.ل)
+                      </option>
+                    ))}
+                    <option value="other">مستفيد آخر (إدخال يدوي)</option>
+                  </select>
+                </div>
+              )}
+              {(suppliers.length === 0 || vchSupplierId === 'other') && (
                 <input
                   type="text"
                   required
@@ -2249,7 +2386,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                           {u.name}
                         </div>
                         <div className="text-[11px] text-[#8589B5] truncate tabular-nums">
-                          {u.role} · PIN: {u.pin} · {activePermCount}/11 صلاحيات
+                          {u.role} · PIN: •••• · {activePermCount}/11 صلاحيات
                         </div>
                       </div>
                     </div>
@@ -2538,16 +2675,16 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
 
       {/* Supabase Cloud Database & Multi-Device Sync Card */}
       <div className="bg-white rounded-[22px] p-3.5 border border-[#D3F3DF] pos-card-shadow flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E9F7EE] text-[#159447]">
               <Cloud className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[13.5px] font-bold text-[#17182D] truncate">
+              <div className="text-[13.5px] font-bold text-[#17182D] leading-snug">
                 قاعدة البيانات السحابية (Supabase)
               </div>
-              <div className="text-[10.5px] text-[#8589B5] truncate">
+              <div className="text-[10.5px] text-[#8589B5] leading-relaxed">
                 {supabaseConfigured
                   ? 'مزامنة تلقائية لحظية بين الأجهزة عبر 13 جدولاً'
                   : 'التخزين المحلي نشط — أضف متغيرات البيئة في Vercel للتفعيل'}
@@ -2958,43 +3095,186 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         )}
       </div>
 
-      <div className="bg-white rounded-[22px] p-3.5 border border-[#FEECEC] pos-card-shadow">
-        {confirmReset ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-bold text-[#ED4545]">
-              تأكيد إعادة تعيين كافة البيانات؟
-            </span>
-            <div className="flex gap-1.5">
+      {/* Clean Slate / Start From Zero & Demo Seed Reset */}
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#F7C6C6] pos-card-shadow flex flex-col gap-2.5">
+        <div className="flex items-start gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFF5F5] text-[#ED4545]">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-[13.5px] font-bold text-[#17182D]">
+              تنظيف المنظومة والبدء من الصفر
+            </div>
+            <div className="text-[11px] text-[#8589B5] leading-relaxed">
+              تصفير كافة الحسابات والخزينة والفواتير والسندات والبدء الفعلي برصيد 0.00 د.ل مع مزامنة فورية لـ Supabase.
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setZeroStockOnClean(false);
+            setCleanSlateModalMode('full');
+          }}
+          className="w-full h-11 rounded-xl bg-[#ED4545] text-white text-[12.5px] font-bold flex items-center justify-center gap-2 shadow-xs"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span>تنظيف المنظومة بالكامل (البدء من الصفر)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setZeroStockOnClean(false);
+            setCleanSlateModalMode('accounts_only');
+          }}
+          className="w-full h-10 rounded-xl bg-[#FFF5E8] border border-[#FED7AA] text-[#D97706] text-[12px] font-bold flex items-center justify-center gap-2"
+        >
+          <Scale className="h-4 w-4" />
+          <span>تصفير الحسابات والفواتير (مع إبقاء الأصناف والعملاء)</span>
+        </button>
+
+        <div className="pt-1 border-t border-[#F1F2FF]">
+          {confirmReset ? (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11.5px] font-bold text-[#565A85]">
+                تأكيد استعادة البيانات التجريبية؟
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetAllData();
+                    setConfirmReset(false);
+                  }}
+                  className="rounded-xl bg-[#633BFA] px-3 py-1.5 text-[11.5px] font-bold text-white"
+                >
+                  تأكيد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="rounded-xl bg-[#F1F2FF] px-3 py-1.5 text-[11.5px] font-bold text-[#211C50]"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="w-full h-9 rounded-xl bg-[#F8F9FF] text-[#565A85] text-[11.5px] font-bold flex items-center justify-center gap-1.5 hover:bg-[#F1F2FF]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>إعادة البيانات التجريبية الافتراضية</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Clean Slate Confirmation Modal */}
+      {cleanSlateModalMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-[2px] p-3"
+          onClick={() => setCleanSlateModalMode(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[410px] rounded-[26px] bg-white p-4 border border-[#F7C6C6] shadow-2xl flex flex-col gap-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FFF5F5] text-[#ED4545]">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-[14.5px] font-extrabold text-[#17182D]">
+                    {cleanSlateModalMode === 'full'
+                      ? 'تأكيد التنظيف الشامل (البدء من الصفر)'
+                      : 'تأكيد تصفير الحسابات والفواتير'}
+                  </h3>
+                  <p className="text-[11px] text-[#8589B5]">
+                    يُنصح بتصدير نسخة احتياطية JSON قبل التنفيذ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCleanSlateModalMode(null)}
+                className="h-8 w-8 rounded-full bg-[#F1F2FF] flex items-center justify-center text-[#565A85]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 text-[11.5px] text-[#565A85] flex flex-col gap-1.5">
+              <div className="font-bold text-[#17182D]">سيتم مسح وتصفير الآتي فوراً:</div>
+              <div>• كافة فواتير المبيعات والمسودات والمرتجعات (#000001 من جديد)</div>
+              <div>• فواتير المشتريات وسجلات التالف وإقفالات اليومية</div>
+              <div>• جميع السندات المالية (القبض والدفع والمصاريف والمسحوبات)</div>
+              <div>• تصفير الرصيد الافتتاحي للخزينة (0.00 د.ل) وكل الأرصدة</div>
+              {cleanSlateModalMode === 'full' ? (
+                <div className="font-bold text-[#ED4545]">
+                  • حذف كافة بطاقات الأصناف والعملاء والموردين بالكامل
+                </div>
+              ) : (
+                <div className="font-bold text-[#159447]">
+                  • الإبقاء على بطاقات الأصناف والعملاء والموردين مع تصفير ديونهم (0.00 د.ل)
+                </div>
+              )}
+              <div className="text-[#3155F5] font-semibold">
+                ✓ يتم الحفاظ على حسابات الموظفين ورموز PIN وهوية المتجر وإعدادات الطابعة.
+              </div>
+            </div>
+
+            {cleanSlateModalMode === 'accounts_only' && (
+              <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+                <div>
+                  <div className="text-[12.5px] font-bold text-[#17182D]">
+                    تصفير كميات المخزون أيضاً
+                  </div>
+                  <div className="text-[10.5px] text-[#8589B5]">
+                    ضبط كمية كل صنف إلى 0 للجرد من جديد
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={zeroStockOnClean}
+                  onChange={(e) => setZeroStockOnClean(e.target.checked)}
+                  className="h-5 w-5 accent-[#633BFA]"
+                />
+              </label>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
-                  onResetAllData();
-                  setConfirmReset(false);
+                  onStartFromZero({
+                    keepCatalog: cleanSlateModalMode === 'accounts_only',
+                    zeroStockWhenKeepingCatalog:
+                      cleanSlateModalMode === 'accounts_only' ? zeroStockOnClean : false,
+                  });
+                  setCleanSlateModalMode(null);
                 }}
-                className="rounded-xl bg-[#ED4545] px-3 py-1.5 text-[12px] font-bold text-white"
+                className="h-11 rounded-2xl bg-[#ED4545] text-white text-[13px] font-bold flex items-center justify-center gap-1.5"
               >
-                تأكيد
+                <Check className="h-4 w-4" />
+                <span>تأكيد التنظيف الآن</span>
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmReset(false)}
-                className="rounded-xl bg-[#F1F2FF] px-3 py-1.5 text-[12px] font-bold text-[#211C50]"
+                onClick={() => setCleanSlateModalMode(null)}
+                className="h-11 rounded-2xl bg-[#F1F2FF] text-[#211C50] text-[13px] font-bold"
               >
                 إلغاء
               </button>
             </div>
           </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="w-full h-10 rounded-xl bg-[#FFF5F5] text-[#ED4545] text-[12.5px] font-bold flex items-center justify-center gap-2"
-          >
-            <RotateCcw className="h-4 w-4" />
-            <span>إعادة ضبط النظام للبيانات الافتراضية</span>
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

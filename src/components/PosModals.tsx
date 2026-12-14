@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BadgePercent,
   Bell,
   BellRing,
@@ -12,7 +13,9 @@ import {
   ExternalLink,
   FileText,
   Info,
+  KeyRound,
   Layers,
+  LogOut,
   Phone,
   Plus,
   Printer,
@@ -2077,186 +2080,321 @@ export const StoreMenuModal: React.FC<{
   settings: CashierSettings;
   onUpdateSettings: (patch: Partial<CashierSettings>) => void;
   onNavigate?: (section: AppSection) => void;
+  onEndShift?: () => void;
+  onSwitchUserSession?: () => void;
+  onLogoutSession?: () => void;
+  onChangeOwnPin?: (
+    currentPin: string,
+    newPin: string
+  ) => { ok: true } | { ok: false; error: string };
   onClose: () => void;
 }> = ({
   settings,
   onUpdateSettings,
   onNavigate,
+  onEndShift,
+  onSwitchUserSession,
+  onLogoutSession,
+  onChangeOwnPin,
   onClose,
-}) => (
-  <ModalSheet title="إعدادات الكاشير والصلاحيات" onClose={onClose}>
-    <div className="flex flex-col gap-3.5">
-      <div className="rounded-2xl bg-[#1D1B4B] p-3.5 text-white flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-full bg-white border border-[#C89D28] overflow-hidden shrink-0">
-            <img
-              src="/logo.png"
-              alt={settings.storeName}
-              referrerPolicy="no-referrer"
-              className="h-full w-full rounded-full object-contain scale-[1.1]"
+}) => {
+  const [showPinForm, setShowPinForm] = useState(false);
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [pinFeedback, setPinFeedback] = useState<string | null>(null);
+
+  return (
+    <ModalSheet title="حساب الموظف وإدارة الوردية" onClose={onClose}>
+      <div className="flex flex-col gap-3.5">
+        <div className="rounded-2xl bg-[#1D1B4B] p-3.5 text-white flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-full bg-white border border-[#C89D28] overflow-hidden shrink-0">
+              <img
+                src="/logo.png"
+                alt={settings.storeName}
+                referrerPolicy="no-referrer"
+                className="h-full w-full rounded-full object-contain scale-[1.1]"
+              />
+            </div>
+            <div>
+              <div className="text-[14px] font-bold">{settings.cashierName}</div>
+              <div className="text-[11.5px] text-[#B9BDEB]">{settings.cashierRole}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ isOnline: !settings.isOnline })}
+            className={`rounded-xl px-2.5 py-1 text-[11px] font-bold ${
+              settings.isOnline
+                ? 'bg-[#159447] text-white'
+                : 'bg-white/15 text-[#D7D9FA]'
+            }`}
+          >
+            {settings.isOnline ? 'متصل' : 'غير متصل'}
+          </button>
+        </div>
+
+        {/* Session & Shift Quick Actions: End Shift, Switch User, Logout */}
+        {(onEndShift || onSwitchUserSession || onLogoutSession) && (
+          <div className="grid grid-cols-3 gap-2">
+            {onEndShift && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEndShift();
+                }}
+                className="min-h-[46px] rounded-2xl border border-[#FDE1B6] bg-[#FFFBF2] px-2 py-2 text-[#B45309] flex flex-col items-center justify-center gap-1 hover:bg-[#FEF3C7] active:scale-[0.98] transition-all"
+              >
+                <Wallet className="h-4 w-4" />
+                <span className="text-[11px] font-extrabold whitespace-nowrap">إنهاء الوردية</span>
+              </button>
+            )}
+
+            {onSwitchUserSession && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSwitchUserSession();
+                }}
+                className="min-h-[46px] rounded-2xl border border-[#D5DCFF] bg-[#F4F6FF] px-2 py-2 text-[#3155F5] flex flex-col items-center justify-center gap-1 hover:bg-[#E8ECFF] active:scale-[0.98] transition-all"
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+                <span className="text-[11px] font-extrabold whitespace-nowrap">تبديل المستخدم</span>
+              </button>
+            )}
+
+            {onLogoutSession && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLogoutSession();
+                }}
+                className="min-h-[46px] rounded-2xl border border-[#F7C6C6] bg-[#FFF5F5] px-2 py-2 text-[#D92D20] flex flex-col items-center justify-center gap-1 hover:bg-[#FEECEC] active:scale-[0.98] transition-all"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="text-[11px] font-extrabold whitespace-nowrap">تسجيل خروج</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Visibility Status Summary */}
+        <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
+          <div
+            className={`rounded-xl px-2 py-1.5 font-bold ${
+              settings.canViewHomeDashboard
+                ? 'bg-[#E9F7EE] text-[#159447]'
+                : 'bg-[#FFF5F5] text-[#ED4545]'
+            }`}
+          >
+            الرئيسية: {settings.canViewHomeDashboard ? 'ظاهرة' : 'مخفية'}
+          </div>
+          <div
+            className={`rounded-xl px-2 py-1.5 font-bold ${
+              settings.canViewProfits
+                ? 'bg-[#E9F7EE] text-[#159447]'
+                : 'bg-[#FFF5F5] text-[#ED4545]'
+            }`}
+          >
+            الأرباح: {settings.canViewProfits ? 'ظاهرة' : 'مخفية'}
+          </div>
+          <div
+            className={`rounded-xl px-2 py-1.5 font-bold ${
+              settings.canViewFinancials
+                ? 'bg-[#E9F7EE] text-[#159447]'
+                : 'bg-[#FFF5F5] text-[#ED4545]'
+            }`}
+          >
+            المالية: {settings.canViewFinancials ? 'ظاهرة' : 'مخفية'}
+          </div>
+        </div>
+
+        {/* Change Own PIN Toggle */}
+        {onChangeOwnPin && (
+          <div className="rounded-2xl border border-[#ECEEFF] bg-[#F8F9FF] p-3">
+            <button
+              type="button"
+              onClick={() => {
+                setShowPinForm((v) => !v);
+                setPinFeedback(null);
+              }}
+              className="w-full flex items-center justify-between text-[12.5px] font-bold text-[#211C50]"
+            >
+              <span className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[#633BFA]" />
+                <span>تغيير رمز الدخول السري (PIN)</span>
+              </span>
+              <span className="text-[11px] text-[#633BFA]">
+                {showPinForm ? 'إخفاء' : 'تعديل'}
+              </span>
+            </button>
+
+            {showPinForm && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = onChangeOwnPin(currentPin, newPin);
+                  if (res.ok) {
+                    setCurrentPin('');
+                    setNewPin('');
+                    setShowPinForm(false);
+                    setPinFeedback(null);
+                  } else {
+                    setPinFeedback(res.error);
+                  }
+                }}
+                className="mt-2.5 flex flex-col gap-2"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={currentPin}
+                    onChange={(e) => setCurrentPin(e.target.value)}
+                    placeholder="الرمز الحالي"
+                    required
+                    className="h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value)}
+                    placeholder="الرمز الجديد (4-8 أرقام)"
+                    required
+                    className="h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
+                  />
+                </div>
+                {pinFeedback && (
+                  <div className="text-[11px] font-bold text-[#D92D20]">{pinFeedback}</div>
+                )}
+                <button
+                  type="submit"
+                  className="h-9 rounded-xl pos-gradient-primary text-white text-[12px] font-bold"
+                >
+                  حفظ الرمز الجديد
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div>
+              <div className="text-[13px] font-bold text-[#17182D]">تعديل أسعار البيع</div>
+              <div className="text-[11px] text-[#8589B5]">
+                السماح بتغيير سعر الوحدة من الفاتورة أو البطاقة
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.allowPriceOverride}
+              onChange={(e) => onUpdateSettings({ allowPriceOverride: e.target.checked })}
+              className="h-5 w-5 accent-[#633BFA]"
             />
-          </div>
-          <div>
-            <div className="text-[14px] font-bold">{settings.cashierName}</div>
-            <div className="text-[11.5px] text-[#B9BDEB]">{settings.cashierRole}</div>
-          </div>
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div>
+              <div className="text-[13px] font-bold text-[#17182D]">البيع من مخزون سالب</div>
+              <div className="text-[11px] text-[#8589B5]">
+                السماح باعتماد الفاتورة عند نفاد الرصيد في المخزون
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.allowNegativeStock}
+              onChange={(e) => onUpdateSettings({ allowNegativeStock: e.target.checked })}
+              className="h-5 w-5 accent-[#633BFA]"
+            />
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div>
+              <div className="text-[13px] font-bold text-[#17182D]">منح الخصومات</div>
+              <div className="text-[11px] text-[#8589B5]">
+                السماح بإضافة خصم نسبة أو مبلغ على الفاتورة
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.allowDiscount}
+              onChange={(e) => onUpdateSettings({ allowDiscount: e.target.checked })}
+              className="h-5 w-5 accent-[#633BFA]"
+            />
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div>
+              <div className="text-[13px] font-bold text-[#17182D]">معالجة المرتجعات</div>
+              <div className="text-[11px] text-[#8589B5]">
+                السماح بإرجاع أصناف الفواتير المعتمدة للمخزون
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.allowReturns}
+              onChange={(e) => onUpdateSettings({ allowReturns: e.target.checked })}
+              className="h-5 w-5 accent-[#633BFA]"
+            />
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div>
+              <div className="text-[13px] font-bold text-[#17182D]">
+                احتساب الضريبة ({Math.round(settings.taxRate * 100)}%)
+              </div>
+              <div className="text-[11px] text-[#8589B5]">
+                تطبيق ضريبة القيمة المضافة تلقائياً على الفواتير
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.taxEnabled}
+              onChange={(e) => onUpdateSettings({ taxEnabled: e.target.checked })}
+              className="h-5 w-5 accent-[#633BFA]"
+            />
+          </label>
         </div>
-        <button
-          type="button"
-          onClick={() => onUpdateSettings({ isOnline: !settings.isOnline })}
-          className={`rounded-xl px-2.5 py-1 text-[11px] font-bold ${
-            settings.isOnline
-              ? 'bg-[#159447] text-white'
-              : 'bg-white/15 text-[#D7D9FA]'
-          }`}
-        >
-          {settings.isOnline ? 'متصل' : 'غير متصل'}
-        </button>
+
+        {onNavigate && (
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {settings.canManageUsers && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('users');
+                }}
+                className="h-10 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[12px] font-bold"
+              >
+                إدارة المستخدمين
+              </button>
+            )}
+            {settings.canManageSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('settings');
+                }}
+                className={`h-10 rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[12px] font-bold ${
+                  !settings.canManageUsers ? 'col-span-2' : ''
+                }`}
+              >
+                إعدادات النظام والبلوتوث
+              </button>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Visibility Status Pills */}
-      <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
-        <div
-          className={`rounded-xl px-2 py-1.5 font-bold ${
-            settings.canViewHomeDashboard
-              ? 'bg-[#E9F7EE] text-[#159447]'
-              : 'bg-[#FFF5F5] text-[#ED4545]'
-          }`}
-        >
-          الرئيسية: {settings.canViewHomeDashboard ? 'ظاهرة' : 'مخفية'}
-        </div>
-        <div
-          className={`rounded-xl px-2 py-1.5 font-bold ${
-            settings.canViewProfits
-              ? 'bg-[#E9F7EE] text-[#159447]'
-              : 'bg-[#FFF5F5] text-[#ED4545]'
-          }`}
-        >
-          الأرباح: {settings.canViewProfits ? 'ظاهرة' : 'مخفية'}
-        </div>
-        <div
-          className={`rounded-xl px-2 py-1.5 font-bold ${
-            settings.canViewFinancials
-              ? 'bg-[#E9F7EE] text-[#159447]'
-              : 'bg-[#FFF5F5] text-[#ED4545]'
-          }`}
-        >
-          المالية: {settings.canViewFinancials ? 'ظاهرة' : 'مخفية'}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
-            <div className="text-[13px] font-bold text-[#17182D]">تعديل أسعار البيع</div>
-            <div className="text-[11px] text-[#8589B5]">
-              السماح بتغيير سعر الوحدة من الفاتورة أو البطاقة
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.allowPriceOverride}
-            onChange={(e) => onUpdateSettings({ allowPriceOverride: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
-          />
-        </label>
-
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
-            <div className="text-[13px] font-bold text-[#17182D]">البيع من مخزون سالب</div>
-            <div className="text-[11px] text-[#8589B5]">
-              السماح باعتماد الفاتورة عند نفاد الرصيد في المخزون
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.allowNegativeStock}
-            onChange={(e) => onUpdateSettings({ allowNegativeStock: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
-          />
-        </label>
-
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
-            <div className="text-[13px] font-bold text-[#17182D]">منح الخصومات</div>
-            <div className="text-[11px] text-[#8589B5]">
-              السماح بإضافة خصم نسبة أو مبلغ على الفاتورة
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.allowDiscount}
-            onChange={(e) => onUpdateSettings({ allowDiscount: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
-          />
-        </label>
-
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
-            <div className="text-[13px] font-bold text-[#17182D]">معالجة المرتجعات</div>
-            <div className="text-[11px] text-[#8589B5]">
-              السماح بإرجاع أصناف الفواتير المعتمدة للمخزون
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.allowReturns}
-            onChange={(e) => onUpdateSettings({ allowReturns: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
-          />
-        </label>
-
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
-            <div className="text-[13px] font-bold text-[#17182D]">
-              احتساب الضريبة ({Math.round(settings.taxRate * 100)}%)
-            </div>
-            <div className="text-[11px] text-[#8589B5]">
-              تطبيق ضريبة القيمة المضافة تلقائياً على الفواتير
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.taxEnabled}
-            onChange={(e) => onUpdateSettings({ taxEnabled: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
-          />
-        </label>
-      </div>
-
-      {onNavigate && (
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          {settings.canManageUsers && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate('users');
-              }}
-              className="h-10 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[12px] font-bold"
-            >
-              إدارة المستخدمين
-            </button>
-          )}
-          {settings.canManageSettings && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate('settings');
-              }}
-              className={`h-10 rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[12px] font-bold ${
-                !settings.canManageUsers ? 'col-span-2' : ''
-              }`}
-            >
-              إعدادات النظام والبلوتوث
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  </ModalSheet>
-);
+    </ModalSheet>
+  );
+};
 
 /* 12. Bluetooth, Thermal Printer & External Barcode Scanner Hardware Center */
 export const HardwareCenterModal: React.FC<{

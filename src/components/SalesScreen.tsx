@@ -445,9 +445,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           <button
             type="button"
             onClick={() => onOpenPriceModal({ type: 'product', product: selectedProduct })}
-            disabled={!settings.allowPriceOverride}
+            disabled={!settings.allowPriceOverride || selectedProduct.id === 'empty'}
             title={settings.allowPriceOverride ? 'اضغط لتعديل السعر' : 'السعر'}
-            className="flex flex-col items-center justify-center px-2.5 border-r border-[#ECEEFF] shrink-0 group disabled:cursor-default"
+            className="flex flex-col items-center justify-center px-2.5 border-r border-[#ECEEFF] shrink-0 group disabled:cursor-default disabled:opacity-60"
           >
             <div className="flex items-center gap-1">
               <Tag className="h-3.5 w-3.5 text-[#3155F5] stroke-[2.2]" />
@@ -483,8 +483,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         {/* Right: Large Add Button */}
         <button
           type="button"
+          disabled={selectedProduct.id === 'empty'}
           onClick={() => onAddProductToInvoice(selectedProduct, selectedQty)}
-          className="pos-gradient-primary pos-purple-shadow h-12 rounded-[18px] px-4 text-white flex items-center justify-center gap-2 font-bold text-[15px] active:scale-[0.98] transition-transform"
+          className="pos-gradient-primary pos-purple-shadow h-12 rounded-[18px] px-4 text-white flex items-center justify-center gap-2 font-bold text-[15px] active:scale-[0.98] transition-transform disabled:opacity-50"
         >
           <ShoppingCart className="h-5 w-5 stroke-[2.2]" />
           <span>إضافة</span>

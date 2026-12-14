@@ -25,11 +25,14 @@ import {
   engineAddVoucher,
   engineApplyStocktaking,
   engineBulkAdjustPrices,
+  engineChangeUserPin,
   engineCloseEndOfDay,
   engineCompleteSale,
   engineDeleteCompletedInvoice,
+  engineDeleteCustomer,
   engineDeleteDamaged,
   engineDeleteEodClosing,
+  engineDeleteProduct,
   engineDeletePurchase,
   engineDeleteVoucher,
   engineGenerateMissingBarcodes,
@@ -37,8 +40,11 @@ import {
   engineProcessReturn,
   engineRecordDamaged,
   engineRecordMultiPurchase,
+  engineStartFromZero,
+  engineUpdateProduct,
   engineUpdatePurchase,
   engineUpdateVoucher,
+  engineVerifyPinAndLogin,
   formatCurrentDate,
   formatCurrentTime,
   formatMoney,
@@ -49,6 +55,7 @@ import {
   resolveProductPriceForQty,
   ROLE_PERMISSION_PRESETS,
   RolePresetKey,
+  StartFromZeroOptions,
   syncSettingsWithActiveUser,
 } from '../utils/posEngine';
 import type { User } from '@supabase/supabase-js';
@@ -86,6 +93,7 @@ export type {
   PersistedState,
   ProductProfitStat,
   RolePresetKey,
+  StartFromZeroOptions,
 } from '../utils/posEngine';
 
 const STORAGE_KEY = 'elite_pos_store_v3';
@@ -149,6 +157,7 @@ export function usePosStore() {
   >(isSupabaseConfigured ? 'syncing' : 'unconfigured');
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
+  const [isSessionUnlocked, setIsSessionUnlocked] = useState<boolean>(false);
 
   const hydratedFromServerRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
@@ -549,10 +558,7 @@ export function usePosStore() {
 
   const updateProduct = useCallback(
     (productId: string, patch: Partial<Product>) => {
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) => (p.id === productId ? { ...p, ...patch } : p)),
-      }));
+      setState((prev) => engineUpdateProduct(prev, productId, patch));
       showToast('تم تحديث بيانات الصنف بنجاح', 'success');
     },
     [showToast]
@@ -561,18 +567,11 @@ export function usePosStore() {
   const deleteProduct = useCallback(
     (productId: string) => {
       setState((prev) => {
-        const remaining = prev.products.filter((p) => p.id !== productId);
-        if (selectedProductId === productId && remaining[0]) {
-          setSelectedProductId(remaining[0].id);
+        const next = engineDeleteProduct(prev, productId);
+        if (selectedProductId === productId) {
+          setSelectedProductId(next.products[0]?.id ?? '');
         }
-        return {
-          ...prev,
-          products: remaining,
-          activeInvoice: {
-            ...prev.activeInvoice,
-            items: prev.activeInvoice.items.filter((i) => i.productId !== productId),
-          },
-        };
+        return next;
       });
       showToast('تم حذف الصنف من المخزون', 'info');
     },
@@ -651,14 +650,7 @@ export function usePosStore() {
 
   const deleteCustomer = useCallback(
     (customerId: string) => {
-      setState((prev) => ({
-        ...prev,
-        customers: prev.customers.filter((c) => c.id !== customerId),
-        activeInvoice:
-          prev.activeInvoice.customerId === customerId
-            ? { ...prev.activeInvoice, customerId: null, customerName: null }
-            : prev.activeInvoice,
-      }));
+      setState((prev) => engineDeleteCustomer(prev, customerId));
       showToast('تم حذف العميل', 'info');
     },
     [showToast]
@@ -1040,12 +1032,31 @@ export function usePosStore() {
         showToast(res.error, 'error');
         return false;
       }
+      skipNextSyncRef.current = true;
+      setSelectedProductId(res.nextState.products[0]?.id ?? '');
       setState(res.nextState);
-      fetch('/api/pos/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(res.nextState),
-      }).catch(() => {});
+      if (isSupabaseConfigured) {
+        setCloudStatus('syncing');
+        void resetSupabaseStoreToState(res.nextState)
+          .then(() => {
+            prevSyncedStateRef.current = res.nextState;
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+            setCloudStatus('connected');
+            setCloudError(null);
+          })
+          .catch((err) => {
+            setPendingOfflineSync(true);
+            setCloudStatus('error');
+            setCloudError(err instanceof Error ? err.message : 'فشل مزامنة النسخة الاحتياطية');
+          });
+      } else {
+        fetch('/api/pos/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(res.nextState),
+        }).catch(() => {});
+      }
       showToast('تم استيراد النسخة الاحتياطية ومزامنتها مع الخادم بنجاح', 'success');
       return true;
     },
@@ -1113,6 +1124,59 @@ export function usePosStore() {
       showToast(`تم التبديل إلى حساب "${normalized.name}" (${normalized.role})`, 'info');
     },
     [state.users, showToast]
+  );
+
+  const loginWithPin = useCallback(
+    (userId: string, pin: string): { ok: true } | { ok: false; error: string } => {
+      const res = engineVerifyPinAndLogin(latestStateRef.current, userId, pin);
+      if (!res.ok) return { ok: false, error: res.error };
+      setState(res.nextState);
+      setIsSessionUnlocked(true);
+      showToast(`مرحباً ${res.user.name} (${res.user.role})`, 'success');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const logoutSession = useCallback(
+    (reason?: string) => {
+      setIsSessionUnlocked(false);
+      showToast(reason || 'تم قفل الشاشة وتسجيل الخروج بنجاح', 'info');
+    },
+    [showToast]
+  );
+
+  const endShiftAndLogout = useCallback(() => {
+    const activeUserName = latestStateRef.current.settings.cashierName;
+    const notif = buildNotification({
+      title: `إنهاء وردية: ${activeUserName}`,
+      message: `تم إنهاء وتسليم الوردية وإغلاق الجلسة بنجاح.`,
+      type: 'system',
+      priority: 'info',
+    });
+    setState((prev) => ({
+      ...prev,
+      notifications: [notif, ...prev.notifications].slice(0, 80),
+    }));
+    setIsSessionUnlocked(false);
+    showToast(`تم إنهاء وردية ${activeUserName} وتسجيل الخروج`, 'success');
+  }, [showToast]);
+
+  const changeOwnPin = useCallback(
+    (currentPin: string, newPin: string): { ok: true } | { ok: false; error: string } => {
+      const currentState = latestStateRef.current;
+      const activeUser = currentState.users.find((u) => u.active) ?? currentState.users[0];
+      if (!activeUser) return { ok: false, error: 'لا يوجد حساب نشط حالياً' };
+      const res = engineChangeUserPin(currentState, activeUser.id, currentPin, newPin);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return { ok: false, error: res.error };
+      }
+      setState(res.nextState);
+      showToast('تم تغيير رمز الدخول السري بنجاح', 'success');
+      return { ok: true };
+    },
+    [showToast]
   );
 
   const updateUserPermissions = useCallback((userId: string, patch: Partial<StoreUser>) => {
@@ -1327,16 +1391,66 @@ export function usePosStore() {
     showToast('تم تسجيل الخروج من الحساب السحابي', 'info');
   }, [showToast]);
 
+  const startFromZero = useCallback(
+    (options: StartFromZeroOptions) => {
+      const clean = engineStartFromZero(latestStateRef.current, options);
+      skipNextSyncRef.current = true;
+      lastNotifIdRef.current = clean.notifications[0]?.id ?? null;
+      setSelectedProductId(clean.products[0]?.id ?? '');
+      setSelectedQty(1);
+      setState(clean);
+
+      if (isSupabaseConfigured) {
+        setCloudStatus('syncing');
+        void resetSupabaseStoreToState(clean)
+          .then(() => {
+            prevSyncedStateRef.current = clean;
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+            setCloudStatus('connected');
+            setCloudError(null);
+          })
+          .catch((err) => {
+            setPendingOfflineSync(true);
+            setCloudStatus('error');
+            setCloudError(err instanceof Error ? err.message : 'تعذر مزامنة التنظيف مع السحابة');
+          });
+      } else {
+        fetch('/api/pos/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(clean),
+        }).catch(() => {
+          setPendingOfflineSync(true);
+        });
+      }
+
+      showToast(
+        options.keepCatalog
+          ? 'تم تصفير الحسابات والفواتير والأرصدة بنجاح'
+          : 'تم تنظيف المنظومة بالكامل والبدء من الصفر (0.00 د.ل)',
+        'success'
+      );
+    },
+    [showToast]
+  );
+
   const resetAllData = useCallback(() => {
     const fresh = getDefaultSeedState();
     skipNextSyncRef.current = true;
+    lastNotifIdRef.current = fresh.notifications[0]?.id ?? null;
+    setSelectedProductId(fresh.products[0]?.id ?? '');
+    setSelectedQty(1);
     setState(fresh);
     if (isSupabaseConfigured) {
+      setCloudStatus('syncing');
       void resetSupabaseStoreToState(fresh)
         .then(() => {
           prevSyncedStateRef.current = fresh;
+          setPendingOfflineSync(false);
           setLastSyncedAt(Date.now());
           setCloudStatus('connected');
+          setCloudError(null);
         })
         .catch(() => {});
     } else {
@@ -1411,6 +1525,11 @@ export function usePosStore() {
     updateUser,
     deleteUser,
     switchActiveUser,
+    isSessionUnlocked,
+    loginWithPin,
+    logoutSession,
+    endShiftAndLogout,
+    changeOwnPin,
     updateUserPermissions,
     addProduct,
     adjustProductStock,
@@ -1424,6 +1543,7 @@ export function usePosStore() {
     clearAllNotifications,
     triggerTestNotification,
     clearActiveInvoice,
+    startFromZero,
     resetAllData,
   };
 }

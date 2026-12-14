@@ -408,7 +408,7 @@ export function mapSupabaseRowsToState(
         canManageSettings: toBool(sr.can_manage_settings, true),
         taxEnabled: toBool(sr.tax_enabled, true),
         taxRate: toNum(sr.tax_rate, 0.15),
-        openingCash: toNum(sr.opening_cash, 1500),
+        openingCash: toNum(sr.opening_cash, fallbackBase.settings.openingCash),
         soundAlerts: toBool(sr.sound_alerts, true),
         pushNotifications: toBool(sr.push_notifications, false),
         printerPaperWidth:

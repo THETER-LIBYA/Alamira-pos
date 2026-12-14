@@ -17,6 +17,7 @@ import {
   Landmark,
   LayoutGrid,
   Lock,
+  LogOut,
   PackageX,
   Receipt,
   Scale,
@@ -43,6 +44,9 @@ interface ErpSidebarDrawerProps {
   isOnline?: boolean;
   pendingOfflineSync?: boolean;
   onSelectSection: (section: AppSection) => void;
+  onEndShift?: () => void;
+  onSwitchUserSession?: () => void;
+  onLogoutSession?: () => void;
   onClose: () => void;
 }
 
@@ -123,7 +127,7 @@ const MENU_GROUPS: MenuGroup[] = [
     iconBg: 'bg-[#ECFDF5]',
     iconColor: 'text-[#159447]',
     children: [
-      { id: 'accounts_eod', label: 'حساب آخر اليوم', icon: Wallet, iconColor: 'text-[#D97706]' },
+      { id: 'accounts_eod', label: 'إنهاء الوردية / آخر اليوم', icon: Wallet, iconColor: 'text-[#D97706]' },
       { id: 'accounts_statement', label: 'كشف الحساب', icon: Scale, iconColor: 'text-[#3155F5]' },
       { id: 'accounts_payment', label: 'إيصال دفع', icon: ArrowUpFromLine, iconColor: 'text-[#ED4545]' },
       { id: 'accounts_receipt', label: 'إيصال قبض', icon: ArrowDownToLine, iconColor: 'text-[#159447]' },
@@ -165,6 +169,9 @@ export const ErpSidebarDrawer: React.FC<ErpSidebarDrawerProps> = ({
   isOnline = true,
   pendingOfflineSync = false,
   onSelectSection,
+  onEndShift,
+  onSwitchUserSession,
+  onLogoutSession,
   onClose,
 }) => {
   const [expandedGroup, setExpandedGroup] = useState<string>('sales');
@@ -380,8 +387,54 @@ export const ErpSidebarDrawer: React.FC<ErpSidebarDrawerProps> = ({
           })}
         </div>
 
-        {/* Footer PWA Install + Quick Sales Button */}
+        {/* Footer Shift Controls, PWA Install + Quick Sales Button */}
         <div className="border-t border-[#E1E4FC] bg-white p-3 flex flex-col gap-2 shrink-0">
+          {(onEndShift || onSwitchUserSession || onLogoutSession) && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {onEndShift && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEndShift();
+                  }}
+                  className="h-10 rounded-xl bg-[#FFFBF2] border border-[#FDE1B6] text-[#B45309] text-[10.5px] font-extrabold flex items-center justify-center gap-1 hover:bg-[#FEF3C7]"
+                >
+                  <Wallet className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">إنهاء الوردية</span>
+                </button>
+              )}
+
+              {onSwitchUserSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSwitchUserSession();
+                  }}
+                  className="h-10 rounded-xl bg-[#F4F6FF] border border-[#D5DCFF] text-[#3155F5] text-[10.5px] font-extrabold flex items-center justify-center gap-1 hover:bg-[#E8ECFF]"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">تبديل حساب</span>
+                </button>
+              )}
+
+              {onLogoutSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onLogoutSession();
+                  }}
+                  className="h-10 rounded-xl bg-[#FFF5F5] border border-[#F7C6C6] text-[#D92D20] text-[10.5px] font-extrabold flex items-center justify-center gap-1 hover:bg-[#FEECEC]"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">تسجيل خروج</span>
+                </button>
+              )}
+            </div>
+          )}
+
           <PWAInstallButton variant="card" />
           <button
             type="button"

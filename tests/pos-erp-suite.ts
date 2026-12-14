@@ -9,11 +9,14 @@ import {
   engineAddVoucher,
   engineApplyStocktaking,
   engineBulkAdjustPrices,
+  engineChangeUserPin,
   engineCloseEndOfDay,
   engineCompleteSale,
   engineDeleteCompletedInvoice,
+  engineDeleteCustomer,
   engineDeleteDamaged,
   engineDeleteEodClosing,
+  engineDeleteProduct,
   engineDeletePurchase,
   engineDeleteVoucher,
   engineGenerateMissingBarcodes,
@@ -21,8 +24,11 @@ import {
   engineProcessReturn,
   engineRecordDamaged,
   engineRecordMultiPurchase,
+  engineStartFromZero,
+  engineUpdateProduct,
   engineUpdatePurchase,
   engineUpdateVoucher,
+  engineVerifyPinAndLogin,
   generateLiveSmartAlerts,
   getDefaultSeedState,
   normalizeUserPermissions,
@@ -1229,6 +1235,263 @@ async function main() {
     assertClose(roundtripSummary.cashDrawerBalance, originalSummary.cashDrawerBalance, 'Supabase roundtrip cashDrawerBalance');
     assertClose(roundtripSummary.netProfit, originalSummary.netProfit, 'Supabase roundtrip netProfit');
     assertClose(roundtripSummary.inventoryValuation, originalSummary.inventoryValuation, 'Supabase roundtrip inventoryValuation');
+  });
+
+  /* ============================================================================
+   * 17. POS PIN Login Gate, User Switching & Self-Service PIN Update
+   * ============================================================================ */
+  await runTest('17. بوابة تسجيل الدخول برمز PIN وتبديل المستخدم وتغيير الرمز السري', () => {
+    let state = cloneSeed();
+    const admin = state.users[0];
+    const cashier = state.users[1];
+
+    // Wrong or empty PIN must fail
+    assert.equal(engineVerifyPinAndLogin(state, admin.id, '').ok, false);
+    assert.equal(engineVerifyPinAndLogin(state, admin.id, '9999').ok, false);
+    assert.equal(engineVerifyPinAndLogin(state, 'usr-unknown', '1234').ok, false);
+
+    // Log in as cashier with valid PIN -> switches active user and restricts permissions
+    const cashierLogin = engineVerifyPinAndLogin(state, cashier.id, cashier.pin);
+    assert.equal(cashierLogin.ok, true);
+    if (!cashierLogin.ok) return;
+    state = cashierLogin.nextState;
+
+    assert.equal(state.settings.cashierName, cashier.name);
+    assert.equal(state.settings.canViewProfits, false);
+    assert.equal(state.settings.canManageUsers, false);
+    assert.equal(state.settings.canManageSettings, false);
+    assert.equal(state.users.find((u) => u.id === cashier.id)!.active, true);
+    assert.equal(state.users.find((u) => u.id === admin.id)!.active, false);
+
+    // Switch back to admin via PIN -> restores full access
+    const adminLogin = engineVerifyPinAndLogin(state, admin.id, admin.pin);
+    assert.equal(adminLogin.ok, true);
+    if (!adminLogin.ok) return;
+    state = adminLogin.nextState;
+    assert.equal(state.settings.cashierName, admin.name);
+    assert.equal(state.settings.canViewProfits, true);
+    assert.equal(state.settings.canManageUsers, true);
+
+    // Self-service PIN change validation & persistence
+    assert.equal(engineChangeUserPin(state, admin.id, '0000', '5678').ok, false);
+    assert.equal(engineChangeUserPin(state, admin.id, admin.pin, '12').ok, false);
+    assert.equal(engineChangeUserPin(state, admin.id, admin.pin, 'abcd').ok, false);
+
+    const changeRes = engineChangeUserPin(state, admin.id, admin.pin, '5678');
+    assert.equal(changeRes.ok, true);
+    if (!changeRes.ok) return;
+    state = changeRes.nextState;
+
+    // Old PIN rejected, new PIN accepted
+    assert.equal(engineVerifyPinAndLogin(state, admin.id, admin.pin).ok, false);
+    assert.equal(engineVerifyPinAndLogin(state, admin.id, '5678').ok, true);
+  });
+
+  /* ============================================================================
+   * 18. Clean Slate / Start From Zero + Supabase Zero-Cash Roundtrip
+   * ============================================================================ */
+  await runTest('18. تنظيف المنظومة والبدء من الصفر (كامل / تصفير الحسابات فقط) ومزامنة 0.00 مع Supabase', () => {
+    const seeded = cloneSeed();
+
+    // Option A: Full clean slate (keepCatalog: false)
+    const fullClean = engineStartFromZero(seeded, { keepCatalog: false });
+    assert.equal(fullClean.products.length, 0);
+    assert.equal(fullClean.customers.length, 0);
+    assert.equal(fullClean.suppliers.length, 0);
+    assert.equal(fullClean.completedInvoices.length, 0);
+    assert.equal(fullClean.savedDrafts.length, 0);
+    assert.equal(fullClean.returns.length, 0);
+    assert.equal(fullClean.purchases.length, 0);
+    assert.equal(fullClean.damagedRecords.length, 0);
+    assert.equal(fullClean.vouchers.length, 0);
+    assert.equal(fullClean.eodClosings.length, 0);
+    assert.equal(fullClean.nextInvoiceSeq, 1);
+    assert.equal(fullClean.activeInvoice.number, '#000001');
+    assert.equal(fullClean.settings.openingCash, 0);
+    assert.equal(fullClean.users.length, seeded.users.length);
+
+    const zeroSummary = calculateFinancialSummary(fullClean);
+    assert.equal(zeroSummary.grossSales, 0);
+    assert.equal(zeroSummary.netSales, 0);
+    assert.equal(zeroSummary.totalTax, 0);
+    assert.equal(zeroSummary.netCogs, 0);
+    assert.equal(zeroSummary.netProfit, 0);
+    assert.equal(zeroSummary.cashDrawerBalance, 0);
+    assert.equal(zeroSummary.totalReceivables, 0);
+    assert.equal(zeroSummary.totalPayables, 0);
+    assert.equal(zeroSummary.inventoryValuation, 0);
+    assert.equal(zeroSummary.totalExpenses, 0);
+    assert.equal(zeroSummary.totalDamagedLoss, 0);
+
+    // Supabase roundtrip must preserve openingCash = 0 (not fallback to 1500)
+    const mappedZero = mapStateToSupabaseRows(fullClean, 'clean-store', 'dev-clean');
+    const restoredZero = mapSupabaseRowsToState({
+      settingsRow: mappedZero.settingsRow,
+      usersRows: mappedZero.usersRows,
+      productsRows: mappedZero.productsRows,
+      customersRows: mappedZero.customersRows,
+      suppliersRows: mappedZero.suppliersRows,
+      invoicesRows: mappedZero.invoicesRows,
+      returnsRows: mappedZero.returnsRows,
+      purchasesRows: mappedZero.purchasesRows,
+      damagedRows: mappedZero.damagedRows,
+      vouchersRows: mappedZero.vouchersRows,
+      eodRows: mappedZero.eodRows,
+      notificationsRows: mappedZero.notificationsRows,
+      syncMetaRow: mappedZero.syncMetaRow,
+    });
+    assert.equal(restoredZero.settings.openingCash, 0);
+    assert.equal(restoredZero.products.length, 0);
+    assert.equal(calculateFinancialSummary(restoredZero).cashDrawerBalance, 0);
+
+    // Option B: Keep catalog, reset financial accounts only
+    const acctOnlyKeepStock = engineStartFromZero(seeded, {
+      keepCatalog: true,
+      zeroStockWhenKeepingCatalog: false,
+    });
+    assert.equal(acctOnlyKeepStock.products.length, seeded.products.length);
+    assert.equal(acctOnlyKeepStock.customers.length, seeded.customers.length);
+    assert.equal(acctOnlyKeepStock.suppliers.length, seeded.suppliers.length);
+    assert.ok(acctOnlyKeepStock.customers.every((c) => c.balance === 0 && c.totalPurchases === 0));
+    assert.ok(acctOnlyKeepStock.suppliers.every((s) => s.balance === 0));
+    assert.equal(calculateFinancialSummary(acctOnlyKeepStock).cashDrawerBalance, 0);
+    assert.equal(calculateFinancialSummary(acctOnlyKeepStock).totalReceivables, 0);
+    assert.equal(calculateFinancialSummary(acctOnlyKeepStock).totalPayables, 0);
+
+    // Option B with zeroStockWhenKeepingCatalog: true
+    const acctOnlyZeroStock = engineStartFromZero(seeded, {
+      keepCatalog: true,
+      zeroStockWhenKeepingCatalog: true,
+    });
+    assert.ok(acctOnlyZeroStock.products.every((p) => p.stock === 0));
+    assert.equal(calculateFinancialSummary(acctOnlyZeroStock).inventoryValuation, 0);
+  });
+
+  /* ============================================================================
+   * 19. Product/Customer Draft Cascade & Full From-Zero End-to-End Cycle
+   * ============================================================================ */
+  await runTest('19. ترابط المسودات عند تعديل/حذف الأصناف والعملاء ودورة مالية كاملة من الصفر', () => {
+    const seeded = cloneSeed();
+    const p1 = seeded.products[0];
+    const cust1 = seeded.customers[0];
+
+    // Put product & customer in both activeInvoice and savedDrafts
+    seeded.activeInvoice = createBlankInvoice(126, 0.15);
+    let draftTestState = engineAddProductToInvoice(seeded, p1, 2);
+    draftTestState.activeInvoice.customerId = cust1.id;
+    draftTestState.activeInvoice.customerName = cust1.name;
+    draftTestState.savedDrafts = [
+      { ...draftTestState.activeInvoice, id: 'draft-cascade-1', status: 'saved' },
+    ];
+
+    // Update product name/cost -> cascades to activeInvoice and savedDrafts
+    draftTestState = engineUpdateProduct(draftTestState, p1.id, {
+      name: 'اسم محدث',
+      costPrice: 77,
+    });
+    assert.equal(draftTestState.activeInvoice.items[0].name, 'اسم محدث');
+    assert.equal(draftTestState.activeInvoice.items[0].costPrice, 77);
+    assert.equal(draftTestState.savedDrafts[0].items[0].name, 'اسم محدث');
+    assert.equal(draftTestState.savedDrafts[0].items[0].costPrice, 77);
+
+    // Delete customer -> clears from activeInvoice and savedDrafts
+    draftTestState = engineDeleteCustomer(draftTestState, cust1.id);
+    assert.equal(draftTestState.activeInvoice.customerId, null);
+    assert.equal(draftTestState.savedDrafts[0].customerId, null);
+
+    // Delete product -> removes from activeInvoice and savedDrafts
+    draftTestState = engineDeleteProduct(draftTestState, p1.id);
+    assert.equal(draftTestState.activeInvoice.items.length, 0);
+    assert.equal(draftTestState.savedDrafts[0].items.length, 0);
+
+    // Full clean-slate lifecycle from 0.00
+    let clean = engineStartFromZero(seeded, { keepCatalog: false });
+    clean.settings.openingCash = 1000;
+    clean.settings.taxEnabled = false;
+    clean.products = [
+      {
+        id: 'p-clean-1',
+        name: 'هاتف اختبار',
+        category: 'هواتف',
+        sku: 'PH-001',
+        barcode: '6281000000018',
+        price: 500,
+        costPrice: 300,
+        stock: 0,
+      },
+    ];
+    clean.suppliers = [{ id: 'sup-clean-1', name: 'مورد رئيسي', phone: '0911111111', balance: 0 }];
+    clean.customers = [
+      {
+        id: 'cust-clean-1',
+        name: 'عميل فعلي',
+        phone: '0922222222',
+        balance: 0,
+        totalPurchases: 0,
+        createdAt: '2026/12/14',
+      },
+    ];
+
+    // 1. Purchase 10 units @ 300 = 3000; pay 1000 from cash drawer, 2000 payable
+    const pur = engineRecordMultiPurchase(clean, {
+      supplierId: 'sup-clean-1',
+      supplierName: 'مورد رئيسي',
+      items: [{ productId: 'p-clean-1', name: 'هاتف اختبار', quantity: 10, unitCost: 300 }],
+      paidAmount: 1000,
+      withdrawFromCash: true,
+      isPaid: false,
+    });
+    assert.equal(pur.ok, true);
+    if (!pur.ok) return;
+    clean = pur.nextState;
+
+    // 2. Partial-paid sale: 4 units @ 500 = 2000; customer pays 1200 cash, 800 on credit
+    clean = engineAddProductToInvoice(clean, clean.products[0], 4);
+    clean.activeInvoice.customerId = 'cust-clean-1';
+    clean.activeInvoice.customerName = 'عميل فعلي';
+    clean.activeInvoice.paymentMethod = 'cash';
+    clean.activeInvoice.hasCustomPaid = true;
+    clean.activeInvoice.paidAmount = 1200;
+    const sale = engineCompleteSale(clean);
+    assert.equal(sale.ok, true);
+    if (!sale.ok) return;
+    clean = sale.nextState;
+
+    // 3. Collect 500 from customer via receipt voucher -> customer balance 300
+    const rec = engineAddVoucher(clean, 'receipt', 500, 'عميل فعلي', 'سداد جزء', 'cust-clean-1');
+    assert.equal(rec.ok, true);
+    if (!rec.ok) return;
+    clean = rec.nextState;
+
+    // 4. Pay 700 to supplier via payment voucher -> supplier balance 1300
+    const pay = engineAddVoucher(clean, 'payment', 700, 'مورد رئيسي', 'دفعة للمورد', undefined, 'sup-clean-1');
+    assert.equal(pay.ok, true);
+    if (!pay.ok) return;
+    clean = pay.nextState;
+
+    // 5. Operating expense 100
+    const exp = engineAddVoucher(clean, 'expense', 100, 'كهرباء', 'فاتورة');
+    assert.equal(exp.ok, true);
+    if (!exp.ok) return;
+    clean = exp.nextState;
+
+    // 6. Damaged 1 unit (cost 300) -> stock goes 6 -> 5
+    const dmg = engineRecordDamaged(clean, 'p-clean-1', 1, 'كسر شاشة');
+    assert.equal(dmg.ok, true);
+    if (!dmg.ok) return;
+    clean = dmg.nextState;
+
+    const finalSum = calculateFinancialSummary(clean);
+    // Cash: 1000 opening - 1000 purchase + 1200 sale + 500 receipt - 700 supplierPay - 100 expense = 900
+    assertClose(finalSum.cashDrawerBalance, 900, 'clean lifecycle cashDrawerBalance');
+    // Receivables: 800 remaining - 500 receipt = 300
+    assertClose(finalSum.totalReceivables, 300, 'clean lifecycle totalReceivables');
+    // Payables: 2000 remaining - 700 supplierPay = 1300
+    assertClose(finalSum.totalPayables, 1300, 'clean lifecycle totalPayables');
+    // Inventory: 5 units * 300 = 1500
+    assertClose(finalSum.inventoryValuation, 1500, 'clean lifecycle inventoryValuation');
+    // Net Profit: 2000 sales - 1200 cogs - 100 expense - 300 damaged = 400
+    assertClose(finalSum.netProfit, 400, 'clean lifecycle netProfit');
   });
 
   const passedCount = results.filter((r) => r.passed).length;

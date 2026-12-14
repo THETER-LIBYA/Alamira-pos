@@ -4,6 +4,7 @@ import { ErpModulesView } from './components/ErpModulesView';
 import { ErpSidebarDrawer } from './components/ErpSidebarDrawer';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { PosHeader } from './components/PosHeader';
+import { PosLoginScreen } from './components/PosLoginScreen';
 import {
   PWAInstallButton,
   PWAUpdateAndOfflineBar,
@@ -115,6 +116,11 @@ export default function App() {
     updateUser,
     deleteUser,
     switchActiveUser,
+    isSessionUnlocked,
+    loginWithPin,
+    logoutSession,
+    endShiftAndLogout,
+    changeOwnPin,
     updateUserPermissions,
     addProduct,
     adjustProductStock,
@@ -128,6 +134,7 @@ export default function App() {
     clearAllNotifications,
     triggerTestNotification,
     clearActiveInvoice,
+    startFromZero,
     resetAllData,
   } = usePosStore();
 
@@ -233,6 +240,44 @@ export default function App() {
       }
     }
   };
+
+  const handleEndShiftAction = () => {
+    if (canAccessSection(state.settings, 'accounts_eod')) {
+      setActiveSection('accounts_eod');
+      return;
+    }
+    endShiftAndLogout();
+  };
+
+  if (!isSessionUnlocked) {
+    return (
+      <>
+        {toast && (
+          <div className="pointer-events-none fixed top-4 left-1/2 z-50 w-[90%] max-w-[390px] -translate-x-1/2">
+            <div
+              className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
+                toast.type === 'error'
+                  ? 'bg-[#ED4545]'
+                  : toast.type === 'success'
+                  ? 'bg-[#159447]'
+                  : 'bg-[#211C50]'
+              }`}
+            >
+              {toast.message}
+            </div>
+          </div>
+        )}
+        <PosLoginScreen
+          users={state.users}
+          settings={state.settings}
+          isOnline={isOnline}
+          cloudStatus={cloudStatus}
+          supabaseConfigured={isSupabaseConfigured}
+          onAttemptLogin={loginWithPin}
+        />
+      </>
+    );
+  }
 
   return (
     <div dir="rtl" className="min-h-dvh w-full bg-[#E7E9FB] flex justify-center">
@@ -423,6 +468,7 @@ export default function App() {
                 onUpdateUserPermissions={updateUserPermissions}
                 onUpdateSettings={updateSettings}
                 onImportBackup={importStateBackup}
+                onStartFromZero={startFromZero}
                 onResetAllData={resetAllData}
                 pendingOfflineSync={pendingOfflineSync}
                 onTriggerTestNotification={triggerTestNotification}
@@ -438,6 +484,7 @@ export default function App() {
                 onSignInCloud={signInCloud}
                 onSignUpCloud={signUpCloud}
                 onSignOutCloud={signOutCloud}
+                onEndShiftAndLogout={endShiftAndLogout}
               />
             )}
         </main>
@@ -454,6 +501,9 @@ export default function App() {
           isOnline={isOnline}
           pendingOfflineSync={pendingOfflineSync}
           onSelectSection={handleSidebarSelect}
+          onEndShift={handleEndShiftAction}
+          onSwitchUserSession={() => logoutSession('اختر المستخدم الجديد وأدخل رمز الدخول')}
+          onLogoutSession={() => logoutSession()}
           onClose={() => setSidebarOpen(false)}
         />
 
@@ -588,6 +638,10 @@ export default function App() {
             settings={state.settings}
             onUpdateSettings={updateSettings}
             onNavigate={handleSidebarSelect}
+            onEndShift={handleEndShiftAction}
+            onSwitchUserSession={() => logoutSession('اختر المستخدم الجديد وأدخل رمز الدخول')}
+            onLogoutSession={() => logoutSession()}
+            onChangeOwnPin={changeOwnPin}
             onClose={() => setModal(null)}
           />
         )}

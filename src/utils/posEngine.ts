@@ -21,6 +21,7 @@ import {
   DamagedRecord,
   EodClosingRecord,
   Invoice,
+  InvoiceItem,
   InvoiceTotals,
   NotificationItem,
   NotificationPriority,
@@ -1700,5 +1701,236 @@ export function engineGenerateMissingBarcodes(state: PersistedState): {
   };
 }
 
+export function engineVerifyPinAndLogin(
+  state: PersistedState,
+  userId: string,
+  pin: string
+): { ok: true; user: StoreUser; nextState: PersistedState } | { ok: false; error: string } {
+  const target = state.users.find((u) => u.id === userId);
+  if (!target) {
+    return { ok: false, error: 'الحساب المحدد غير موجود' };
+  }
 
+  const entered = pin.trim();
+  if (!entered) {
+    return { ok: false, error: 'يرجى إدخال رمز الدخول السري (PIN)' };
+  }
 
+  if (entered !== target.pin.trim()) {
+    return { ok: false, error: 'رمز الدخول (PIN) غير صحيح، يرجى المحاولة مرة أخرى' };
+  }
+
+  const normalized = normalizeUserPermissions(target);
+  const users = state.users.map((u) => ({
+    ...normalizeUserPermissions(u),
+    active: u.id === target.id,
+  }));
+
+  const notif = buildNotification({
+    title: `تسجيل دخول: ${normalized.name}`,
+    message: `تم بدء الجلسة بصلاحيات (${normalized.role}).`,
+    type: 'system',
+    priority: 'info',
+  });
+
+  return {
+    ok: true,
+    user: normalized,
+    nextState: {
+      ...state,
+      users,
+      settings: syncSettingsWithActiveUser(state.settings, normalized),
+      notifications: prependNotifications(state.notifications, notif),
+    },
+  };
+}
+
+export function engineChangeUserPin(
+  state: PersistedState,
+  userId: string,
+  currentPin: string,
+  newPin: string
+): { ok: true; nextState: PersistedState } | { ok: false; error: string } {
+  const target = state.users.find((u) => u.id === userId);
+  if (!target) {
+    return { ok: false, error: 'المستخدم غير موجود' };
+  }
+
+  if (currentPin.trim() !== target.pin.trim()) {
+    return { ok: false, error: 'الرمز الحالي غير صحيح' };
+  }
+
+  const cleanNew = newPin.trim();
+  if (!/^\d{4,8}$/.test(cleanNew)) {
+    return { ok: false, error: 'يجب أن يتكون الرمز الجديد من 4 إلى 8 أرقام' };
+  }
+
+  const users = state.users.map((u) =>
+    u.id === userId ? normalizeUserPermissions({ ...u, pin: cleanNew }) : u
+  );
+
+  const notif = buildNotification({
+    title: 'تحديث رمز الدخول السري',
+    message: `تم تغيير رمز الدخول الخاص بالحساب "${target.name}" بنجاح.`,
+    type: 'system',
+    priority: 'success',
+  });
+
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      users,
+      notifications: prependNotifications(state.notifications, notif),
+    },
+  };
+}
+
+export interface StartFromZeroOptions {
+  keepCatalog: boolean;
+  zeroStockWhenKeepingCatalog?: boolean;
+}
+
+export function engineStartFromZero(
+  state: PersistedState,
+  options: StartFromZeroOptions
+): PersistedState {
+  const { keepCatalog, zeroStockWhenKeepingCatalog = false } = options;
+
+  const preservedUsers =
+    state.users.length > 0
+      ? state.users.map((u) => normalizeUserPermissions(u))
+      : INITIAL_USERS.map((u) => normalizeUserPermissions(u));
+
+  const activeUser = preservedUsers.find((u) => u.active) ?? preservedUsers[0];
+  const baseSettings = syncSettingsWithActiveUser(
+    {
+      ...state.settings,
+      openingCash: 0,
+    },
+    activeUser
+  );
+
+  const nextProducts: Product[] = keepCatalog
+    ? state.products.map((p) => {
+        const nextStock = zeroStockWhenKeepingCatalog ? 0 : Math.max(0, p.stock);
+        return {
+          ...p,
+          stock: nextStock,
+        };
+      })
+    : [];
+
+  const nextCustomers: Customer[] = keepCatalog
+    ? state.customers.map((c) => ({
+        ...c,
+        balance: 0,
+        totalPurchases: 0,
+      }))
+    : [];
+
+  const nextSuppliers: Supplier[] = keepCatalog
+    ? state.suppliers.map((s) => ({
+        ...s,
+        balance: 0,
+      }))
+    : [];
+
+  const cleanNotif = buildNotification({
+    title: keepCatalog
+      ? 'تم تصفير الحسابات والفواتير بنجاح'
+      : 'تم تنظيف المنظومة بالكامل والبدء من الصفر',
+    message: keepCatalog
+      ? 'تم مسح كافة الفواتير والسندات والمرتجعات وتصفير أرصدة العملاء والموردين والخزينة مع الإبقاء على البطاقات.'
+      : 'المنظومة الآن نظيفة وجاهزة للعمل الفعلي برصيد 0.00 د.ل وبداية ترقيم #000001.',
+    type: 'system',
+    priority: 'success',
+    actionSection: 'home',
+    actionLabel: 'الرئيسية',
+  });
+
+  return {
+    products: nextProducts,
+    customers: nextCustomers,
+    suppliers: nextSuppliers,
+    activeInvoice: createBlankInvoice(1, baseSettings.taxRate),
+    savedDrafts: [],
+    completedInvoices: [],
+    returns: [],
+    purchases: [],
+    damagedRecords: [],
+    vouchers: [],
+    eodClosings: [],
+    users: preservedUsers,
+    settings: baseSettings,
+    notifications: [cleanNotif],
+    nextInvoiceSeq: 1,
+  };
+}
+
+export function engineUpdateProduct(
+  state: PersistedState,
+  productId: string,
+  patch: Partial<Product>
+): PersistedState {
+  const products = state.products.map((p) => (p.id === productId ? { ...p, ...patch } : p));
+  const syncItems = (items: InvoiceItem[]): InvoiceItem[] =>
+    items.map((item) => {
+      if (item.productId !== productId) return item;
+      return {
+        ...item,
+        name: patch.name !== undefined ? patch.name : item.name,
+        category: patch.category !== undefined ? patch.category : item.category,
+        sku: patch.sku !== undefined ? patch.sku : item.sku,
+        costPrice: patch.costPrice !== undefined ? patch.costPrice : item.costPrice,
+      };
+    });
+
+  return {
+    ...state,
+    products,
+    activeInvoice: {
+      ...state.activeInvoice,
+      items: syncItems(state.activeInvoice.items),
+    },
+    savedDrafts: state.savedDrafts.map((d) => ({
+      ...d,
+      items: syncItems(d.items),
+    })),
+  };
+}
+
+export function engineDeleteProduct(
+  state: PersistedState,
+  productId: string
+): PersistedState {
+  return {
+    ...state,
+    products: state.products.filter((p) => p.id !== productId),
+    activeInvoice: {
+      ...state.activeInvoice,
+      items: state.activeInvoice.items.filter((i) => i.productId !== productId),
+    },
+    savedDrafts: state.savedDrafts.map((d) => ({
+      ...d,
+      items: d.items.filter((i) => i.productId !== productId),
+    })),
+  };
+}
+
+export function engineDeleteCustomer(
+  state: PersistedState,
+  customerId: string
+): PersistedState {
+  return {
+    ...state,
+    customers: state.customers.filter((c) => c.id !== customerId),
+    activeInvoice:
+      state.activeInvoice.customerId === customerId
+        ? { ...state.activeInvoice, customerId: null, customerName: null }
+        : state.activeInvoice,
+    savedDrafts: state.savedDrafts.map((d) =>
+      d.customerId === customerId ? { ...d, customerId: null, customerName: null } : d
+    ),
+  };
+}

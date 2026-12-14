@@ -994,8 +994,22 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       {/* Product Cards List */}
       <div className="flex flex-col gap-2.5">
         {filtered.length === 0 ? (
-          <div className="bg-white rounded-[20px] p-6 border border-[#E1E4FC] text-center text-[13px] text-[#8589B5]">
-            لا توجد أصناف مطابقة
+          <div className="bg-white rounded-[20px] p-6 border border-[#E1E4FC] text-center flex flex-col items-center gap-2.5">
+            <span className="text-[13px] font-semibold text-[#8589B5]">
+              {products.length === 0
+                ? 'لا توجد أصناف مسجلة في المخزون بعد — ابدأ بإضافة صنفك الأول'
+                : 'لا توجد أصناف مطابقة للبحث'}
+            </span>
+            {products.length === 0 && (
+              <button
+                type="button"
+                onClick={resetFormToNew}
+                className="h-10 px-4 rounded-xl pos-gradient-primary text-white text-[12.5px] font-bold flex items-center gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إضافة صنف جديد</span>
+              </button>
+            )}
           </div>
         ) : (
           filtered.map((p) => (

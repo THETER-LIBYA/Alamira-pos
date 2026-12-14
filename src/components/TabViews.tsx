@@ -155,8 +155,14 @@ export const CustomersTabView: React.FC<{
       (v) => v.type === 'receipt' && v.customerId === statementCustomer.id
     );
     const custReturns = returns.filter((r) => r.customerId === statementCustomer.id);
-    return { custInvoices, custReceipts, custReturns };
-  }, [statementCustomer, completedInvoices, vouchers, returns]);
+    const paidAtSale = custInvoices.reduce(
+      (s, inv) => s + calculateInvoiceTotals(inv, taxEnabled).paidAmount,
+      0
+    );
+    const receiptsTotal = custReceipts.reduce((s, r) => s + r.amount, 0);
+    const creditReturnsTotal = custReturns.reduce((s, r) => s + (r.creditReduced ?? 0), 0);
+    return { custInvoices, custReceipts, custReturns, paidAtSale, receiptsTotal, creditReturnsTotal };
+  }, [statementCustomer, completedInvoices, vouchers, returns, taxEnabled]);
 
   return (
     <div className="flex flex-col gap-3 px-3.5 pt-3.5 pb-6">
@@ -281,7 +287,9 @@ export const CustomersTabView: React.FC<{
       <div className="flex flex-col gap-2.5">
         {filtered.length === 0 ? (
           <div className="bg-white rounded-[20px] p-6 border border-[#E1E4FC] text-center text-[13px] text-[#8589B5]">
-            لا يوجد عملاء مطابقين للبحث
+            {customers.length === 0
+              ? 'لا يوجد عملاء مسجلون بعد — أضف عميلك الأول من زر "إضافة عميل"'
+              : 'لا يوجد عملاء مطابقون للبحث'}
           </div>
         ) : (
           filtered.map((c) =>
@@ -545,17 +553,23 @@ export const CustomersTabView: React.FC<{
             </div>
 
             <div className="p-4 overflow-y-auto pos-scroll flex flex-col gap-3">
-              <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="grid grid-cols-2 gap-2 text-center">
                 <div className="rounded-2xl bg-[#F8F9FF] border border-[#ECEEFF] p-2">
-                  <div className="text-[10.5px] text-[#8589B5]">المشتريات</div>
+                  <div className="text-[10.5px] text-[#8589B5]">إجمالي المشتريات</div>
                   <div className="text-[13px] font-extrabold text-[#17182D] tabular-nums">
                     {formatMoney(statementCustomer.totalPurchases)}
                   </div>
                 </div>
+                <div className="rounded-2xl bg-[#EEF2FF] p-2">
+                  <div className="text-[10.5px] text-[#3155F5]">المدفوع بالفواتير</div>
+                  <div className="text-[13px] font-extrabold text-[#3155F5] tabular-nums">
+                    {formatMoney(statementData.paidAtSale)}
+                  </div>
+                </div>
                 <div className="rounded-2xl bg-[#E9F7EE] p-2">
-                  <div className="text-[10.5px] text-[#159447]">سندات القبض</div>
+                  <div className="text-[10.5px] text-[#159447]">سندات القبض والمرتجع</div>
                   <div className="text-[13px] font-extrabold text-[#159447] tabular-nums">
-                    {formatMoney(statementData.custReceipts.reduce((s, r) => s + r.amount, 0))}
+                    {formatMoney(statementData.receiptsTotal + statementData.creditReturnsTotal)}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#FFF5E8] p-2">
@@ -570,6 +584,13 @@ export const CustomersTabView: React.FC<{
                 <div className="text-[12px] font-bold text-[#565A85]">
                   حركات العميل ({statementData.custInvoices.length + statementData.custReceipts.length + statementData.custReturns.length})
                 </div>
+                {statementData.custInvoices.length === 0 &&
+                  statementData.custReceipts.length === 0 &&
+                  statementData.custReturns.length === 0 && (
+                    <div className="rounded-2xl border border-[#ECEEFF] p-4 text-center text-[12px] text-[#8589B5]">
+                      لا توجد حركات مسجلة لهذا العميل حتى الآن
+                    </div>
+                  )}
                 {statementData.custInvoices.map((inv) => {
                   const t = calculateInvoiceTotals(inv, taxEnabled);
                   return (
@@ -725,7 +746,14 @@ export const ReportsTabView: React.FC<{
 
     for (const inv of completedInvoices) {
       const t = calculateInvoiceTotals(inv, taxEnabled);
-      byMethod[inv.paymentMethod] += t.grandTotal;
+      if (inv.paymentMethod === 'credit') {
+        byMethod.credit += t.grandTotal;
+      } else {
+        byMethod[inv.paymentMethod] += t.paidAmount;
+        if (t.remainingAmount > 0) {
+          byMethod.credit += t.remainingAmount;
+        }
+      }
     }
 
     return { byMethod };
@@ -955,44 +983,52 @@ export const ReportsTabView: React.FC<{
             </div>
 
             <div className="flex flex-col gap-2">
-              {filteredInvoices.map((inv) => {
-                const t = calculateInvoiceTotals(inv, taxEnabled);
-                return (
-                  <div
-                    key={inv.id}
-                    className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5 gap-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onViewReceipt(inv)}
-                      className="flex-1 text-right min-w-0"
+              {filteredInvoices.length === 0 ? (
+                <div className="py-5 text-center text-[12px] text-[#8589B5]">
+                  {completedInvoices.length === 0
+                    ? 'لا توجد فواتير مبيعات معتمدة حتى الآن'
+                    : 'لا توجد فواتير مطابقة للبحث أو طريقة الدفع'}
+                </div>
+              ) : (
+                filteredInvoices.map((inv) => {
+                  const t = calculateInvoiceTotals(inv, taxEnabled);
+                  return (
+                    <div
+                      key={inv.id}
+                      className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5 gap-2"
                     >
-                      <div className="text-[13px] font-bold text-[#17182D] tabular-nums truncate">
-                        {inv.number} · {inv.customerName ?? 'عميل نقدي'}{' '}
-                        {inv.status === 'returned' && (
-                          <span className="text-[#ED4545] text-[11px]">(مرتجع)</span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-[#8589B5]">
-                        {inv.date} · {inv.time} · {PAYMENT_LABELS[inv.paymentMethod]}
-                      </div>
-                    </button>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[13px] font-bold text-[#633BFA] tabular-nums">
-                        {formatMoney(t.grandTotal)} د.ل
-                      </span>
                       <button
                         type="button"
-                        onClick={() => onDeleteInvoice(inv.id)}
-                        aria-label={`إلغاء وحذف الفاتورة ${inv.number}`}
-                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF5F5] text-[#ED4545] hover:bg-[#FEECEC]"
+                        onClick={() => onViewReceipt(inv)}
+                        className="flex-1 text-right min-w-0"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <div className="text-[13px] font-bold text-[#17182D] tabular-nums truncate">
+                          {inv.number} · {inv.customerName ?? 'عميل نقدي'}{' '}
+                          {inv.status === 'returned' && (
+                            <span className="text-[#ED4545] text-[11px]">(مرتجع)</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#8589B5]">
+                          {inv.date} · {inv.time} · {PAYMENT_LABELS[inv.paymentMethod]}
+                        </div>
                       </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[13px] font-bold text-[#633BFA] tabular-nums">
+                          {formatMoney(t.grandTotal)} د.ل
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteInvoice(inv.id)}
+                          aria-label={`إلغاء وحذف الفاتورة ${inv.number}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF5F5] text-[#ED4545] hover:bg-[#FEECEC]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </>
@@ -1036,32 +1072,38 @@ export const ReportsTabView: React.FC<{
               الأصناف الأكثر ربحية ({profitAnalytics.byProduct.length})
             </h3>
             <div className="flex flex-col gap-2">
-              {profitAnalytics.byProduct.map((p, idx) => (
-                <div
-                  key={p.productId}
-                  className="rounded-2xl border border-[#ECEEFF] p-2.5 flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="h-7 w-7 rounded-xl bg-[#EEF0FF] text-[#633BFA] text-[12px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-bold text-[#17182D] truncate">{p.name}</div>
-                      <div className="text-[11px] text-[#8589B5] tabular-nums">
-                        مباع: {p.unitsSold} · تكلفة: {formatMoney(p.cogs)} · هامش {p.marginPct}%
+              {profitAnalytics.byProduct.length === 0 ? (
+                <div className="py-4 text-center text-[12px] text-[#8589B5]">
+                  لا توجد أصناف مباعة لعرض الأرباح بعد
+                </div>
+              ) : (
+                profitAnalytics.byProduct.map((p, idx) => (
+                  <div
+                    key={p.productId}
+                    className="rounded-2xl border border-[#ECEEFF] p-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="h-7 w-7 rounded-xl bg-[#EEF0FF] text-[#633BFA] text-[12px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-bold text-[#17182D] truncate">{p.name}</div>
+                        <div className="text-[11px] text-[#8589B5] tabular-nums">
+                          مباع: {p.unitsSold} · تكلفة: {formatMoney(p.cogs)} · هامش {p.marginPct}%
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-left shrink-0">
+                      <div className="text-[12.5px] font-extrabold text-[#159447] tabular-nums">
+                        +{formatMoney(p.profit)} د.ل
+                      </div>
+                      <div className="text-[10.5px] text-[#8589B5] tabular-nums">
+                        من {formatMoney(p.revenue)}
                       </div>
                     </div>
                   </div>
-                  <div className="text-left shrink-0">
-                    <div className="text-[12.5px] font-extrabold text-[#159447] tabular-nums">
-                      +{formatMoney(p.profit)} د.ل
-                    </div>
-                    <div className="text-[10.5px] text-[#8589B5] tabular-nums">
-                      من {formatMoney(p.revenue)}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </>
@@ -1102,28 +1144,34 @@ export const ReportsTabView: React.FC<{
               <span>أرصدة الموردين ({suppliers.length})</span>
             </h3>
             <div className="flex flex-col gap-2">
-              {suppliers.map((s: Supplier) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
-                >
-                  <div>
-                    <div className="text-[13px] font-bold text-[#17182D]">{s.name}</div>
-                    <div className="text-[11px] text-[#8589B5] tabular-nums">{s.phone}</div>
-                  </div>
-                  <span
-                    className={`text-[12.5px] font-extrabold tabular-nums ${
-                      s.balance > 0 ? 'text-[#ED4545]' : 'text-[#159447]'
-                    }`}
-                  >
-                    {s.balance > 0 ? `${formatMoney(s.balance)} د.ل` : (
-                      <span className="inline-flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> خالص
-                      </span>
-                    )}
-                  </span>
+              {suppliers.length === 0 ? (
+                <div className="py-4 text-center text-[12px] text-[#8589B5]">
+                  لا يوجد موردون مسجلون حالياً
                 </div>
-              ))}
+              ) : (
+                suppliers.map((s: Supplier) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
+                  >
+                    <div>
+                      <div className="text-[13px] font-bold text-[#17182D]">{s.name}</div>
+                      <div className="text-[11px] text-[#8589B5] tabular-nums">{s.phone}</div>
+                    </div>
+                    <span
+                      className={`text-[12.5px] font-extrabold tabular-nums ${
+                        s.balance > 0 ? 'text-[#ED4545]' : 'text-[#159447]'
+                      }`}
+                    >
+                      {s.balance > 0 ? `${formatMoney(s.balance)} د.ل` : (
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> خالص
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 
@@ -1132,24 +1180,30 @@ export const ReportsTabView: React.FC<{
               أحدث فواتير التوريد ({purchases.length})
             </h3>
             <div className="flex flex-col gap-2">
-              {purchases.slice(0, 6).map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
-                >
-                  <div>
-                    <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums">
-                      {p.number} · {p.supplierName} {p.isReturn ? '(مرتجع)' : ''}
-                    </div>
-                    <div className="text-[11px] text-[#8589B5]">
-                      {p.date} · {p.items.length} أصناف · مسدد {formatMoney(p.paidAmount)} د.ل
-                    </div>
-                  </div>
-                  <span className="text-[12.5px] font-extrabold text-[#3155F5] tabular-nums">
-                    {formatMoney(p.totalCost)} د.ل
-                  </span>
+              {purchases.length === 0 ? (
+                <div className="py-4 text-center text-[12px] text-[#8589B5]">
+                  لا توجد فواتير مشتريات مسجلة بعد
                 </div>
-              ))}
+              ) : (
+                purchases.slice(0, 6).map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
+                  >
+                    <div>
+                      <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums">
+                        {p.number} · {p.supplierName} {p.isReturn ? '(مرتجع)' : ''}
+                      </div>
+                      <div className="text-[11px] text-[#8589B5]">
+                        {p.date} · {p.items.length} أصناف · مسدد {formatMoney(p.paidAmount)} د.ل
+                      </div>
+                    </div>
+                    <span className="text-[12.5px] font-extrabold text-[#3155F5] tabular-nums">
+                      {formatMoney(p.totalCost)} د.ل
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

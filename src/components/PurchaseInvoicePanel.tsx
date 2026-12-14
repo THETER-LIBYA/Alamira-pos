@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { formatCurrentDate, formatMoney } from '../hooks/usePosStore';
 import {
+  AccountVoucher,
   AppSection,
   Product,
   PurchaseItem,
@@ -31,6 +32,7 @@ interface PurchaseInvoicePanelProps {
   products: Product[];
   suppliers: Supplier[];
   purchases: PurchaseRecord[];
+  vouchers?: AccountVoucher[];
   onBackToSales: () => void;
   onNavigate: (section: AppSection) => void;
   onRecordMultiPurchase: (payload: {
@@ -69,6 +71,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   products,
   suppliers,
   purchases,
+  vouchers = [],
   onBackToSales,
   onNavigate,
   onRecordMultiPurchase,
@@ -78,7 +81,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   onDeleteSupplier,
 }) => {
   const nextOrderNumber = useMemo(
-    () => purchases.reduce((max, p) => Math.max(max, p.orderNumber ?? 0), 5) + 1,
+    () => purchases.reduce((max, p) => Math.max(max, p.orderNumber ?? 0), 0) + 1,
     [purchases]
   );
 
@@ -90,9 +93,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   const [dateEnabled, setDateEnabled] = useState(true);
   const [dateStr, setDateStr] = useState(formatCurrentDate());
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? '');
-  const [supplierName, setSupplierName] = useState(
-    suppliers[0]?.name ?? 'شركة التقنية الحديثة للاستيراد'
-  );
+  const [supplierName, setSupplierName] = useState(suppliers[0]?.name ?? '');
   const [supplierRef, setSupplierRef] = useState('');
 
   // Filters for item picker
@@ -148,6 +149,38 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       products.find((p) => p.id === selectedProdId) ?? filteredProducts[0] ?? products[0],
     [products, filteredProducts, selectedProdId]
   );
+
+  useEffect(() => {
+    if (!loadedPurchaseId) {
+      setOrderNumber(nextOrderNumber);
+    }
+  }, [loadedPurchaseId, nextOrderNumber]);
+
+  useEffect(() => {
+    if (loadedPurchaseId) return;
+    if (suppliers.length === 0) {
+      if (supplierId) setSupplierId('');
+      return;
+    }
+    const stillExists = suppliers.some((s) => s.id === supplierId || s.name === supplierName);
+    if (!stillExists || (!supplierId && !supplierName)) {
+      setSupplierId(suppliers[0].id);
+      setSupplierName(suppliers[0].name);
+    }
+  }, [suppliers, loadedPurchaseId, supplierId, supplierName]);
+
+  useEffect(() => {
+    if (products.length === 0) {
+      setSelectedProdId('');
+      setItemCost('0');
+      return;
+    }
+    const match = products.find((p) => p.id === selectedProdId) ?? filteredProducts[0] ?? products[0];
+    if (match && match.id !== selectedProdId) {
+      setSelectedProdId(match.id);
+      setItemCost(String(match.costPrice));
+    }
+  }, [products, filteredProducts, selectedProdId]);
 
   const totalCost = useMemo(
     () => Number(items.reduce((s, i) => s + i.quantity * i.unitCost, 0).toFixed(2)),
@@ -298,7 +331,17 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   const activeSupplierObj = suppliers.find(
     (s) => s.id === supplierId || s.name === supplierName
   );
-  const supplierHistory = purchases.filter((p) => p.supplierName === supplierName);
+  const supplierHistory = purchases.filter(
+    (p) =>
+      (activeSupplierObj && p.supplierId === activeSupplierObj.id) ||
+      p.supplierName === supplierName
+  );
+  const supplierPayments = vouchers.filter(
+    (v) =>
+      v.type === 'payment' &&
+      ((activeSupplierObj && v.supplierId === activeSupplierObj.id) ||
+        (!v.supplierId && v.partyName === supplierName))
+  );
 
   return (
     <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
@@ -403,23 +446,37 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                 {showSuppliersMgr ? 'إخفاء الموردين' : 'إدارة الموردين'}
               </button>
             </div>
-            <select
-              disabled={readOnlyLoaded}
-              value={supplierName}
-              onChange={(e) => {
-                const name = e.target.value;
-                setSupplierName(name);
-                const found = suppliers.find((s) => s.name === name);
-                setSupplierId(found?.id ?? '');
-              }}
-              className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
-            >
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.name}>
-                  {s.name} (رصيد: {formatMoney(s.balance)} د.ل)
-                </option>
-              ))}
-            </select>
+            {suppliers.length === 0 ? (
+              <input
+                type="text"
+                disabled={readOnlyLoaded}
+                value={supplierName}
+                onChange={(e) => {
+                  setSupplierId('');
+                  setSupplierName(e.target.value);
+                }}
+                placeholder="اكتب اسم المورد أو أضفه من إدارة الموردين"
+                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
+              />
+            ) : (
+              <select
+                disabled={readOnlyLoaded}
+                value={supplierName}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setSupplierName(name);
+                  const found = suppliers.find((s) => s.name === name);
+                  setSupplierId(found?.id ?? '');
+                }}
+                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
+              >
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name} (رصيد: {formatMoney(s.balance)} د.ل)
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="w-28">
             <label className="block text-[11px] font-semibold text-[#565A85] mb-1">
@@ -529,69 +586,86 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
         {/* Item Picker + Current Stock + Qty + Boxes + Purchase Price + Insert (F3) */}
         {!readOnlyLoaded && (
           <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-2.5 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <select
-                value={currentProd?.id ?? ''}
-                onChange={(e) => {
-                  const pid = e.target.value;
-                  setSelectedProdId(pid);
-                  const found = products.find((p) => p.id === pid);
-                  if (found) setItemCost(String(found.costPrice));
-                }}
-                className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12.5px] font-bold outline-none"
-              >
-                {filteredProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <div className="h-10 px-2.5 rounded-xl bg-white border border-[#ECEEFF] flex items-center text-[11.5px] font-bold text-[#159447] tabular-nums shrink-0">
-                المخزون: {currentProd?.stock ?? 0}
+            {products.length === 0 ? (
+              <div className="py-2 text-center flex flex-col items-center gap-2">
+                <p className="text-[12px] font-semibold text-[#8589B5]">
+                  لا توجد أصناف مسجلة في المخزون حالياً
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('inventory_cards')}
+                  className="h-9 px-3 rounded-xl pos-gradient-primary text-white text-[11.5px] font-bold"
+                >
+                  إضافة صنف جديد في المخزون
+                </button>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <select
+                    value={currentProd?.id ?? ''}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setSelectedProdId(pid);
+                      const found = products.find((p) => p.id === pid);
+                      if (found) setItemCost(String(found.costPrice));
+                    }}
+                    className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12.5px] font-bold outline-none"
+                  >
+                    {filteredProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="h-10 px-2.5 rounded-xl bg-white border border-[#ECEEFF] flex items-center text-[11.5px] font-bold text-[#159447] tabular-nums shrink-0">
+                    المخزون: {currentProd?.stock ?? 0}
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-4 gap-1.5 items-end">
-              <div>
-                <label className="block text-[10px] text-[#8589B5] mb-0.5">الكمية (قطع)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={itemQty}
-                  onChange={(e) => setItemQty(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] text-[#8589B5] mb-0.5">صندوق</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={itemBoxes}
-                  onChange={(e) => setItemBoxes(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] text-[#8589B5] mb-0.5">سعر الشراء</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={itemCost}
-                  onChange={(e) => setItemCost(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleInsertItem}
-                className="h-9 rounded-xl bg-[#159447] text-white text-[11.5px] font-bold flex items-center justify-center gap-1"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>إدراج F3</span>
-              </button>
-            </div>
+                <div className="grid grid-cols-4 gap-1.5 items-end">
+                  <div>
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5">الكمية (قطع)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={itemQty}
+                      onChange={(e) => setItemQty(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5">صندوق</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={itemBoxes}
+                      onChange={(e) => setItemBoxes(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5">سعر الشراء</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={itemCost}
+                      onChange={(e) => setItemCost(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleInsertItem}
+                    className="h-9 rounded-xl bg-[#159447] text-white text-[11.5px] font-bold flex items-center justify-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>إدراج F3</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -972,7 +1046,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
           >
             <div className="flex items-center justify-between">
               <h3 className="text-[14.5px] font-bold text-[#17182D]">
-                كشف حساب المورد: {supplierName}
+                كشف حساب المورد: {supplierName || 'غير محدد'}
               </h3>
               <button
                 type="button"
@@ -982,36 +1056,85 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 flex justify-between items-center">
-              <span className="text-[12px] font-semibold text-[#565A85]">الرصيد المستحق للمورد</span>
-              <span className="text-[16px] font-extrabold text-[#ED4545] tabular-nums">
-                {formatMoney(activeSupplierObj?.balance ?? 0)} د.ل
-              </span>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-2">
+                <div className="text-[10.5px] font-semibold text-[#8589B5]">صافي التوريد</div>
+                <div className="text-[13px] font-extrabold text-[#3155F5] tabular-nums">
+                  {formatMoney(
+                    supplierHistory.reduce(
+                      (s, h) => s + (h.isReturn ? -h.totalCost : h.totalCost),
+                      0
+                    )
+                  )}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#E9F7EE] p-2">
+                <div className="text-[10.5px] font-semibold text-[#159447]">السدادات</div>
+                <div className="text-[13px] font-extrabold text-[#159447] tabular-nums">
+                  {formatMoney(
+                    supplierHistory.reduce(
+                      (s, h) => s + (h.isReturn ? -h.paidAmount : h.paidAmount),
+                      0
+                    ) + supplierPayments.reduce((s, v) => s + v.amount, 0)
+                  )}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#FFF5F5] border border-[#FEECEC] p-2">
+                <div className="text-[10.5px] font-semibold text-[#ED4545]">المستحق</div>
+                <div className="text-[13px] font-extrabold text-[#ED4545] tabular-nums">
+                  {formatMoney(activeSupplierObj?.balance ?? 0)}
+                </div>
+              </div>
             </div>
             <div className="flex flex-col gap-2">
-              {supplierHistory.length === 0 ? (
+              {supplierHistory.length === 0 && supplierPayments.length === 0 ? (
                 <p className="text-center text-[12px] text-[#8589B5] py-4">
-                  لا توجد فواتير مسجلة لهذا المورد
+                  لا توجد حركات مسجلة لهذا المورد
                 </p>
               ) : (
-                supplierHistory.map((h) => (
-                  <div
-                    key={h.id}
-                    className="rounded-xl border border-[#ECEEFF] p-2.5 flex justify-between items-center text-[12px]"
-                  >
-                    <div>
-                      <div className="font-bold text-[#17182D]">
-                        {h.number} {h.isReturn ? '(مرتجع)' : ''}
+                <>
+                  {supplierHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="rounded-xl border border-[#ECEEFF] p-2.5 flex justify-between items-center text-[12px]"
+                    >
+                      <div>
+                        <div className="font-bold text-[#17182D]">
+                          {h.number} {h.isReturn ? '(مرتجع مشتريات)' : '(فاتورة توريد)'}
+                        </div>
+                        <div className="text-[11px] text-[#8589B5]">
+                          {h.date} · مدفوع {formatMoney(h.paidAmount)} د.ل
+                        </div>
                       </div>
-                      <div className="text-[11px] text-[#8589B5]">
-                        {h.date} · مدفوع {formatMoney(h.paidAmount)} د.ل
-                      </div>
+                      <span
+                        className={`font-bold tabular-nums ${
+                          h.isReturn ? 'text-[#159447]' : 'text-[#3155F5]'
+                        }`}
+                      >
+                        {h.isReturn ? '-' : ''}
+                        {formatMoney(h.totalCost)} د.ل
+                      </span>
                     </div>
-                    <span className="font-bold text-[#3155F5] tabular-nums">
-                      {formatMoney(h.totalCost)} د.ل
-                    </span>
-                  </div>
-                ))
+                  ))}
+                  {supplierPayments.map((v) => (
+                    <div
+                      key={v.id}
+                      className="rounded-xl border border-[#D3F3DF] bg-[#F8FEFA] p-2.5 flex justify-between items-center text-[12px]"
+                    >
+                      <div>
+                        <div className="font-bold text-[#159447]">
+                          سند دفع للمورد {v.number}
+                        </div>
+                        <div className="text-[11px] text-[#8589B5]">
+                          {v.date} · {v.note || 'سداد مستحقات مورد'}
+                        </div>
+                      </div>
+                      <span className="font-bold text-[#159447] tabular-nums">
+                        -{formatMoney(v.amount)} د.ل
+                      </span>
+                    </div>
+                  ))}
+                </>
               )}
             </div>
           </div>

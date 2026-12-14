@@ -489,42 +489,48 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         )}
 
         <div className="flex flex-col gap-2">
-          {completedInvoices.slice(0, 4).map((inv) => {
-            const t = calculateInvoiceTotals(inv, taxEnabled);
-            return (
-              <div
-                key={inv.id}
-                className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
-                    <FileText className="h-4 w-4" />
+          {completedInvoices.length === 0 ? (
+            <div className="rounded-2xl border border-[#ECEEFF] p-4 text-center text-[12px] text-[#8589B5]">
+              لا توجد فواتير مبيعات معتمدة بعد
+            </div>
+          ) : (
+            completedInvoices.slice(0, 4).map((inv) => {
+              const t = calculateInvoiceTotals(inv, taxEnabled);
+              return (
+                <div
+                  key={inv.id}
+                  className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums">
+                        {inv.number} · {inv.customerName ?? 'عميل نقدي'}
+                      </div>
+                      <div className="text-[11px] text-[#8589B5]">
+                        {inv.date} · {inv.time}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums">
-                      {inv.number} · {inv.customerName ?? 'عميل نقدي'}
-                    </div>
-                    <div className="text-[11px] text-[#8589B5]">
-                      {inv.date} · {inv.time}
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12.5px] font-bold text-[#159447] tabular-nums">
+                      {formatMoney(t.grandTotal)} د.ل
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onViewReceipt(inv)}
+                      aria-label="معاينة الفاتورة"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1F2FF] text-[#211C50]"
+                    >
+                      <Printer className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[12.5px] font-bold text-[#159447] tabular-nums">
-                    {formatMoney(t.grandTotal)} د.ل
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onViewReceipt(inv)}
-                    aria-label="معاينة الفاتورة"
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1F2FF] text-[#211C50]"
-                  >
-                    <Printer className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </section>
     </div>
