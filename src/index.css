@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --pos-bg: #F1F2FF;
+    --pos-card: #FFFFFF;
+    --pos-primary: #633BFA;
+    --pos-navy: #211C50;
+    --pos-blue: #3155F5;
+    --pos-text: #17182D;
+    --pos-muted: #8589B5;
+    --pos-success: #159447;
+    --pos-danger: #ED4545;
+    --pos-warning: #F59A27;
+    --pos-border: #E1E4FC;
+  }
+
+  html {
+    font-family: 'IBM Plex Sans Arabic', 'Tajawal', system-ui, -apple-system, sans-serif;
+    direction: rtl;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #E7E9FB;
+    color: #17182D;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-card-shadow {
+  box-shadow: 0 6px 20px -4px rgba(99, 59, 250, 0.08), 0 2px 6px -1px rgba(33, 28, 80, 0.04);
+}
+
+.pos-purple-shadow {
+  box-shadow: 0 8px 22px -4px rgba(99, 59, 250, 0.36);
+}
+
+.pos-navy-shadow {
+  box-shadow: 0 8px 20px -6px rgba(23, 27, 70, 0.35);
+}
+
+.pos-nav-shadow {
+  box-shadow: 0 -6px 24px -4px rgba(33, 28, 80, 0.09);
+}
+
+.pos-pill-shadow {
+  box-shadow: 0 6px 16px -2px rgba(99, 59, 250, 0.42);
+}
+
+.pos-gradient-primary {
+  background: linear-gradient(135deg, #7445FF 0%, #5736E6 55%, #2733B9 100%);
+}
+
+.pos-gradient-invoice {
+  background: linear-gradient(135deg, #7445FF 0%, #4C33D6 48%, #1E1A4D 100%);
+}
+
+.pos-gradient-header {
+  background: linear-gradient(160deg, #171B46 0%, #22204F 65%, #2B2462 100%);
+}
+
+.pos-gradient-total {
+  background: linear-gradient(135deg, #7445FF 0%, #4832C9 45%, #1E1A4B 100%);
+}
+
+.pos-gradient-method {
+  background: linear-gradient(135deg, #2B2A63 0%, #1C1A46 100%);
+}
+
+/* Custom subtle scrollbar for horizontal table overflow on ultra-narrow viewports */
+.pos-scroll::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+
+.pos-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pos-scroll::-webkit-scrollbar-thumb {
+  background: rgba(133, 137, 181, 0.35);
+  border-radius: 9999px;
+}
+
+@media print {
+  @page {
+    margin: 4mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #pos-printable-receipt,
+  #pos-printable-receipt * {
+    visibility: visible;
+  }
+  #pos-printable-receipt {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    width: 100%;
+    max-width: 80mm;
+    margin: 0 auto;
+    padding: 8px;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  #pos-printable-receipt[data-print-size='58mm'] {
+    max-width: 58mm;
+    font-size: 11px !important;
+    padding: 4px;
+  }
+  #pos-printable-receipt[data-print-size='80mm'] {
+    max-width: 80mm;
+    padding: 8px;
+  }
+  #pos-printable-receipt[data-print-size='a4'] {
+    max-width: 190mm;
+    padding: 16px;
+    font-size: 13px !important;
+  }
+}

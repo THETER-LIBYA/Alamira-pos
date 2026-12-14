@@ -1,0 +1,6 @@
+{
+  "name": "متجر النخبة - نظام نقاط البيع",
+  "description": "نظام نقاط بيع وإدارة الأعمال للمحلات التجارية بتصميم احترافي متكامل باللغة العربية",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

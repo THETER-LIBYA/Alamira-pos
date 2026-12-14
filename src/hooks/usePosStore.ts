@@ -1,0 +1,1217 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { INITIAL_SETTINGS } from '../data/seedData';
+import {
+  CashierSettings,
+  Customer,
+  DiscountType,
+  Invoice,
+  PaymentMethod,
+  Product,
+  PurchaseRecord,
+  StoreUser,
+  VoucherType,
+  AccountVoucher,
+} from '../types/pos';
+import {
+  BulkPriceMode,
+  PersistedState,
+  buildNotification,
+  calculateFinancialSummary,
+  calculateInvoiceTotals,
+  calculateProductProfitAnalytics,
+  canAccessSection,
+  createBlankInvoice,
+  engineAddProductToInvoice,
+  engineAddVoucher,
+  engineApplyStocktaking,
+  engineBulkAdjustPrices,
+  engineCloseEndOfDay,
+  engineCompleteSale,
+  engineDeleteCompletedInvoice,
+  engineDeleteDamaged,
+  engineDeleteEodClosing,
+  engineDeletePurchase,
+  engineDeleteVoucher,
+  engineGenerateMissingBarcodes,
+  engineImportBackup,
+  engineProcessReturn,
+  engineRecordDamaged,
+  engineRecordMultiPurchase,
+  engineUpdatePurchase,
+  engineUpdateVoucher,
+  formatCurrentDate,
+  formatCurrentTime,
+  formatMoney,
+  generateLiveSmartAlerts,
+  getDefaultSeedState,
+  MultiPurchasePayload,
+  normalizeUserPermissions,
+  resolveProductPriceForQty,
+  ROLE_PERMISSION_PRESETS,
+  RolePresetKey,
+  syncSettingsWithActiveUser,
+} from '../utils/posEngine';
+import { playAlertChime, sendBrowserNotification } from '../utils/pwaNotifications';
+
+export {
+  calculateFinancialSummary,
+  calculateInvoiceTotals,
+  calculateProductProfitAnalytics,
+  canAccessSection,
+  formatCurrentDate,
+  formatCurrentTime,
+  formatMoney,
+  generateLiveSmartAlerts,
+  getDefaultSeedState,
+  resolveProductPriceForQty,
+  ROLE_PERMISSION_PRESETS,
+};
+export type {
+  BulkPriceMode,
+  FinancialSummary,
+  MultiPurchasePayload,
+  PersistedState,
+  ProductProfitStat,
+  RolePresetKey,
+} from '../utils/posEngine';
+
+const STORAGE_KEY = 'elite_pos_store_v3';
+
+function hydratePersistedState(
+  base: PersistedState,
+  incoming: Partial<PersistedState>
+): PersistedState {
+  const users = Array.isArray(incoming.users)
+    ? incoming.users.map((u) => normalizeUserPermissions(u))
+    : base.users;
+  const activeUser = users.find((u) => u.active) ?? users[0];
+  const mergedSettings: CashierSettings = {
+    ...INITIAL_SETTINGS,
+    ...(incoming.settings ?? {}),
+  };
+  const syncedSettings = activeUser
+    ? syncSettingsWithActiveUser(mergedSettings, activeUser)
+    : mergedSettings;
+
+  return {
+    ...base,
+    ...incoming,
+    eodClosings: Array.isArray(incoming.eodClosings) ? incoming.eodClosings : [],
+    users,
+    settings: syncedSettings,
+  };
+}
+
+function loadInitialState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      if (parsed && Array.isArray(parsed.products) && parsed.activeInvoice) {
+        return hydratePersistedState(getDefaultSeedState(), parsed);
+      }
+    }
+  } catch {
+    // Fallback to clean seed state
+  }
+  return getDefaultSeedState();
+}
+
+export function usePosStore() {
+  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    () => state.products[0]?.id ?? 'prod-1'
+  );
+  const [selectedQty, setSelectedQty] = useState<number>(1);
+  const [toast, setToast] = useState<{
+    id: number;
+    message: string;
+    type: 'success' | 'error' | 'info';
+  } | null>(null);
+
+  const [pendingOfflineSync, setPendingOfflineSync] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+
+  const hydratedFromServerRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+  const lastNotifIdRef = useRef<string | null>(state.notifications[0]?.id ?? null);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+
+  // Hydrate from Express backend (/api/pos/state) on mount
+  useEffect(() => {
+    let active = true;
+    fetch('/api/pos/state')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((serverData: Partial<PersistedState> | null) => {
+        if (!active || !serverData || !Array.isArray(serverData.products)) return;
+        const nextTopId = serverData.notifications?.[0]?.id ?? null;
+        lastNotifIdRef.current = nextTopId;
+        setState((prev) => hydratePersistedState(prev, serverData));
+        setLastSyncedAt(Date.now());
+      })
+      .catch(() => {
+        // Offline / preview fallback gracefully keeps localStorage state
+      })
+      .finally(() => {
+        if (active) {
+          hydratedFromServerRef.current = true;
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist to localStorage immediately & sync to Express backend (with offline outbox recovery)
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (!hydratedFromServerRef.current) return;
+
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setPendingOfflineSync(true);
+        return;
+      }
+      fetch('/api/pos/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state),
+      })
+        .then((res) => {
+          if (res.ok) {
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+          } else {
+            setPendingOfflineSync(true);
+          }
+        })
+        .catch(() => {
+          setPendingOfflineSync(true);
+        });
+    }, 180);
+
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, [state]);
+
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+      const id = Date.now();
+      setToast({ id, message, type });
+      window.setTimeout(() => {
+        setToast((prev) => (prev?.id === id ? null : prev));
+      }, 3200);
+    },
+    []
+  );
+
+  // Flush pending offline state automatically when connectivity returns
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!pendingOfflineSync) return;
+      fetch('/api/pos/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(latestStateRef.current),
+      })
+        .then((res) => {
+          if (res.ok) {
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+            showToast('تمت مزامنة العمليات المحفوظة محلياً مع الخادم', 'success');
+          }
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [pendingOfflineSync, showToast]);
+
+  // Play subtle alert chime & send native PWA notification when a brand new unread notification arrives
+  useEffect(() => {
+    if (!hydratedFromServerRef.current) return;
+    const latest = state.notifications[0];
+    if (!latest || latest.id === lastNotifIdRef.current) return;
+    lastNotifIdRef.current = latest.id;
+
+    if (!latest.read) {
+      if (state.settings.soundAlerts !== false) {
+        playAlertChime(latest.priority ?? 'info');
+      }
+      if (state.settings.pushNotifications) {
+        void sendBrowserNotification(latest.title, latest.message, latest.id);
+      }
+    }
+  }, [state.notifications, state.settings.soundAlerts, state.settings.pushNotifications]);
+
+  const selectedProduct = useMemo(
+    () =>
+      state.products.find((p) => p.id === selectedProductId) ??
+      state.products[0] ?? {
+        id: 'empty',
+        name: 'لا توجد أصناف',
+        category: 'عام',
+        sku: '-',
+        barcode: '-',
+        price: 0,
+        costPrice: 0,
+        stock: 0,
+      },
+    [state.products, selectedProductId]
+  );
+
+  const totals = useMemo(
+    () => calculateInvoiceTotals(state.activeInvoice, state.settings.taxEnabled),
+    [state.activeInvoice, state.settings.taxEnabled]
+  );
+
+  const smartAlerts = useMemo(() => generateLiveSmartAlerts(state), [state]);
+
+  const criticalAlertsCount = useMemo(
+    () => smartAlerts.filter((a) => a.severity === 'critical').length,
+    [smartAlerts]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => state.notifications.filter((n) => !n.read).length,
+    [state.notifications]
+  );
+
+  // Real-time Financial & Profit/Loss Calculations
+  const financialSummary = useMemo(() => calculateFinancialSummary(state), [state]);
+
+  const selectProduct = useCallback((product: Product) => {
+    setSelectedProductId(product.id);
+    setSelectedQty(1);
+  }, []);
+
+  const addProductToInvoice = useCallback(
+    (product: Product, qtyToAdd: number) => {
+      if (qtyToAdd <= 0 || product.id === 'empty') return;
+      setState((prev) => engineAddProductToInvoice(prev, product, qtyToAdd));
+      setSelectedQty(1);
+      showToast(`تمت إضافة "${product.name}" إلى الفاتورة`, 'success');
+    },
+    [showToast]
+  );
+
+  const handleBarcodeMatch = useCallback(
+    (code: string): boolean => {
+      const cleaned = code.trim().toLowerCase();
+      if (!cleaned) return false;
+      const found = state.products.find(
+        (p) =>
+          p.barcode.toLowerCase() === cleaned ||
+          p.sku.toLowerCase() === cleaned ||
+          (p.extraBarcodes ?? []).some((eb) => eb.toLowerCase() === cleaned)
+      );
+      if (found) {
+        setSelectedProductId(found.id);
+        addProductToInvoice(found, 1);
+        return true;
+      }
+      showToast(`لم يتم العثور على صنف بالباركود: ${code}`, 'error');
+      return false;
+    },
+    [state.products, addProductToInvoice, showToast]
+  );
+
+  const updateInvoiceItemQuantity = useCallback((rowId: string, newQty: number) => {
+    if (newQty <= 0) {
+      setState((prev) => ({
+        ...prev,
+        activeInvoice: {
+          ...prev.activeInvoice,
+          items: prev.activeInvoice.items.filter((item) => item.id !== rowId),
+        },
+      }));
+      return;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        items: prev.activeInvoice.items.map((item) => {
+          if (item.id !== rowId) return item;
+          const prod = prev.products.find((p) => p.id === item.productId);
+          const nextPrice =
+            prod && prod.priceTiers && prod.priceTiers.length > 0
+              ? resolveProductPriceForQty(prod, newQty)
+              : item.unitPrice;
+          return { ...item, quantity: newQty, unitPrice: nextPrice };
+        }),
+      },
+    }));
+  }, []);
+
+  const updateInvoiceItemPrice = useCallback(
+    (rowId: string, newPrice: number) => {
+      if (!state.settings.allowPriceOverride) {
+        showToast('تعديل السعر غير مسموح بصلاحيات المستخدم الحالي', 'error');
+        return;
+      }
+      if (newPrice < 0) return;
+
+      const row = state.activeInvoice.items.find((i) => i.id === rowId);
+      const prod = row ? state.products.find((p) => p.id === row.productId) : undefined;
+      if (prod?.minPrice && prod.minPrice > 0 && newPrice < prod.minPrice) {
+        showToast(`أقل سعر مسموح لهذا الصنف هو ${formatMoney(prod.minPrice)} د.ل`, 'error');
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        activeInvoice: {
+          ...prev.activeInvoice,
+          items: prev.activeInvoice.items.map((item) =>
+            item.id === rowId ? { ...item, unitPrice: Number(newPrice.toFixed(2)) } : item
+          ),
+        },
+      }));
+      showToast('تم تحديث سعر الصنف في الفاتورة', 'info');
+    },
+    [state.settings.allowPriceOverride, state.activeInvoice.items, state.products, showToast]
+  );
+
+  const updateSelectedProductPrice = useCallback(
+    (productId: string, newPrice: number) => {
+      if (!state.settings.allowPriceOverride) {
+        showToast('تعديل السعر غير مسموح بصلاحيات المستخدم الحالي', 'error');
+        return;
+      }
+      if (newPrice < 0) return;
+      const prod = state.products.find((p) => p.id === productId);
+      if (prod?.minPrice && prod.minPrice > 0 && newPrice < prod.minPrice) {
+        showToast(`أقل سعر مسموح لهذا الصنف هو ${formatMoney(prod.minPrice)} د.ل`, 'error');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        products: prev.products.map((p) =>
+          p.id === productId ? { ...p, price: Number(newPrice.toFixed(2)) } : p
+        ),
+      }));
+      showToast('تم تحديث سعر الصنف', 'success');
+    },
+    [state.settings.allowPriceOverride, state.products, showToast]
+  );
+
+  const updateProduct = useCallback(
+    (productId: string, patch: Partial<Product>) => {
+      setState((prev) => ({
+        ...prev,
+        products: prev.products.map((p) => (p.id === productId ? { ...p, ...patch } : p)),
+      }));
+      showToast('تم تحديث بيانات الصنف بنجاح', 'success');
+    },
+    [showToast]
+  );
+
+  const deleteProduct = useCallback(
+    (productId: string) => {
+      setState((prev) => {
+        const remaining = prev.products.filter((p) => p.id !== productId);
+        if (selectedProductId === productId && remaining[0]) {
+          setSelectedProductId(remaining[0].id);
+        }
+        return {
+          ...prev,
+          products: remaining,
+          activeInvoice: {
+            ...prev.activeInvoice,
+            items: prev.activeInvoice.items.filter((i) => i.productId !== productId),
+          },
+        };
+      });
+      showToast('تم حذف الصنف من المخزون', 'info');
+    },
+    [selectedProductId, showToast]
+  );
+
+  const toggleProductShortcut = useCallback((productId: string) => {
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) =>
+        p.id === productId ? { ...p, isShortcut: !p.isShortcut } : p
+      ),
+    }));
+  }, []);
+
+  const removeInvoiceItem = useCallback(
+    (rowId: string) => {
+      setState((prev) => ({
+        ...prev,
+        activeInvoice: {
+          ...prev.activeInvoice,
+          items: prev.activeInvoice.items.filter((item) => item.id !== rowId),
+        },
+      }));
+      showToast('تم حذف الصنف من الفاتورة', 'info');
+    },
+    [showToast]
+  );
+
+  const setCustomer = useCallback((customer: Customer | null) => {
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        customerId: customer?.id ?? null,
+        customerName: customer?.name ?? null,
+      },
+    }));
+  }, []);
+
+  const addCustomer = useCallback(
+    (name: string, phone: string, city?: string): Customer => {
+      const newCustomer: Customer = {
+        id: `cust-${Date.now()}`,
+        name: name.trim(),
+        phone: phone.trim(),
+        city: city?.trim() || 'طرابلس',
+        balance: 0,
+        totalPurchases: 0,
+        createdAt: formatCurrentDate(),
+      };
+      setState((prev) => ({
+        ...prev,
+        customers: [newCustomer, ...prev.customers],
+      }));
+      showToast(`تمت إضافة العميل "${newCustomer.name}"`, 'success');
+      return newCustomer;
+    },
+    [showToast]
+  );
+
+  const updateCustomer = useCallback(
+    (customerId: string, patch: Partial<Customer>) => {
+      setState((prev) => ({
+        ...prev,
+        customers: prev.customers.map((c) => (c.id === customerId ? { ...c, ...patch } : c)),
+        activeInvoice:
+          prev.activeInvoice.customerId === customerId && patch.name
+            ? { ...prev.activeInvoice, customerName: patch.name }
+            : prev.activeInvoice,
+      }));
+      showToast('تم تحديث بيانات العميل', 'success');
+    },
+    [showToast]
+  );
+
+  const deleteCustomer = useCallback(
+    (customerId: string) => {
+      setState((prev) => ({
+        ...prev,
+        customers: prev.customers.filter((c) => c.id !== customerId),
+        activeInvoice:
+          prev.activeInvoice.customerId === customerId
+            ? { ...prev.activeInvoice, customerId: null, customerName: null }
+            : prev.activeInvoice,
+      }));
+      showToast('تم حذف العميل', 'info');
+    },
+    [showToast]
+  );
+
+  const setDiscount = useCallback(
+    (discountType: DiscountType, discountValue: number) => {
+      if (!state.settings.allowDiscount && discountValue > 0) {
+        showToast('تطبيق الخصم غير مسموح بصلاحيات المستخدم الحالي', 'error');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        activeInvoice: {
+          ...prev.activeInvoice,
+          discountType,
+          discountValue: Math.max(0, discountValue),
+        },
+      }));
+      showToast('تم تحديث خصم الفاتورة', 'success');
+    },
+    [state.settings.allowDiscount, showToast]
+  );
+
+  const setPaymentMethod = useCallback((paymentMethod: PaymentMethod) => {
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        paymentMethod,
+        hasCustomPaid: paymentMethod === 'credit',
+        paidAmount: paymentMethod === 'credit' ? 0 : prev.activeInvoice.paidAmount,
+      },
+    }));
+  }, []);
+
+  const setPaidAmount = useCallback((amount: number) => {
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        paidAmount: Math.max(0, amount),
+        hasCustomPaid: true,
+      },
+    }));
+  }, []);
+
+  const resetPaidToFull = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        hasCustomPaid: false,
+      },
+    }));
+  }, []);
+
+  const saveDraftInvoice = useCallback(() => {
+    if (state.activeInvoice.items.length === 0) {
+      showToast('لا يمكن حفظ فاتورة فارغة', 'error');
+      return;
+    }
+
+    setState((prev) => {
+      const savedEntry: Invoice = {
+        ...prev.activeInvoice,
+        status: 'saved',
+      };
+      const existsInSaved = prev.savedDrafts.some((d) => d.id === savedEntry.id);
+      const updatedDrafts = existsInSaved
+        ? prev.savedDrafts.map((d) => (d.id === savedEntry.id ? savedEntry : d))
+        : [savedEntry, ...prev.savedDrafts];
+
+      const nextSeq = existsInSaved ? prev.nextInvoiceSeq : prev.nextInvoiceSeq + 1;
+      const newBlank = createBlankInvoice(prev.nextInvoiceSeq, prev.settings.taxRate);
+
+      return {
+        ...prev,
+        savedDrafts: updatedDrafts,
+        activeInvoice: existsInSaved ? prev.activeInvoice : newBlank,
+        nextInvoiceSeq: nextSeq,
+      };
+    });
+    showToast('تم حفظ الفاتورة كمسودة مبدئية بنجاح', 'success');
+  }, [state.activeInvoice.items.length, showToast]);
+
+  const loadDraftIntoActive = useCallback(
+    (draftId: string) => {
+      setState((prev) => {
+        const draft = prev.savedDrafts.find((d) => d.id === draftId);
+        if (!draft) return prev;
+        return {
+          ...prev,
+          activeInvoice: { ...draft, status: 'draft' },
+          savedDrafts: prev.savedDrafts.filter((d) => d.id !== draftId),
+        };
+      });
+      showToast('تم استرجاع الفاتورة المبدئية إلى شاشة البيع', 'info');
+    },
+    [showToast]
+  );
+
+  const deleteSavedDraft = useCallback(
+    (draftId: string) => {
+      setState((prev) => ({
+        ...prev,
+        savedDrafts: prev.savedDrafts.filter((d) => d.id !== draftId),
+      }));
+      showToast('تم حذف المسودة المحفوظة', 'info');
+    },
+    [showToast]
+  );
+
+  const startNewInvoice = useCallback(() => {
+    setState((prev) => {
+      const seq = prev.nextInvoiceSeq;
+      return {
+        ...prev,
+        activeInvoice: createBlankInvoice(seq, prev.settings.taxRate),
+        nextInvoiceSeq: seq + 1,
+      };
+    });
+    showToast('تم فتح فاتورة مبيعات جديدة', 'info');
+  }, [showToast]);
+
+  const completeSale = useCallback((): Invoice | null => {
+    const res = engineCompleteSale(state);
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return null;
+    }
+    setState((prev) => {
+      const latest = engineCompleteSale(prev);
+      return latest.ok ? latest.nextState : prev;
+    });
+    showToast(`تم إتمام البيع واعتماد الفاتورة ${res.finalizedInvoice.number}`, 'success');
+    return res.finalizedInvoice;
+  }, [state, showToast]);
+
+  const deleteCompletedInvoice = useCallback(
+    (invoiceId: string) => {
+      setState((prev) => engineDeleteCompletedInvoice(prev, invoiceId));
+      showToast('تم إلغاء الفاتورة وإعادة الكميات للمخزون', 'info');
+    },
+    [showToast]
+  );
+
+  const processReturn = useCallback(
+    (
+      invoiceId: string,
+      returnItems: { productId: string; name: string; quantity: number; unitPrice: number }[],
+      reason: string
+    ) => {
+      const res = engineProcessReturn(state, invoiceId, returnItems, reason);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return false;
+      }
+      setState((prev) => {
+        const latest = engineProcessReturn(prev, invoiceId, returnItems, reason);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast(
+        `تم تسجيل المرتجع (${formatMoney(res.record.refundTotal)} د.ل) وتحديث المخزون والحسابات`,
+        'success'
+      );
+      return true;
+    },
+    [state, showToast]
+  );
+
+  const recordPurchase = useCallback(
+    (
+      supplierName: string,
+      productId: string,
+      quantity: number,
+      unitCost: number,
+      paidAmount: number
+    ) => {
+      const product = state.products.find((p) => p.id === productId);
+      if (!product || quantity <= 0 || unitCost < 0) return;
+      const res = engineRecordMultiPurchase(state, {
+        supplierName,
+        items: [{ productId, name: product.name, quantity, boxes: 1, unitCost }],
+        paidAmount,
+        withdrawFromCash: false,
+        isPaid: paidAmount >= quantity * unitCost,
+      });
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setState(res.nextState);
+      showToast(`تم اعتماد فاتورة المشتريات ${res.purchase.number} وتحديث المخزون`, 'success');
+    },
+    [state, showToast]
+  );
+
+  const recordMultiPurchase = useCallback(
+    (payload: MultiPurchasePayload): PurchaseRecord | null => {
+      const res = engineRecordMultiPurchase(state, payload);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return null;
+      }
+      setState((prev) => {
+        const latest = engineRecordMultiPurchase(prev, payload);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast(
+        payload.isReturn
+          ? `تم اعتماد مرتجع المشتريات ${res.purchase.number} وخصم الكميات`
+          : `تم إغلاق فاتورة المشتريات ${res.purchase.number} وتحديث المخزون`,
+        'success'
+      );
+      return res.purchase;
+    },
+    [state, showToast]
+  );
+
+  const updatePurchase = useCallback(
+    (
+      purchaseId: string,
+      payload: Omit<MultiPurchasePayload, 'isReturn' | 'updateRetailMargin'>
+    ) => {
+      const res = engineUpdatePurchase(state, purchaseId, payload);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setState((prev) => {
+        const latest = engineUpdatePurchase(prev, purchaseId, payload);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast('تم حفظ تعديلات فاتورة المشتريات', 'success');
+    },
+    [state, showToast]
+  );
+
+  const deletePurchase = useCallback(
+    (purchaseId: string) => {
+      setState((prev) => engineDeletePurchase(prev, purchaseId));
+      showToast('تم حذف فاتورة المشتريات وعكس الكمية والرصيد', 'info');
+    },
+    [showToast]
+  );
+
+  const addSupplier = useCallback(
+    (name: string, phone: string) => {
+      if (!name.trim()) return;
+      const sup = {
+        id: `sup-${Date.now()}`,
+        name: name.trim(),
+        phone: phone.trim(),
+        balance: 0,
+      };
+      setState((prev) => ({ ...prev, suppliers: [sup, ...prev.suppliers] }));
+      showToast(`تمت إضافة المورد "${sup.name}"`, 'success');
+    },
+    [showToast]
+  );
+
+  const deleteSupplier = useCallback(
+    (supplierId: string) => {
+      setState((prev) => ({
+        ...prev,
+        suppliers: prev.suppliers.filter((s) => s.id !== supplierId),
+      }));
+      showToast('تم حذف المورد', 'info');
+    },
+    [showToast]
+  );
+
+  const recordDamaged = useCallback(
+    (productId: string, quantity: number, reason: string) => {
+      const res = engineRecordDamaged(state, productId, quantity, reason);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setState((prev) => {
+        const latest = engineRecordDamaged(prev, productId, quantity, reason);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast(
+        `تم تسجيل فاتورة التالف ${res.record.number} بقيمة خسارة ${formatMoney(
+          res.record.totalLoss
+        )} د.ل`,
+        'info'
+      );
+    },
+    [state, showToast]
+  );
+
+  const deleteDamaged = useCallback(
+    (damagedId: string) => {
+      setState((prev) => engineDeleteDamaged(prev, damagedId));
+      showToast('تم حذف سجل التالف وإعادة الكمية للمخزون', 'info');
+    },
+    [showToast]
+  );
+
+  const addAccountVoucher = useCallback(
+    (
+      type: VoucherType,
+      amount: number,
+      partyName: string,
+      note: string,
+      customerId?: string,
+      supplierId?: string
+    ) => {
+      const res = engineAddVoucher(state, type, amount, partyName, note, customerId, supplierId);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setState((prev) => {
+        const latest = engineAddVoucher(prev, type, amount, partyName, note, customerId, supplierId);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast(`تم حفظ السند ${res.voucher.number} بنجاح`, 'success');
+    },
+    [state, showToast]
+  );
+
+  const updateVoucher = useCallback(
+    (voucherId: string, patch: Partial<AccountVoucher>) => {
+      setState((prev) => engineUpdateVoucher(prev, voucherId, patch));
+      showToast('تم تحديث السند المالي والحسابات', 'success');
+    },
+    [showToast]
+  );
+
+  const deleteVoucher = useCallback(
+    (voucherId: string) => {
+      setState((prev) => engineDeleteVoucher(prev, voucherId));
+      showToast('تم حذف السند المالي وعكس أثره', 'info');
+    },
+    [showToast]
+  );
+
+  const closeEndOfDay = useCallback(
+    (actualCash: number, notes: string) => {
+      const res = engineCloseEndOfDay(state, actualCash, notes);
+      setState((prev) => engineCloseEndOfDay(prev, actualCash, notes).nextState);
+      showToast(`تم اعتماد إقفال اليومية ${res.record.number}`, 'success');
+    },
+    [state, showToast]
+  );
+
+  const deleteEodClosing = useCallback(
+    (eodId: string) => {
+      setState((prev) => engineDeleteEodClosing(prev, eodId));
+      showToast('تم حذف سجل الإقفال', 'info');
+    },
+    [showToast]
+  );
+
+  const bulkAdjustPrices = useCallback(
+    (payload: { category: string; mode: BulkPriceMode; percent: number }) => {
+      const res = engineBulkAdjustPrices(state, payload);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setState((prev) => {
+        const latest = engineBulkAdjustPrices(prev, payload);
+        return latest.ok ? latest.nextState : prev;
+      });
+      showToast(`تم تحديث أسعار ${res.updatedCount} صنف بنجاح`, 'success');
+    },
+    [state, showToast]
+  );
+
+  const importStateBackup = useCallback(
+    (rawJson: string): boolean => {
+      const res = engineImportBackup(rawJson);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return false;
+      }
+      setState(res.nextState);
+      fetch('/api/pos/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(res.nextState),
+      }).catch(() => {});
+      showToast('تم استيراد النسخة الاحتياطية ومزامنتها مع الخادم بنجاح', 'success');
+      return true;
+    },
+    [showToast]
+  );
+
+  const addUser = useCallback(
+    (user: Omit<StoreUser, 'id'>) => {
+      const created: StoreUser = { ...user, id: `usr-${Date.now()}` };
+      setState((prev) => ({ ...prev, users: [created, ...prev.users] }));
+      showToast(`تمت إضافة المستخدم "${created.name}"`, 'success');
+    },
+    [showToast]
+  );
+
+  const updateUser = useCallback(
+    (userId: string, patch: Partial<StoreUser>) => {
+      setState((prev) => {
+        const updatedUsers = prev.users.map((u) =>
+          u.id === userId ? normalizeUserPermissions({ ...u, ...patch }) : u
+        );
+        const activeUser = updatedUsers.find((u) => u.active);
+        return {
+          ...prev,
+          users: updatedUsers,
+          settings:
+            activeUser && activeUser.id === userId
+              ? syncSettingsWithActiveUser(prev.settings, activeUser)
+              : prev.settings,
+        };
+      });
+      showToast('تم تحديث بيانات وصلاحيات المستخدم', 'success');
+    },
+    [showToast]
+  );
+
+  const deleteUser = useCallback(
+    (userId: string) => {
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) return;
+      if (target.active) {
+        showToast('لا يمكن حذف المستخدم النشط حالياً', 'error');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.filter((u) => u.id !== userId),
+      }));
+      showToast('تم حذف المستخدم', 'info');
+    },
+    [state.users, showToast]
+  );
+
+  const switchActiveUser = useCallback(
+    (userId: string) => {
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) return;
+      const normalized = normalizeUserPermissions(target);
+
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => ({ ...normalizeUserPermissions(u), active: u.id === userId })),
+        settings: syncSettingsWithActiveUser(prev.settings, normalized),
+      }));
+      showToast(`تم التبديل إلى حساب "${normalized.name}" (${normalized.role})`, 'info');
+    },
+    [state.users, showToast]
+  );
+
+  const updateUserPermissions = useCallback((userId: string, patch: Partial<StoreUser>) => {
+    setState((prev) => {
+      const updatedUsers = prev.users.map((u) =>
+        u.id === userId ? normalizeUserPermissions({ ...u, ...patch }) : u
+      );
+      const activeUser = updatedUsers.find((u) => u.active);
+      return {
+        ...prev,
+        users: updatedUsers,
+        settings:
+          activeUser && activeUser.id === userId
+            ? syncSettingsWithActiveUser(prev.settings, activeUser)
+            : prev.settings,
+      };
+    });
+  }, []);
+
+  const addProduct = useCallback(
+    (productData: Omit<Product, 'id'>) => {
+      const newProduct: Product = {
+        ...productData,
+        id: `prod-${Date.now()}`,
+      };
+      setState((prev) => ({
+        ...prev,
+        products: [newProduct, ...prev.products],
+      }));
+      showToast(`تمت إضافة "${newProduct.name}" إلى المخزون`, 'success');
+      return newProduct;
+    },
+    [showToast]
+  );
+
+  const adjustProductStock = useCallback((productId: string, delta: number) => {
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) =>
+        p.id === productId ? { ...p, stock: Math.max(0, p.stock + delta) } : p
+      ),
+    }));
+  }, []);
+
+  const generateMissingBarcodesForProducts = useCallback((): number => {
+    const res = engineGenerateMissingBarcodes(state);
+    if (res.generatedCount === 0) {
+      showToast('جميع الأصناف تمتلك باركود مسجلاً بالفعل', 'info');
+      return 0;
+    }
+    setState((prev) => engineGenerateMissingBarcodes(prev).nextState);
+    showToast(`تم توليد باركود EAN-13 تلقائياً لعدد ${res.generatedCount} أصناف`, 'success');
+    return res.generatedCount;
+  }, [state, showToast]);
+
+  const applyStocktaking = useCallback(
+    (counts: Record<string, number>) => {
+      const res = engineApplyStocktaking(state, counts);
+      setState((prev) => engineApplyStocktaking(prev, counts).nextState);
+      showToast(
+        res.changedCount > 0
+          ? `تم اعتماد قائمة الجرد وتحديث أرصدة ${res.changedCount} أصناف`
+          : 'تم اعتماد قائمة الجرد (لا توجد فروقات)',
+        'success'
+      );
+    },
+    [state, showToast]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<CashierSettings>) => {
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+        activeInvoice:
+          patch.taxRate !== undefined
+            ? { ...prev.activeInvoice, taxRate: patch.taxRate }
+            : prev.activeInvoice,
+      }));
+      if (
+        patch.storeName !== undefined ||
+        patch.openingCash !== undefined ||
+        patch.taxRate !== undefined
+      ) {
+        showToast('تم حفظ إعدادات النظام بنجاح', 'success');
+      }
+    },
+    [showToast]
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    }));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+  }, []);
+
+  const clearReadNotifications = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => !n.read),
+    }));
+    showToast('تم مسح الإشعارات المقروءة', 'info');
+  }, [showToast]);
+
+  const deleteNotification = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => n.id !== id),
+    }));
+  }, []);
+
+  const clearAllNotifications = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      notifications: [],
+    }));
+    showToast('تم مسح جميع الإشعارات', 'info');
+  }, [showToast]);
+
+  const triggerTestNotification = useCallback(() => {
+    const sample = buildNotification({
+      title: 'إشعار تجريبي — الأميرة للهاتف النقال',
+      message: 'نظام التنبيهات الذكية والربط اللحظي يعمل بكفاءة تامة.',
+      type: 'system',
+      priority: 'success',
+      actionSection: 'home',
+      actionLabel: 'الرئيسية',
+    });
+    setState((prev) => ({
+      ...prev,
+      notifications: [sample, ...prev.notifications].slice(0, 80),
+    }));
+    showToast('تم إرسال إشعار تجريبي بنجاح', 'success');
+  }, [showToast]);
+
+  const clearActiveInvoice = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      activeInvoice: {
+        ...prev.activeInvoice,
+        items: [],
+        discountValue: 0,
+        hasCustomPaid: false,
+        paidAmount: 0,
+      },
+    }));
+    showToast('تم تفريغ بنود الفاتورة الحالية', 'info');
+  }, [showToast]);
+
+  const resetAllData = useCallback(() => {
+    const fresh = getDefaultSeedState();
+    setState(fresh);
+    fetch('/api/pos/reset', { method: 'POST' }).catch(() => {});
+    showToast('تمت إعادة تعيين النظام إلى البيانات الافتراضية', 'info');
+  }, [showToast]);
+
+  return {
+    state,
+    selectedProduct,
+    selectedQty,
+    setSelectedQty,
+    totals,
+    financialSummary,
+    smartAlerts,
+    criticalAlertsCount,
+    unreadNotificationsCount,
+    pendingOfflineSync,
+    lastSyncedAt,
+    toast,
+    showToast,
+    selectProduct,
+    addProductToInvoice,
+    handleBarcodeMatch,
+    updateInvoiceItemQuantity,
+    updateInvoiceItemPrice,
+    updateSelectedProductPrice,
+    updateProduct,
+    deleteProduct,
+    toggleProductShortcut,
+    removeInvoiceItem,
+    setCustomer,
+    addCustomer,
+    updateCustomer,
+    deleteCustomer,
+    setDiscount,
+    setPaymentMethod,
+    setPaidAmount,
+    resetPaidToFull,
+    saveDraftInvoice,
+    loadDraftIntoActive,
+    deleteSavedDraft,
+    startNewInvoice,
+    completeSale,
+    deleteCompletedInvoice,
+    processReturn,
+    recordPurchase,
+    recordMultiPurchase,
+    updatePurchase,
+    deletePurchase,
+    addSupplier,
+    deleteSupplier,
+    recordDamaged,
+    deleteDamaged,
+    addAccountVoucher,
+    updateVoucher,
+    deleteVoucher,
+    closeEndOfDay,
+    deleteEodClosing,
+    bulkAdjustPrices,
+    importStateBackup,
+    addUser,
+    updateUser,
+    deleteUser,
+    switchActiveUser,
+    updateUserPermissions,
+    addProduct,
+    adjustProductStock,
+    applyStocktaking,
+    generateMissingBarcodesForProducts,
+    updateSettings,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearReadNotifications,
+    deleteNotification,
+    clearAllNotifications,
+    triggerTestNotification,
+    clearActiveInvoice,
+    resetAllData,
+  };
+}

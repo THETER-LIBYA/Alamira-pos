@@ -1,0 +1,441 @@
+{
+  "products": [
+    {
+      "id": "prod-1",
+      "name": "سماعات بلوتوث",
+      "category": "إلكترونيات",
+      "sku": "EL-1001",
+      "barcode": "6281001001012",
+      "price": 120,
+      "costPrice": 82,
+      "stock": 42,
+      "image": "/src/assets/images/earbuds_bluetooth_1797162220798.jpg",
+      "isShortcut": true
+    },
+    {
+      "id": "prod-2",
+      "name": "شاحن سريع",
+      "category": "إلكترونيات",
+      "sku": "EL-1002",
+      "barcode": "6281001001029",
+      "price": 35,
+      "costPrice": 20,
+      "stock": 28,
+      "image": "/src/assets/images/fast_charger_1797162218071.jpg",
+      "isShortcut": true
+    },
+    {
+      "id": "prod-3",
+      "name": "كابل تايب سي",
+      "category": "إلكترونيات",
+      "sku": "EL-1003",
+      "barcode": "6281001001036",
+      "price": 25,
+      "costPrice": 12,
+      "stock": 64,
+      "image": "/src/assets/images/type_c_cable_1797162219646.jpg",
+      "isShortcut": true
+    },
+    {
+      "id": "prod-4",
+      "name": "ساعة ذكية برو",
+      "category": "هواتف وملحقات",
+      "sku": "PH-2001",
+      "barcode": "6281001002019",
+      "price": 290,
+      "costPrice": 210,
+      "stock": 14,
+      "image": "/src/assets/images/smart_watch_1797162218381.jpg",
+      "isShortcut": true
+    },
+    {
+      "id": "prod-5",
+      "name": "حافظة هاتف جلدية",
+      "category": "هواتف وملحقات",
+      "sku": "PH-2002",
+      "barcode": "6281001002026",
+      "price": 45,
+      "costPrice": 22,
+      "stock": 35,
+      "isShortcut": false
+    },
+    {
+      "id": "prod-6",
+      "name": "عطر عود فاخر 100مل",
+      "category": "العطور",
+      "sku": "PF-3001",
+      "barcode": "6281001003016",
+      "price": 185,
+      "costPrice": 115,
+      "stock": 19,
+      "isShortcut": false
+    },
+    {
+      "id": "prod-7",
+      "name": "غلاية كهربائية ستيل",
+      "category": "أجهزة منزلية",
+      "sku": "HM-4001",
+      "barcode": "6281001004013",
+      "price": 140,
+      "costPrice": 95,
+      "stock": 9,
+      "isShortcut": false
+    },
+    {
+      "id": "prod-8",
+      "name": "قميص قطني كلاسيك",
+      "category": "الملابس",
+      "sku": "CL-5001",
+      "barcode": "6281001005010",
+      "price": 95,
+      "costPrice": 55,
+      "stock": 23,
+      "isShortcut": false
+    },
+    {
+      "id": "prod-9",
+      "name": "بن عربي محمص 500جم",
+      "category": "سوبرماركت",
+      "sku": "SM-6001",
+      "barcode": "6281001006017",
+      "price": 38,
+      "costPrice": 24,
+      "stock": 50,
+      "isShortcut": false
+    }
+  ],
+  "customers": [
+    {
+      "id": "cust-1",
+      "name": "أحمد محمد المنصوري",
+      "phone": "0912345678",
+      "city": "طرابلس",
+      "balance": 0,
+      "totalPurchases": 1420.5,
+      "createdAt": "2026/10/04"
+    },
+    {
+      "id": "cust-2",
+      "name": "سالمة عبد الله الورفلي",
+      "phone": "0928765432",
+      "city": "بنغازي",
+      "balance": 180,
+      "totalPurchases": 890,
+      "createdAt": "2026/11/12"
+    },
+    {
+      "id": "cust-3",
+      "name": "خالد إبراهيم الشريف",
+      "phone": "0945551122",
+      "city": "مصراتة",
+      "balance": 0,
+      "totalPurchases": 640,
+      "createdAt": "2026/11/28"
+    }
+  ],
+  "suppliers": [
+    {
+      "id": "sup-1",
+      "name": "شركة التقنية الحديثة للاستيراد",
+      "phone": "0911122334",
+      "balance": 450
+    },
+    {
+      "id": "sup-2",
+      "name": "مؤسسة النور للإلكترونيات",
+      "phone": "0924455667",
+      "balance": 0
+    }
+  ],
+  "activeInvoice": {
+    "id": "inv-125",
+    "number": "#000125",
+    "date": "2026/12/13",
+    "time": "09:41 ص",
+    "customerId": null,
+    "customerName": null,
+    "items": [
+      {
+        "id": "row-1",
+        "productId": "prod-1",
+        "name": "سماعات بلوتوث",
+        "category": "إلكترونيات",
+        "sku": "EL-1001",
+        "unitPrice": 120,
+        "costPrice": 82,
+        "quantity": 1
+      },
+      {
+        "id": "row-2",
+        "productId": "prod-2",
+        "name": "شاحن سريع",
+        "category": "إلكترونيات",
+        "sku": "EL-1002",
+        "unitPrice": 35,
+        "costPrice": 20,
+        "quantity": 2
+      },
+      {
+        "id": "row-3",
+        "productId": "prod-3",
+        "name": "كابل تايب سي",
+        "category": "إلكترونيات",
+        "sku": "EL-1003",
+        "unitPrice": 25,
+        "costPrice": 12,
+        "quantity": 1
+      }
+    ],
+    "discountType": "fixed",
+    "discountValue": 0,
+    "taxRate": 0.15,
+    "paymentMethod": "cash",
+    "paidAmount": 247.25,
+    "hasCustomPaid": false,
+    "status": "draft",
+    "createdAt": 1797166030390
+  },
+  "savedDrafts": [],
+  "completedInvoices": [
+    {
+      "id": "inv-124",
+      "number": "#000124",
+      "date": "2026/12/13",
+      "time": "09:12 ص",
+      "customerId": "cust-1",
+      "customerName": "أحمد محمد المنصوري",
+      "items": [
+        {
+          "id": "hist-1",
+          "productId": "prod-4",
+          "name": "ساعة ذكية برو",
+          "category": "هواتف وملحقات",
+          "sku": "PH-2001",
+          "unitPrice": 290,
+          "costPrice": 210,
+          "quantity": 1
+        },
+        {
+          "id": "hist-2",
+          "productId": "prod-3",
+          "name": "كابل تايب سي",
+          "category": "إلكترونيات",
+          "sku": "EL-1003",
+          "unitPrice": 25,
+          "costPrice": 12,
+          "quantity": 2
+        }
+      ],
+      "discountType": "fixed",
+      "discountValue": 0,
+      "taxRate": 0.15,
+      "paymentMethod": "card",
+      "paidAmount": 391,
+      "hasCustomPaid": true,
+      "status": "completed",
+      "createdAt": 1797162430390,
+      "completedAt": 1797162530390
+    },
+    {
+      "id": "inv-123",
+      "number": "#000123",
+      "date": "2026/12/12",
+      "time": "06:45 م",
+      "customerId": "cust-2",
+      "customerName": "سالمة عبد الله الورفلي",
+      "items": [
+        {
+          "id": "hist-3",
+          "productId": "prod-6",
+          "name": "عطر عود فاخر 100مل",
+          "category": "العطور",
+          "sku": "PF-3001",
+          "unitPrice": 185,
+          "costPrice": 115,
+          "quantity": 2
+        },
+        {
+          "id": "hist-4",
+          "productId": "prod-7",
+          "name": "غلاية كهربائية ستيل",
+          "category": "أجهزة منزلية",
+          "sku": "HM-4001",
+          "unitPrice": 140,
+          "costPrice": 95,
+          "quantity": 1
+        }
+      ],
+      "discountType": "fixed",
+      "discountValue": 10,
+      "taxRate": 0.15,
+      "paymentMethod": "cash",
+      "paidAmount": 575,
+      "hasCustomPaid": true,
+      "status": "completed",
+      "createdAt": 1797079630390,
+      "completedAt": 1797080030390
+    }
+  ],
+  "returns": [],
+  "purchases": [
+    {
+      "id": "pur-1",
+      "number": "PO-0041",
+      "supplierName": "شركة التقنية الحديثة للاستيراد",
+      "date": "2026/12/12",
+      "time": "04:15 م",
+      "items": [
+        {
+          "productId": "prod-1",
+          "name": "سماعات بلوتوث",
+          "quantity": 10,
+          "unitCost": 82
+        },
+        {
+          "productId": "prod-2",
+          "name": "شاحن سريع",
+          "quantity": 15,
+          "unitCost": 20
+        }
+      ],
+      "totalCost": 1120,
+      "paidAmount": 670
+    }
+  ],
+  "damagedRecords": [
+    {
+      "id": "dmg-1",
+      "number": "DMG-0004",
+      "date": "2026/12/12",
+      "time": "02:10 م",
+      "productId": "prod-3",
+      "productName": "كابل تايب سي",
+      "quantity": 2,
+      "unitCost": 12,
+      "totalLoss": 24,
+      "reason": "تلف تغليف أثناء النقل"
+    }
+  ],
+  "vouchers": [
+    {
+      "id": "vch-1",
+      "number": "EXP-0018",
+      "type": "expense",
+      "amount": 45,
+      "partyName": "فواتير الكهرباء والإنترنت",
+      "note": "سداد باقة الإنترنت للمتجر",
+      "date": "2026/12/13",
+      "time": "08:50 ص",
+      "createdAt": 1797160630390
+    },
+    {
+      "id": "vch-2",
+      "number": "RCV-0011",
+      "type": "receipt",
+      "amount": 120,
+      "partyName": "سالمة عبد الله الورفلي",
+      "customerId": "cust-2",
+      "note": "دفعة من حساب آجل سابق",
+      "date": "2026/12/12",
+      "time": "05:30 م",
+      "createdAt": 1797112030390
+    }
+  ],
+  "eodClosings": [],
+  "users": [
+    {
+      "id": "usr-1",
+      "name": "طارق الفيتوري",
+      "role": "مدير نقطة البيع",
+      "pin": "1234",
+      "active": true,
+      "canOverridePrice": true,
+      "canNegativeStock": false,
+      "canGiveDiscount": true,
+      "canProcessReturns": true,
+      "canViewHomeDashboard": true,
+      "canViewProfits": true,
+      "canViewFinancials": true,
+      "canManageInventory": true,
+      "canManagePurchases": true,
+      "canManageUsers": true,
+      "canManageSettings": true
+    },
+    {
+      "id": "usr-2",
+      "name": "أميرة الزنتاني",
+      "role": "كاشير مبيعات",
+      "pin": "4321",
+      "active": false,
+      "canOverridePrice": false,
+      "canNegativeStock": false,
+      "canGiveDiscount": true,
+      "canProcessReturns": false,
+      "canViewHomeDashboard": true,
+      "canViewProfits": false,
+      "canViewFinancials": false,
+      "canManageInventory": false,
+      "canManagePurchases": false,
+      "canManageUsers": false,
+      "canManageSettings": false
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-1",
+      "title": "تنبيه مخزون منخفض",
+      "message": "الصنف \"غلاية كهربائية ستيل\" وصل إلى 9 قطع فقط في المخزون.",
+      "time": "منذ 15 دقيقة",
+      "read": false,
+      "type": "stock"
+    },
+    {
+      "id": "notif-2",
+      "title": "تم اعتماد فاتورة #000124",
+      "message": "دفع بالبطاقة بقيمة 391.00 د.ل للعميل أحمد محمد المنصوري.",
+      "time": "منذ 30 دقيقة",
+      "read": false,
+      "type": "sale"
+    },
+    {
+      "id": "notif-3",
+      "title": "تحديث الوردية الصباحية",
+      "message": "تم فتح درج النقدية برصيد افتتاحي 500.00 د.ل وتفعيل الضريبة 15%.",
+      "time": "09:00 ص",
+      "read": false,
+      "type": "system"
+    }
+  ],
+  "settings": {
+    "storeName": "للهاتف النقال",
+    "storeSubtitle": "نظام نقاط بيع وإدارة الأعمال",
+    "storePhone": "091-0000000",
+    "storeAddress": "طرابلس · شارع الجمهورية",
+    "invoiceFooterNote": "شكراً لتسوقكم معنا · البضاعة المباعة ترد وتستبدل خلال 3 أيام وفق الشروط",
+    "cashierName": "طارق الفيتوري",
+    "cashierRole": "مدير نقطة البيع",
+    "isOnline": true,
+    "allowNegativeStock": false,
+    "allowPriceOverride": true,
+    "allowDiscount": true,
+    "allowReturns": true,
+    "canViewHomeDashboard": true,
+    "canViewProfits": true,
+    "canViewFinancials": true,
+    "canManageInventory": true,
+    "canManagePurchases": true,
+    "canManageUsers": true,
+    "canManageSettings": true,
+    "taxEnabled": true,
+    "taxRate": 0.15,
+    "openingCash": 500,
+    "soundAlerts": true,
+    "pushNotifications": false,
+    "printerPaperWidth": "80mm",
+    "autoPrintOnSale": false,
+    "openCashDrawerOnPrint": true,
+    "scannerBeepEnabled": true
+  },
+  "nextInvoiceSeq": 126,
+  "updatedAt": 1797243717657
+}

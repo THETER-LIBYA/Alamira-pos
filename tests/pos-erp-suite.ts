@@ -1,0 +1,1034 @@
+import assert from 'node:assert/strict';
+import {
+  canAccessSection,
+  calculateFinancialSummary,
+  calculateInvoiceTotals,
+  calculateProductProfitAnalytics,
+  createBlankInvoice,
+  engineAddProductToInvoice,
+  engineAddVoucher,
+  engineApplyStocktaking,
+  engineBulkAdjustPrices,
+  engineCloseEndOfDay,
+  engineCompleteSale,
+  engineDeleteCompletedInvoice,
+  engineDeleteDamaged,
+  engineDeleteEodClosing,
+  engineDeletePurchase,
+  engineDeleteVoucher,
+  engineGenerateMissingBarcodes,
+  engineImportBackup,
+  engineProcessReturn,
+  engineRecordDamaged,
+  engineRecordMultiPurchase,
+  engineUpdatePurchase,
+  engineUpdateVoucher,
+  generateLiveSmartAlerts,
+  getDefaultSeedState,
+  normalizeUserPermissions,
+  PersistedState,
+  resolveProductPriceForQty,
+  ROLE_PERMISSION_PRESETS,
+  round2,
+  syncSettingsWithActiveUser,
+} from '../src/utils/posEngine';
+import {
+  collectExistingBarcodes,
+  computeEan13CheckDigit,
+  encodeBarcodePattern,
+  generateValidEan13,
+  isMissingBarcode,
+  isValidEan13,
+} from '../src/utils/barcodeGenerator';
+
+interface TestResult {
+  name: string;
+  passed: boolean;
+  error?: string;
+}
+
+const results: TestResult[] = [];
+
+async function runTest(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    results.push({ name, passed: true });
+    console.log(`✅ PASS: ${name}`);
+  } catch (err) {
+    const message = err instanceof Error ? err.stack || err.message : String(err);
+    results.push({ name, passed: false, error: message });
+    console.error(`❌ FAIL: ${name}\n   ${message}`);
+  }
+}
+
+function assertClose(actual: number, expected: number, label: string) {
+  const diff = Math.abs(actual - expected);
+  assert.ok(
+    diff <= 0.02,
+    `${label}: expected ${expected.toFixed(2)}, got ${actual.toFixed(2)} (diff=${diff.toFixed(4)})`
+  );
+}
+
+function cloneSeed(): PersistedState {
+  return getDefaultSeedState();
+}
+
+async function main() {
+  console.log('\n🧪 بدء الاختبارات الشاملة لترابط المنظومة المحاسبية ونقاط البيع والـ API...\n');
+
+  /* ============================================================================
+   * 1. Seed Financial Reconciliation & Cash Drawer Equation
+   * ============================================================================ */
+  await runTest('1. مطابقة المعادلات المالية الأساسية ورصيد الخزينة على بيانات البداية', () => {
+    const state = cloneSeed();
+    const summary = calculateFinancialSummary(state);
+
+    // Cash drawer algebraic identity
+    const recomputedCash = round2(
+      state.settings.openingCash +
+        summary.cashSalesPaid +
+        summary.totalReceipts -
+        summary.cashRefunds -
+        summary.totalExpenses -
+        summary.totalPaymentsOut -
+        summary.totalWithdrawals -
+        summary.totalBankWithdrawals -
+        summary.cashPurchasesPaid
+    );
+    assertClose(summary.cashDrawerBalance, recomputedCash, 'cashDrawerBalance identity');
+
+    // Profit identity: netProfit = (netSalesExTax - netCogs) - totalExpenses - totalDamagedLoss
+    const recomputedProfit = round2(
+      summary.netSalesExTax - summary.netCogs - summary.totalExpenses - summary.totalDamagedLoss
+    );
+    assertClose(summary.netProfit, recomputedProfit, 'netProfit identity');
+
+    // Inventory valuation matches sum(stock * costPrice)
+    const manualInvVal = round2(
+      state.products.reduce((s, p) => s + Math.max(0, p.stock) * p.costPrice, 0)
+    );
+    assertClose(summary.inventoryValuation, manualInvVal, 'inventoryValuation');
+  });
+
+  /* ============================================================================
+   * 2. Price Tiers & Invoice Totals (Discount + Tax)
+   * ============================================================================ */
+  await runTest('2. شرائح الأسعار التلقائية (كمية بسعر) وحساب الخصم والضريبة', () => {
+    let state = cloneSeed();
+    const p1 = state.products.find((p) => p.id === 'prod-1')!;
+    // prod-1 has price=120, tier minQty:5 -> 110
+    assert.equal(resolveProductPriceForQty(p1, 1), 120);
+    assert.equal(resolveProductPriceForQty(p1, 5), 110);
+
+    state.activeInvoice = createBlankInvoice(126, 0.15);
+    state = engineAddProductToInvoice(state, p1, 3);
+    assert.equal(state.activeInvoice.items[0].unitPrice, 120);
+
+    // Adding 2 more crosses minQty=5 -> tier price 110 applies automatically
+    state = engineAddProductToInvoice(state, p1, 2);
+    assert.equal(state.activeInvoice.items[0].quantity, 5);
+    assert.equal(state.activeInvoice.items[0].unitPrice, 110);
+
+    // Apply 10% discount and check totals with 15% tax
+    state.activeInvoice.discountType = 'percent';
+    state.activeInvoice.discountValue = 10;
+    const t = calculateInvoiceTotals(state.activeInvoice, true);
+    // 5 * 110 = 550, 10% disc = 55 -> taxable = 495, tax 15% = 74.25, grandTotal = 569.25
+    assertClose(t.subtotal, 550, 'subtotal');
+    assertClose(t.discountAmount, 55, 'discountAmount');
+    assertClose(t.taxableAmount, 495, 'taxableAmount');
+    assertClose(t.taxAmount, 74.25, 'taxAmount');
+    assertClose(t.grandTotal, 569.25, 'grandTotal');
+    assertClose(t.paidAmount, 569.25, 'cash paidAmount');
+    assertClose(t.remainingAmount, 0, 'remainingAmount');
+  });
+
+  /* ============================================================================
+   * 3. Cash Sale -> Stock Deduction, Cash Drawer, COGS, Tax, Profit & Valuation
+   * ============================================================================ */
+  await runTest('3. إتمام بيع نقدي وتأثيره المباشر على المخزون والخزينة والربح وتقييم المخزون', () => {
+    let state = cloneSeed();
+    const before = calculateFinancialSummary(state);
+    const p2 = state.products.find((p) => p.id === 'prod-2')!; // price 35, cost 20, stock 18
+    const initStock = p2.stock;
+
+    state.activeInvoice = createBlankInvoice(126, 0.15);
+    state = engineAddProductToInvoice(state, p2, 4); // 4 * 35 = 140, tax = 21, grand = 161, cost = 80
+    const saleRes = engineCompleteSale(state);
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+
+    state = saleRes.nextState;
+    const after = calculateFinancialSummary(state);
+    const p2After = state.products.find((p) => p.id === 'prod-2')!;
+
+    assert.equal(p2After.stock, initStock - 4);
+    assertClose(after.grossSales - before.grossSales, 161, 'grossSales delta');
+    assertClose(after.totalTax - before.totalTax, 21, 'totalTax delta');
+    assertClose(after.netCogs - before.netCogs, 80, 'netCogs delta');
+    assertClose(after.netProfit - before.netProfit, 60, 'netProfit delta (140 - 80)');
+    assertClose(after.cashDrawerBalance - before.cashDrawerBalance, 161, 'cashDrawer delta');
+    assertClose(before.inventoryValuation - after.inventoryValuation, 80, 'inventoryValuation delta');
+    assert.equal(state.activeInvoice.items.length, 0);
+    assert.equal(state.nextInvoiceSeq, 127);
+  });
+
+  /* ============================================================================
+   * 4. Negative Stock & Unassigned Credit Guards
+   * ============================================================================ */
+  await runTest('4. قيود منع المخزون السالب ومنع البيع الآجل بدون عميل', () => {
+    let state = cloneSeed();
+    const p2 = state.products.find((p) => p.id === 'prod-2')!; // stock 18
+    state.activeInvoice = createBlankInvoice(126, 0.15);
+    state = engineAddProductToInvoice(state, p2, p2.stock + 5);
+
+    state.settings.allowNegativeStock = false;
+    const blockedStock = engineCompleteSale(state);
+    assert.equal(blockedStock.ok, false);
+
+    // Valid qty, credit without customer must fail
+    state.activeInvoice.items[0].quantity = 1;
+    state.activeInvoice.paymentMethod = 'credit';
+    const blockedCredit = engineCompleteSale(state);
+    assert.equal(blockedCredit.ok, false);
+  });
+
+  /* ============================================================================
+   * 5. Credit Sale -> Customer Balance -> Receipt Voucher -> Edit & Delete Voucher
+   * ============================================================================ */
+  await runTest('5. البيع الآجل وتحصيل إيصال القبض وتعديله وحذفه وعكس الأرصدة', () => {
+    let state = cloneSeed();
+    const cust = state.customers.find((c) => c.id === 'cust-1')!;
+    const initBal = cust.balance;
+    const initTotalPurch = cust.totalPurchases;
+    const before = calculateFinancialSummary(state);
+
+    const p3 = state.products.find((p) => p.id === 'prod-3')!; // price 25, cost 12
+    state.activeInvoice = createBlankInvoice(126, 0.15);
+    state.activeInvoice.customerId = cust.id;
+    state.activeInvoice.customerName = cust.name;
+    state.activeInvoice.paymentMethod = 'credit';
+    state = engineAddProductToInvoice(state, p3, 4); // 100 + 15 tax = 115
+
+    const saleRes = engineCompleteSale(state);
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+    state = saleRes.nextState;
+
+    let custAfterSale = state.customers.find((c) => c.id === cust.id)!;
+    assertClose(custAfterSale.balance, initBal + 115, 'customer balance after credit sale');
+    assertClose(custAfterSale.totalPurchases, initTotalPurch + 115, 'customer totalPurchases');
+    // Cash drawer MUST NOT increase on credit sale
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, before.cashDrawerBalance, 'drawer unchanged');
+
+    // Collect 50 via receipt voucher
+    const vchRes = engineAddVoucher(state, 'receipt', 50, cust.name, 'سداد دفعة', cust.id);
+    assert.equal(vchRes.ok, true);
+    if (!vchRes.ok) return;
+    state = vchRes.nextState;
+
+    custAfterSale = state.customers.find((c) => c.id === cust.id)!;
+    assertClose(custAfterSale.balance, initBal + 65, 'balance after 50 receipt');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, before.cashDrawerBalance + 50, 'drawer +50');
+
+    // Edit voucher from 50 -> 80
+    state = engineUpdateVoucher(state, vchRes.voucher.id, { amount: 80 });
+    custAfterSale = state.customers.find((c) => c.id === cust.id)!;
+    assertClose(custAfterSale.balance, initBal + 35, 'balance after edit receipt 50->80');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, before.cashDrawerBalance + 80, 'drawer +80');
+
+    // Delete voucher -> balance & drawer must return to post-sale values
+    state = engineDeleteVoucher(state, vchRes.voucher.id);
+    custAfterSale = state.customers.find((c) => c.id === cust.id)!;
+    assertClose(custAfterSale.balance, initBal + 115, 'balance restored after delete receipt');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, before.cashDrawerBalance, 'drawer restored');
+  });
+
+  /* ============================================================================
+   * 6. Sales Return (Cash with Discount & Tax) + Credit Return Integrity
+   * ============================================================================ */
+  await runTest('6. مرتجع المبيعات النقدي (مع خصم وضريبة) ومرتجع البيع الآجل ومنع الإرجاع المكرر', () => {
+    let state = cloneSeed();
+    const baseline = calculateFinancialSummary(state);
+    const p1 = state.products.find((p) => p.id === 'prod-1')!; // price 120, cost 82
+    const initStock = p1.stock;
+
+    // Cash sale with fixed discount 20 and 15% tax: 2*120 = 240 - 20 = 220 taxable + 33 tax = 253
+    state.activeInvoice = createBlankInvoice(126, 0.15);
+    state = engineAddProductToInvoice(state, p1, 2);
+    state.activeInvoice.discountType = 'fixed';
+    state.activeInvoice.discountValue = 20;
+    const saleRes = engineCompleteSale(state);
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+    state = saleRes.nextState;
+
+    const retRes = engineProcessReturn(
+      state,
+      saleRes.finalizedInvoice.id,
+      [{ productId: p1.id, name: p1.name, quantity: 2, unitPrice: 120 }],
+      'إرجاع كامل'
+    );
+    assert.equal(retRes.ok, true);
+    if (!retRes.ok) return;
+    state = retRes.nextState;
+
+    assertClose(retRes.record.refundTotal, 253, 'full refund with proportional discount & tax');
+    assertClose(retRes.record.taxRefunded ?? 0, 33, 'exact tax refunded');
+    assert.equal(state.products.find((p) => p.id === p1.id)!.stock, initStock);
+
+    const afterCashReturn = calculateFinancialSummary(state);
+    assertClose(afterCashReturn.netSales, baseline.netSales, 'netSales restored to baseline');
+    assertClose(afterCashReturn.totalTax, baseline.totalTax, 'net totalTax restored to baseline');
+    assertClose(afterCashReturn.netCogs, baseline.netCogs, 'netCogs restored to baseline');
+    assertClose(afterCashReturn.netProfit, baseline.netProfit, 'netProfit restored to baseline');
+    assertClose(afterCashReturn.cashDrawerBalance, baseline.cashDrawerBalance, 'cashDrawer restored');
+
+    // Duplicate return of same invoice must be blocked
+    const dupRet = engineProcessReturn(
+      state,
+      saleRes.finalizedInvoice.id,
+      [{ productId: p1.id, name: p1.name, quantity: 1, unitPrice: 120 }],
+      'تكرار'
+    );
+    assert.equal(dupRet.ok, false);
+
+    // Credit sale return reduces customer balance and does NOT subtract cash drawer
+    const cust = state.customers.find((c) => c.id === 'cust-3')!;
+    const custBalBefore = cust.balance;
+    state.activeInvoice = createBlankInvoice(127, 0.15);
+    state.activeInvoice.customerId = cust.id;
+    state.activeInvoice.customerName = cust.name;
+    state.activeInvoice.paymentMethod = 'credit';
+    state = engineAddProductToInvoice(state, p1, 1); // 120 + 18 tax = 138
+    const crSale = engineCompleteSale(state);
+    assert.equal(crSale.ok, true);
+    if (!crSale.ok) return;
+    state = crSale.nextState;
+
+    assertClose(state.customers.find((c) => c.id === cust.id)!.balance, custBalBefore + 138, 'cust credit +138');
+
+    const crRet = engineProcessReturn(
+      state,
+      crSale.finalizedInvoice.id,
+      [{ productId: p1.id, name: p1.name, quantity: 1, unitPrice: 120 }],
+      'إرجاع آجل'
+    );
+    assert.equal(crRet.ok, true);
+    if (!crRet.ok) return;
+    state = crRet.nextState;
+
+    assertClose(crRet.record.creditReduced ?? 0, 138, 'creditReduced 138');
+    assertClose(crRet.record.cashRefunded ?? 0, 0, 'cashRefunded 0');
+    assertClose(state.customers.find((c) => c.id === cust.id)!.balance, custBalBefore, 'cust balance restored');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, baseline.cashDrawerBalance, 'cash drawer unaffected');
+  });
+
+  /* ============================================================================
+   * 7. Multi-Item Purchases, Weighted Avg Cost, Edits, Returns & Supplier Payments
+   * ============================================================================ */
+  await runTest('7. فواتير المشتريات المتعددة ومتوسط التكلفة وإيصال الدفع للمورد ومرتجع المشتريات', () => {
+    let state = cloneSeed();
+    const sup = state.suppliers.find((s) => s.id === 'sup-1')!; // balance 450
+    const p2 = state.products.find((p) => p.id === 'prod-2')!; // stock 18, cost 20, avg 20, price 35
+    const initStock = p2.stock;
+    const initSupBal = sup.balance;
+    const beforeDrawer = calculateFinancialSummary(state).cashDrawerBalance;
+
+    // Purchase 12 units @ 30 = 360; pay 100 from cash drawer, 260 on credit
+    const purRes = engineRecordMultiPurchase(state, {
+      supplierId: sup.id,
+      supplierName: sup.name,
+      supplierRef: 'SUP-901',
+      items: [{ productId: p2.id, name: p2.name, quantity: 12, boxes: 2, unitCost: 30 }],
+      paidAmount: 100,
+      withdrawFromCash: true,
+      isPaid: false,
+    });
+    assert.equal(purRes.ok, true);
+    if (!purRes.ok) return;
+    state = purRes.nextState;
+
+    const p2After = state.products.find((p) => p.id === p2.id)!;
+    assert.equal(p2After.stock, initStock + 12); // 28 + 12 = 40
+    assert.equal(p2After.lastCost, 30);
+    // Weighted avg: (28*19.5 + 12*30) / 40 = (546 + 360) / 40 = 22.65
+    assertClose(p2After.avgCost ?? 0, 22.65, 'weighted average cost');
+    assertClose(state.suppliers.find((s) => s.id === sup.id)!.balance, initSupBal + 260, 'supplier balance +260');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, beforeDrawer - 100, 'drawer -100');
+
+    // Pay 200 to supplier via Payment Voucher
+    const payVch = engineAddVoucher(state, 'payment', 200, sup.name, 'دفعة حساب', undefined, sup.id);
+    assert.equal(payVch.ok, true);
+    if (!payVch.ok) return;
+    state = payVch.nextState;
+
+    assertClose(state.suppliers.find((s) => s.id === sup.id)!.balance, initSupBal + 60, 'supplier balance after 200 payment');
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, beforeDrawer - 300, 'drawer -300');
+
+    // Update the purchase qty from 12 -> 10 (totalCost 300, paid 100 -> rem 200 instead of 260 => -60)
+    const updRes = engineUpdatePurchase(state, purRes.purchase.id, {
+      supplierId: sup.id,
+      supplierName: sup.name,
+      items: [{ productId: p2.id, name: p2.name, quantity: 10, boxes: 2, unitCost: 30 }],
+      paidAmount: 100,
+      withdrawFromCash: true,
+      isPaid: false,
+    });
+    assert.equal(updRes.ok, true);
+    if (!updRes.ok) return;
+    state = updRes.nextState;
+    assert.equal(state.products.find((p) => p.id === p2.id)!.stock, initStock + 10);
+    assertClose(state.suppliers.find((s) => s.id === sup.id)!.balance, initSupBal, 'supplier balance after edit');
+
+    // Delete purchase -> reverses stock (+10 removed) and supplier balance (-200 rem)
+    state = engineDeletePurchase(state, purRes.purchase.id);
+    assert.equal(state.products.find((p) => p.id === p2.id)!.stock, initStock);
+    assertClose(calculateFinancialSummary(state).cashDrawerBalance, beforeDrawer - 200, 'drawer reflects only payment voucher');
+  });
+
+  /* ============================================================================
+   * 8. Expenses, Withdrawals, Damaged Loss, Stocktaking & EOD Z-Report
+   * ============================================================================ */
+  await runTest('8. المصاريف والمسحوبات والتالف والجرد وإقفال نهاية اليوم', () => {
+    let state = cloneSeed();
+    const before = calculateFinancialSummary(state);
+
+    // Expense 150 -> reduces netProfit AND cashDrawerBalance
+    const expRes = engineAddVoucher(state, 'expense', 150, 'كهرباء', 'فاتورة شهر 12');
+    assert.equal(expRes.ok, true);
+    if (!expRes.ok) return;
+    state = expRes.nextState;
+
+    // Owner withdrawal 100 -> reduces cashDrawerBalance, does NOT reduce netProfit
+    const wdrRes = engineAddVoucher(state, 'withdrawal', 100, 'الشريك', 'سحب شخصي');
+    assert.equal(wdrRes.ok, true);
+    if (!wdrRes.ok) return;
+    state = wdrRes.nextState;
+
+    const afterVouchers = calculateFinancialSummary(state);
+    assertClose(before.netProfit - afterVouchers.netProfit, 150, 'expense reduces netProfit only');
+    assertClose(before.cashDrawerBalance - afterVouchers.cashDrawerBalance, 250, 'both reduce drawer');
+
+    // Damaged 3 units of prod-3 (cost 12 => loss 36)
+    const p3 = state.products.find((p) => p.id === 'prod-3')!;
+    const dmgRes = engineRecordDamaged(state, p3.id, 3, 'تلف شحن');
+    assert.equal(dmgRes.ok, true);
+    if (!dmgRes.ok) return;
+    state = dmgRes.nextState;
+
+    assert.equal(state.products.find((p) => p.id === p3.id)!.stock, p3.stock - 3);
+    assertClose(calculateFinancialSummary(state).netProfit, afterVouchers.netProfit - 36, 'damaged loss reduces netProfit');
+
+    // Delete damaged record -> restores stock and profit
+    state = engineDeleteDamaged(state, dmgRes.record.id);
+    assert.equal(state.products.find((p) => p.id === p3.id)!.stock, p3.stock);
+    assertClose(calculateFinancialSummary(state).netProfit, afterVouchers.netProfit, 'profit restored on damaged delete');
+
+    // Stocktaking updates stock counts
+    const stockRes = engineApplyStocktaking(state, { 'prod-1': 50, 'prod-2': 25 });
+    state = stockRes.nextState;
+    assert.equal(state.products.find((p) => p.id === 'prod-1')!.stock, 50);
+    assert.equal(state.products.find((p) => p.id === 'prod-2')!.stock, 25);
+
+    // EOD Z-Report closing
+    const summaryBeforeEod = calculateFinancialSummary(state);
+    const eodRes = engineCloseEndOfDay(state, summaryBeforeEod.cashDrawerBalance - 10, 'عجز 10 د.ل');
+    state = eodRes.nextState;
+    assertClose(eodRes.record.expectedCash, summaryBeforeEod.cashDrawerBalance, 'EOD expected cash');
+    assertClose(eodRes.record.variance, -10, 'EOD variance -10');
+    assertClose(eodRes.record.netProfit, summaryBeforeEod.netProfit, 'EOD netProfit');
+
+    // Voiding a completed invoice cleans up both stock and linked return if any
+    const invId = state.completedInvoices[0].id;
+    state = engineDeleteCompletedInvoice(state, invId);
+    assert.equal(state.completedInvoices.some((i) => i.id === invId), false);
+  });
+
+  /* ============================================================================
+   * 9. Live Express Backend API Integration & Persistence Tests
+   * ============================================================================ */
+  await runTest('9. اختبار التكامل الفعلي مع الخادم الخلفي وحفظ البيانات (/api/pos/*)', async () => {
+    const baseUrl = 'http://127.0.0.1:3000';
+
+    // Backup existing live state first so user data isn't lost
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as { ok: boolean };
+    assert.equal(healthJson.ok, true);
+
+    const backupRes = await fetch(`${baseUrl}/api/pos/state`);
+    assert.equal(backupRes.status, 200);
+    const backupState = await backupRes.json();
+
+    try {
+      // 1. Reset endpoint
+      const resetRes = await fetch(`${baseUrl}/api/pos/reset`, { method: 'POST' });
+      assert.equal(resetRes.status, 200);
+
+      // 2. Create product via POST /api/pos/products
+      const createProdRes = await fetch(`${baseUrl}/api/pos/products`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'شاشة اختبار 24 بوصة',
+          category: 'إلكترونيات',
+          price: 450,
+          costPrice: 320,
+          stock: 10,
+          barcode: '6289998887771',
+        }),
+      });
+      assert.equal(createProdRes.status, 201);
+      const createdProd = (await createProdRes.json()) as { id: string; price: number };
+      assert.equal(createdProd.price, 450);
+
+      // 3. Patch product via PATCH /api/pos/products/:id
+      const patchRes = await fetch(`${baseUrl}/api/pos/products/${createdProd.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ price: 475, stock: 14 }),
+      });
+      assert.equal(patchRes.status, 200);
+      const patchedProd = (await patchRes.json()) as { price: number; stock: number };
+      assert.equal(patchedProd.price, 475);
+      assert.equal(patchedProd.stock, 14);
+
+      // 4. Delete test product
+      const delRes = await fetch(`${baseUrl}/api/pos/products/${createdProd.id}`, {
+        method: 'DELETE',
+      });
+      assert.equal(delRes.status, 200);
+
+      // 5. Reject invalid PUT /api/pos/state
+      const badPut = await fetch(`${baseUrl}/api/pos/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invalid: true }),
+      });
+      assert.equal(badPut.status, 400);
+
+      // 6. Full workflow persisted via PUT /api/pos/state and reloaded via GET /api/pos/state
+      let testState = cloneSeed();
+      const prod1 = testState.products[0];
+      testState.activeInvoice = createBlankInvoice(130, 0.15);
+      testState = engineAddProductToInvoice(testState, prod1, 2);
+      const sale = engineCompleteSale(testState);
+      assert.equal(sale.ok, true);
+      if (sale.ok) testState = sale.nextState;
+
+      const putRes = await fetch(`${baseUrl}/api/pos/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(testState),
+      });
+      assert.equal(putRes.status, 200);
+
+      const verifyRes = await fetch(`${baseUrl}/api/pos/state`);
+      const reloaded = (await verifyRes.json()) as PersistedState;
+      assert.equal(reloaded.completedInvoices[0].number, '#000130');
+      assertClose(
+        calculateFinancialSummary(reloaded).cashDrawerBalance,
+        calculateFinancialSummary(testState).cashDrawerBalance,
+        'persisted cashDrawerBalance match'
+      );
+    } finally {
+      // Always restore original live state
+      await fetch(`${baseUrl}/api/pos/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(backupState),
+      });
+    }
+  });
+
+  /* ============================================================================
+   * 10. Edge Cases: Service Items, Paid-off Credit Return, Voiding Returned Invoice
+   * ============================================================================ */
+  await runTest('10. الحالات الخاصة: أصناف الخدمة، إرجاع فاتورة آجلة مسددة، وحذف فاتورة مرتجعة', () => {
+    let state = cloneSeed();
+    const baseline = calculateFinancialSummary(state);
+
+    // Add a service item (no stock deduction)
+    state.products.push({
+      id: 'prod-svc',
+      name: 'تركيب وبرمجة',
+      category: 'خدمات',
+      itemType: 'service',
+      sku: 'SV-1',
+      barcode: '6280000009991',
+      price: 100,
+      costPrice: 0,
+      stock: 0,
+    });
+
+    const svc = state.products.find((p) => p.id === 'prod-svc')!;
+    const cust = state.customers.find((c) => c.id === 'cust-1')!; // starts with balance = 0
+    const custBal0 = cust.balance;
+
+    // 1. Sell service on credit (100 + 15 tax = 115) -> must succeed even with stock=0 and allowNegativeStock=false
+    state.settings.allowNegativeStock = false;
+    state.activeInvoice = createBlankInvoice(140, 0.15);
+    state.activeInvoice.customerId = cust.id;
+    state.activeInvoice.customerName = cust.name;
+    state.activeInvoice.paymentMethod = 'credit';
+    state = engineAddProductToInvoice(state, svc, 1);
+
+    const sRes = engineCompleteSale(state);
+    assert.equal(sRes.ok, true);
+    if (!sRes.ok) return;
+    state = sRes.nextState;
+    assert.equal(state.products.find((p) => p.id === 'prod-svc')!.stock, 0);
+    assertClose(state.customers.find((c) => c.id === cust.id)!.balance, custBal0 + 115, 'svc credit +115');
+
+    // 2. Customer pays off the 115 via Receipt Voucher
+    const rVch = engineAddVoucher(state, 'receipt', 115, cust.name, 'تسوية', cust.id);
+    assert.equal(rVch.ok, true);
+    if (!rVch.ok) return;
+    state = rVch.nextState;
+    assertClose(state.customers.find((c) => c.id === cust.id)!.balance, custBal0, 'cust balance settled');
+
+    // 3. Customer returns that settled invoice -> must refund cash (115), NOT negative customer balance!
+    const ret = engineProcessReturn(
+      state,
+      sRes.finalizedInvoice.id,
+      [{ productId: svc.id, name: svc.name, quantity: 1, unitPrice: 100 }],
+      'إلغاء خدمة'
+    );
+    assert.equal(ret.ok, true);
+    if (!ret.ok) return;
+    state = ret.nextState;
+    assertClose(ret.record.creditReduced ?? 0, 0, 'creditReduced 0 since already settled');
+    assertClose(ret.record.cashRefunded ?? 0, 115, 'cashRefunded 115');
+    assertClose(state.customers.find((c) => c.id === cust.id)!.balance, custBal0, 'cust balance untouched');
+
+    // 4. Delete the returned invoice -> cleans up linked return record too
+    state = engineDeleteCompletedInvoice(state, sRes.finalizedInvoice.id);
+    assert.equal(
+      state.returns.some((r) => r.invoiceId === sRes.finalizedInvoice.id),
+      false
+    );
+    // Cash drawer only reflects the +115 receipt voucher we added and kept
+    assertClose(
+      calculateFinancialSummary(state).cashDrawerBalance,
+      baseline.cashDrawerBalance + 115,
+      'drawer exact after voiding returned invoice'
+    );
+  });
+
+  /* ============================================================================
+   * 11. Bulk Pricing Rules, EOD Deletion & JSON Backup Restore
+   * ============================================================================ */
+  await runTest('11. التعديل الجماعي للأسعار وحذف إقفال الوردية والنسخ الاحتياطي والاستعادة', () => {
+    let state = cloneSeed();
+
+    // 1. Invalid percentage rejected
+    const badBulk = engineBulkAdjustPrices(state, {
+      category: 'الكل',
+      mode: 'increase_pct',
+      percent: 0,
+    });
+    assert.equal(badBulk.ok, false);
+
+    // 2. Increase category 'إلكترونيات' by 10% (prod-1: 120 -> 132)
+    const incRes = engineBulkAdjustPrices(state, {
+      category: 'إلكترونيات',
+      mode: 'increase_pct',
+      percent: 10,
+    });
+    assert.equal(incRes.ok, true);
+    if (!incRes.ok) return;
+    state = incRes.nextState;
+    assert.ok(incRes.updatedCount > 0);
+    assertClose(state.products.find((p) => p.id === 'prod-1')!.price, 132, 'bulk +10% on prod-1');
+
+    // 3. Decrease by 90% must respect minPrice if configured
+    state.products = state.products.map((p) =>
+      p.id === 'prod-1' ? { ...p, minPrice: 95 } : p
+    );
+    const decRes = engineBulkAdjustPrices(state, {
+      category: 'إلكترونيات',
+      mode: 'decrease_pct',
+      percent: 90,
+    });
+    assert.equal(decRes.ok, true);
+    if (!decRes.ok) return;
+    state = decRes.nextState;
+    assertClose(
+      state.products.find((p) => p.id === 'prod-1')!.price,
+      95,
+      'bulk decrease clamped to minPrice'
+    );
+
+    // 4. Markup 25% above costPrice
+    const mkRes = engineBulkAdjustPrices(state, {
+      category: 'إلكترونيات',
+      mode: 'markup_from_cost',
+      percent: 25,
+    });
+    assert.equal(mkRes.ok, true);
+    if (!mkRes.ok) return;
+    state = mkRes.nextState;
+    const p1Cost = state.products.find((p) => p.id === 'prod-1')!.costPrice;
+    assertClose(
+      state.products.find((p) => p.id === 'prod-1')!.price,
+      round2(p1Cost * 1.25),
+      'markup 25% over costPrice'
+    );
+
+    // 5. EOD close then delete
+    const eod = engineCloseEndOfDay(state, 500, 'وردية اختبار');
+    state = eod.nextState;
+    assert.equal(state.eodClosings.some((e) => e.id === eod.record.id), true);
+    state = engineDeleteEodClosing(state, eod.record.id);
+    assert.equal(state.eodClosings.some((e) => e.id === eod.record.id), false);
+
+    // 6. Backup export/import validation
+    const badJson = engineImportBackup('{not-valid');
+    assert.equal(badJson.ok, false);
+    const missingFields = engineImportBackup(JSON.stringify({ hello: 'world' }));
+    assert.equal(missingFields.ok, false);
+
+    const exported = JSON.stringify(state);
+    const imported = engineImportBackup(exported);
+    assert.equal(imported.ok, true);
+    if (!imported.ok) return;
+    assert.equal(imported.nextState.products.length, state.products.length);
+  });
+
+  /* ============================================================================
+   * 12. Product Profit Analytics & Live /api/pos/summary Endpoint Parity
+   * ============================================================================ */
+  await runTest('12. تحليلات ربحية الأصناف والأقسام وتطابق نقطة نهاية /api/pos/summary مع المحرك', async () => {
+    let state = cloneSeed();
+    const p1 = state.products.find((p) => p.id === 'prod-1')!; // price 120, cost 82
+
+    // Record a clean sale of 3 units with 10% discount on a blank slate for exact analytics check
+    state.completedInvoices = [];
+    state.returns = [];
+    state.activeInvoice = createBlankInvoice(200, 0.15);
+    state = engineAddProductToInvoice(state, p1, 3); // 3 * 120 = 360
+    state.activeInvoice.discountType = 'percent';
+    state.activeInvoice.discountValue = 10; // net rev ex tax = 324, cost = 3 * 82 = 246 -> profit = 78
+    const sRes = engineCompleteSale(state);
+    assert.equal(sRes.ok, true);
+    if (!sRes.ok) return;
+    state = sRes.nextState;
+
+    let analytics = calculateProductProfitAnalytics(state);
+    const p1Stat = analytics.byProduct.find((x) => x.productId === p1.id)!;
+    assert.equal(p1Stat.unitsSold, 3);
+    assertClose(p1Stat.revenue, 324, 'analytics discounted revenue');
+    assertClose(p1Stat.cogs, 246, 'analytics cogs');
+    assertClose(p1Stat.profit, 78, 'analytics net profit');
+
+    // Return 1 unit -> remaining 2 units: rev 216, cost 164 -> profit 52
+    const ret = engineProcessReturn(
+      state,
+      sRes.finalizedInvoice.id,
+      [{ productId: p1.id, name: p1.name, quantity: 1, unitPrice: 120 }],
+      'إرجاع قطعة'
+    );
+    assert.equal(ret.ok, true);
+    if (!ret.ok) return;
+    state = ret.nextState;
+
+    analytics = calculateProductProfitAnalytics(state);
+    const p1AfterRet = analytics.byProduct.find((x) => x.productId === p1.id)!;
+    assert.equal(p1AfterRet.unitsSold, 2);
+    assertClose(p1AfterRet.revenue, 216, 'analytics revenue after 1 unit return');
+    assertClose(p1AfterRet.profit, 52, 'analytics profit after 1 unit return');
+
+    // Verify /api/pos/summary matches client calculateFinancialSummary
+    const baseUrl = 'http://127.0.0.1:3000';
+    const stateRes = await fetch(`${baseUrl}/api/pos/state`);
+    assert.equal(stateRes.status, 200);
+    const liveState = (await stateRes.json()) as PersistedState;
+
+    const sumRes = await fetch(`${baseUrl}/api/pos/summary`);
+    assert.equal(sumRes.status, 200);
+    const serverSummary = (await sumRes.json()) as {
+      cashDrawerBalance: number;
+      netProfit: number;
+      inventoryValuation: number;
+    };
+    const localSummary = calculateFinancialSummary(liveState);
+    assertClose(serverSummary.cashDrawerBalance, localSummary.cashDrawerBalance, '/api/pos/summary cashDrawer');
+    assertClose(serverSummary.netProfit, localSummary.netProfit, '/api/pos/summary netProfit');
+    assertClose(serverSummary.inventoryValuation, localSummary.inventoryValuation, '/api/pos/summary inventoryValuation');
+  });
+
+  /* ============================================================================
+   * 13. Smart Notification Engine, Live Alerts & Branding Verification
+   * ============================================================================ */
+  await runTest('13. نظام الإشعارات الذكية والتنبيهات الآلية وهوية الأميرة للهاتف النقال', () => {
+    let state = cloneSeed();
+    assert.equal(state.settings.storeName, 'الأميرة للهاتف النقال');
+
+    // Prepare product at low stock so sale triggers stock alert AND sale notification + debt alert
+    const p2 = state.products.find((p) => p.id === 'prod-2')!;
+    const cust = state.customers.find((c) => c.id === 'cust-1')!;
+    state.products = state.products.map((p) =>
+      p.id === p2.id ? { ...p, stock: 5 } : p
+    );
+    state.activeInvoice = createBlankInvoice(301, 0.15);
+    state.activeInvoice.customerId = cust.id;
+    state.activeInvoice.customerName = cust.name;
+    state.activeInvoice.paymentMethod = 'credit';
+    state = engineAddProductToInvoice(state, { ...p2, stock: 5 }, 5); // drops stock to 0
+
+    const initNotifCount = state.notifications.length;
+    const saleRes = engineCompleteSale(state);
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+    state = saleRes.nextState;
+
+    assert.ok(state.notifications.length > initNotifCount);
+    assert.ok(state.notifications.some((n) => n.type === 'sale' && n.actionSection === 'reports'));
+    assert.ok(
+      state.notifications.some(
+        (n) => n.type === 'stock' && n.priority === 'critical' && n.actionSection === 'purchases_invoice'
+      )
+    );
+    assert.ok(state.notifications.some((n) => n.type === 'debt' && n.actionSection === 'customers'));
+
+    // Bulk pricing, voucher, return, purchase, damaged all emit notifications and respect cap <= 80
+    const vRes = engineAddVoucher(state, 'expense', 25, 'قرطاسية', 'مستندات');
+    assert.equal(vRes.ok, true);
+    if (vRes.ok) {
+      state = vRes.nextState;
+      assert.equal(state.notifications[0].type, 'finance');
+      assert.equal(state.notifications[0].actionSection, 'accounts_statement');
+    }
+
+    const bRes = engineBulkAdjustPrices(state, {
+      category: 'إلكترونيات',
+      mode: 'increase_pct',
+      percent: 5,
+    });
+    assert.equal(bRes.ok, true);
+    if (bRes.ok) {
+      state = bRes.nextState;
+      assert.equal(state.notifications[0].actionSection, 'inventory_prices');
+    }
+
+    // Live Smart Alerts scanner (out-of-stock, low-stock, expired/soon expiry, customer debt, supplier payable)
+    const pastDate = '2020-01-01';
+    const soonDate = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    state.products = state.products.map((p, idx) => {
+      if (idx === 0) return { ...p, stock: 0, expiryDate: pastDate };
+      if (idx === 1) return { ...p, stock: 4, expiryDate: soonDate };
+      return p;
+    });
+
+    const alerts = generateLiveSmartAlerts(state);
+    assert.ok(alerts.some((a) => a.category === 'stock' && a.severity === 'critical'));
+    assert.ok(alerts.some((a) => a.category === 'stock' && a.severity === 'warning'));
+    assert.ok(alerts.some((a) => a.category === 'expiry' && a.severity === 'critical'));
+    assert.ok(alerts.some((a) => a.category === 'expiry' && a.severity === 'warning'));
+    assert.ok(alerts.some((a) => a.category === 'debt'));
+    assert.ok(alerts.some((a) => a.category === 'supplier'));
+
+    // Severity sort order check: critical before warning before info
+    const sevOrder = { critical: 0, warning: 1, info: 2 };
+    for (let i = 1; i < alerts.length; i++) {
+      assert.ok(sevOrder[alerts[i - 1].severity] <= sevOrder[alerts[i].severity]);
+    }
+  });
+
+  /* ============================================================================
+   * 14. GS1 EAN-13 / Code-128 Barcode Engine & Auto-Generation for Missing Items
+   * ============================================================================ */
+  await runTest('14. محرك توليد الباركود القياسي (EAN-13 / Code-128) وإصدار الباركود التلقائي للأصناف الناقصة', () => {
+    // Verify GS1 Mod-10 check digit calculation & validation
+    assert.equal(computeEan13CheckDigit('628100100101'), '0');
+    assert.equal(isValidEan13('6281001001010'), true);
+    assert.equal(isValidEan13('6281001001019'), false);
+
+    // Missing barcode detection
+    assert.equal(isMissingBarcode(''), true);
+    assert.equal(isMissingBarcode('-'), true);
+    assert.equal(isMissingBarcode('0'), true);
+    assert.equal(isMissingBarcode('none'), true);
+    assert.equal(isMissingBarcode('6281001001010'), false);
+
+    // Pattern encoders: valid EAN-13 -> 95 bits; alphanumeric -> Code-128
+    const eanPattern = encodeBarcodePattern('6281001001010');
+    assert.equal(eanPattern.format, 'EAN-13');
+    assert.equal(eanPattern.bits.length, 95);
+    assert.match(eanPattern.bits, /^[01]+$/);
+
+    const code128Pattern = encodeBarcodePattern('INV-000126');
+    assert.equal(code128Pattern.format, 'CODE-128');
+    assert.ok(code128Pattern.bits.length > 50);
+    assert.match(code128Pattern.bits, /^[01]+$/);
+
+    // Uniqueness guarantee against existing + extra barcodes
+    let state = cloneSeed();
+    const existingSet = collectExistingBarcodes(state.products);
+    const freshCode = generateValidEan13(existingSet, 7);
+    assert.equal(isValidEan13(freshCode), true);
+
+    // Assign empty / '-' / '0' barcodes to 3 products and keep valid barcodes untouched
+    const keepBarcode = state.products[0].barcode;
+    state.products = state.products.map((p, idx) => {
+      if (idx === 1) return { ...p, barcode: '' };
+      if (idx === 2) return { ...p, barcode: '-' };
+      if (idx === 3) return { ...p, barcode: '0' };
+      return p;
+    });
+
+    const beforeNotifs = state.notifications.length;
+    const bulkGen = engineGenerateMissingBarcodes(state);
+    assert.equal(bulkGen.generatedCount, 3);
+    state = bulkGen.nextState;
+
+    // Untouched item retains exact original barcode
+    assert.equal(state.products[0].barcode, keepBarcode);
+
+    // All previously missing items now have distinct, valid GS1 EAN-13 barcodes
+    const newCodes = [
+      state.products[1].barcode,
+      state.products[2].barcode,
+      state.products[3].barcode,
+    ];
+    for (const c of newCodes) {
+      assert.equal(isValidEan13(c), true);
+      assert.equal(isMissingBarcode(c), false);
+    }
+    assert.equal(new Set(newCodes).size, 3);
+
+    // Running again yields 0 updates
+    const secondPass = engineGenerateMissingBarcodes(state);
+    assert.equal(secondPass.generatedCount, 0);
+
+    // Notification emitted
+    assert.equal(state.notifications.length, beforeNotifs + 1);
+    assert.equal(state.notifications[0].actionSection, 'inventory_cards');
+  });
+
+  /* ============================================================================
+   * 15. Granular RBAC Permissions, Home/P&L Visibility & Legacy Normalization
+   * ============================================================================ */
+  await runTest('15. نظام الصلاحيات التفصيلي والتحكم في إظهار الرئيسية والأرباح والخسائر', () => {
+    const state = cloneSeed();
+
+    // Admin preset grants full visibility & control
+    const adminSettings = syncSettingsWithActiveUser(state.settings, {
+      id: 'usr-admin',
+      name: 'المدير العام',
+      role: ROLE_PERMISSION_PRESETS.admin.roleTitle,
+      pin: '1234',
+      active: true,
+      ...ROLE_PERMISSION_PRESETS.admin.permissions,
+    });
+    assert.equal(adminSettings.canViewHomeDashboard, true);
+    assert.equal(adminSettings.canViewProfits, true);
+    assert.equal(canAccessSection(adminSettings, 'home'), true);
+    assert.equal(canAccessSection(adminSettings, 'users'), true);
+    assert.equal(canAccessSection(adminSettings, 'settings'), true);
+    assert.equal(canAccessSection(adminSettings, 'accounts_eod'), true);
+
+    // Cashier preset: can view home (operational), profits & financials & admin hidden
+    const cashierSettings = syncSettingsWithActiveUser(state.settings, {
+      id: 'usr-cashier',
+      name: 'كاشير الفترة الصباحية',
+      role: ROLE_PERMISSION_PRESETS.cashier.roleTitle,
+      pin: '2222',
+      active: true,
+      ...ROLE_PERMISSION_PRESETS.cashier.permissions,
+    });
+    assert.equal(cashierSettings.canViewHomeDashboard, true);
+    assert.equal(cashierSettings.canViewProfits, false);
+    assert.equal(cashierSettings.canViewFinancials, false);
+    assert.equal(canAccessSection(cashierSettings, 'home'), true);
+    assert.equal(canAccessSection(cashierSettings, 'sales_invoice'), true);
+    assert.equal(canAccessSection(cashierSettings, 'sales_returns'), false);
+    assert.equal(canAccessSection(cashierSettings, 'accounts_expenses'), false);
+    assert.equal(canAccessSection(cashierSettings, 'inventory_cards'), false);
+    assert.equal(canAccessSection(cashierSettings, 'purchases_invoice'), false);
+    assert.equal(canAccessSection(cashierSettings, 'users'), false);
+    assert.equal(canAccessSection(cashierSettings, 'settings'), false);
+
+    // Storekeeper preset: Home & Profits hidden, Inventory & Purchases allowed
+    const storeSettings = syncSettingsWithActiveUser(state.settings, {
+      id: 'usr-store',
+      name: 'أمين المخزن',
+      role: ROLE_PERMISSION_PRESETS.storekeeper.roleTitle,
+      pin: '3333',
+      active: true,
+      ...ROLE_PERMISSION_PRESETS.storekeeper.permissions,
+    });
+    assert.equal(storeSettings.canViewHomeDashboard, false);
+    assert.equal(storeSettings.canViewProfits, false);
+    assert.equal(canAccessSection(storeSettings, 'home'), false);
+    assert.equal(canAccessSection(storeSettings, 'inventory_cards'), true);
+    assert.equal(canAccessSection(storeSettings, 'purchases_invoice'), true);
+    assert.equal(canAccessSection(storeSettings, 'accounts_eod'), false);
+
+    // Legacy user normalization + engineImportBackup backfills new RBAC fields safely
+    const legacyAdmin = normalizeUserPermissions({
+      id: 'usr-1',
+      name: 'سالم',
+      role: 'مدير نقطة البيع',
+      pin: '1111',
+      active: true,
+      canOverridePrice: true,
+      canNegativeStock: false,
+      canGiveDiscount: true,
+      canProcessReturns: true,
+    });
+    assert.equal(legacyAdmin.canViewProfits, true);
+    assert.equal(legacyAdmin.canManageUsers, true);
+
+    const legacyCashier = normalizeUserPermissions({
+      id: 'usr-99',
+      name: 'كاشير قديم',
+      role: 'كاشير',
+      pin: '4444',
+      active: true,
+    });
+    assert.equal(legacyCashier.canViewProfits, false);
+    assert.equal(legacyCashier.canManageUsers, false);
+
+    const backupWithLegacyUsers = JSON.stringify({
+      ...state,
+      users: [
+        {
+          id: 'usr-1',
+          name: 'مدير قديم',
+          role: 'مدير عام',
+          pin: '1111',
+          active: true,
+        },
+        {
+          id: 'usr-2',
+          name: 'موظف قديم',
+          role: 'كاشير مبيعات',
+          pin: '2222',
+          active: true,
+        },
+      ],
+    });
+    const imported = engineImportBackup(backupWithLegacyUsers);
+    assert.equal(imported.ok, true);
+    if (imported.ok) {
+      assert.equal(imported.nextState.users[0].canViewProfits, true);
+      assert.equal(imported.nextState.users[1].canViewProfits, false);
+      assert.equal(imported.nextState.users[1].canManageSettings, false);
+    }
+  });
+
+  const passedCount = results.filter((r) => r.passed).length;
+  const failedCount = results.length - passedCount;
+  console.log(`\n📊 النتيجة النهائية: ${passedCount}/${results.length} اختبارات ناجحة`);
+
+  if (failedCount > 0) {
+    process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error('Fatal test runner error:', err);
+  process.exit(1);
+});

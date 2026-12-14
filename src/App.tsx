@@ -1,0 +1,603 @@
+import { useEffect, useMemo, useState } from 'react';
+import { BottomNav } from './components/BottomNav';
+import { ErpModulesView } from './components/ErpModulesView';
+import { ErpSidebarDrawer } from './components/ErpSidebarDrawer';
+import { HomeDashboardView } from './components/HomeDashboardView';
+import { PosHeader } from './components/PosHeader';
+import {
+  PWAInstallButton,
+  PWAUpdateAndOfflineBar,
+} from './components/PWAInstallBanner';
+import {
+  BarcodeModal,
+  CustomerModal,
+  DiscountModal,
+  HardwareCenterModal,
+  InvoiceDetailsModal,
+  MoreActionsModal,
+  NotificationsModal,
+  PaymentModal,
+  PriceEditModal,
+  ReceiptModal,
+  ReturnsModal,
+  StoreMenuModal,
+} from './components/PosModals';
+import { SalesScreen } from './components/SalesScreen';
+import {
+  CustomersTabView,
+  InventoryTabView,
+  ReportsTabView,
+} from './components/TabViews';
+import { useHardwareBridge } from './hooks/useHardwareBridge';
+import { useKeyboardAware } from './hooks/useKeyboardAware';
+import { canAccessSection, usePosStore } from './hooks/usePosStore';
+import { useOnlineStatus } from './hooks/usePWAInstall';
+import { AppSection, Invoice, InvoiceItem, NavTab, Product } from './types/pos';
+
+type ActiveModal =
+  | null
+  | { type: 'customer' }
+  | { type: 'barcode' }
+  | { type: 'invoice' }
+  | { type: 'discount' }
+  | { type: 'payment' }
+  | { type: 'returns' }
+  | { type: 'more' }
+  | { type: 'notifications' }
+  | { type: 'menu' }
+  | { type: 'hardware' }
+  | { type: 'receipt'; invoice: Invoice }
+  | { type: 'price'; target: { type: 'product'; product: Product } | { type: 'row'; row: InvoiceItem } };
+
+export default function App() {
+  const {
+    state,
+    selectedProduct,
+    selectedQty,
+    setSelectedQty,
+    totals,
+    financialSummary,
+    smartAlerts,
+    criticalAlertsCount,
+    unreadNotificationsCount,
+    pendingOfflineSync,
+    toast,
+    showToast,
+    selectProduct,
+    addProductToInvoice,
+    handleBarcodeMatch,
+    updateInvoiceItemQuantity,
+    updateInvoiceItemPrice,
+    updateSelectedProductPrice,
+    updateProduct,
+    deleteProduct,
+    toggleProductShortcut,
+    removeInvoiceItem,
+    setCustomer,
+    addCustomer,
+    updateCustomer,
+    deleteCustomer,
+    setDiscount,
+    setPaymentMethod,
+    setPaidAmount,
+    resetPaidToFull,
+    saveDraftInvoice,
+    loadDraftIntoActive,
+    deleteSavedDraft,
+    startNewInvoice,
+    completeSale,
+    deleteCompletedInvoice,
+    processReturn,
+    recordMultiPurchase,
+    updatePurchase,
+    deletePurchase,
+    addSupplier,
+    deleteSupplier,
+    recordDamaged,
+    deleteDamaged,
+    addAccountVoucher,
+    updateVoucher,
+    deleteVoucher,
+    closeEndOfDay,
+    deleteEodClosing,
+    bulkAdjustPrices,
+    importStateBackup,
+    addUser,
+    updateUser,
+    deleteUser,
+    switchActiveUser,
+    updateUserPermissions,
+    addProduct,
+    adjustProductStock,
+    applyStocktaking,
+    generateMissingBarcodesForProducts,
+    updateSettings,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearReadNotifications,
+    deleteNotification,
+    clearAllNotifications,
+    triggerTestNotification,
+    clearActiveInvoice,
+    resetAllData,
+  } = usePosStore();
+
+  const hardware = useHardwareBridge({
+    settings: state.settings,
+    onScanBarcode: handleBarcodeMatch,
+    onNotifyToast: showToast,
+  });
+
+  const [activeSection, setActiveSection] = useState<AppSection>(() => {
+    if (typeof window !== 'undefined') {
+      const s = new URLSearchParams(window.location.search).get('section');
+      if (
+        s === 'sales_invoice' ||
+        s === 'inventory_cards' ||
+        s === 'reports' ||
+        s === 'home' ||
+        s === 'customers' ||
+        s === 'settings'
+      ) {
+        return s;
+      }
+    }
+    return 'sales_invoice';
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [modal, setModal] = useState<ActiveModal>(null);
+  const { isKeyboardOpen } = useKeyboardAware();
+  const isOnline = useOnlineStatus();
+
+  // Redirect cleanly if active user loses permission to the currently viewed section
+  useEffect(() => {
+    if (!canAccessSection(state.settings, activeSection)) {
+      setActiveSection('sales_invoice');
+    }
+  }, [state.settings, activeSection]);
+
+  const activeBottomTab: NavTab = useMemo(() => {
+    if (activeSection === 'home') return 'home';
+    if (activeSection === 'customers') return 'customers';
+    if (activeSection.startsWith('sales_')) return 'sales';
+    if (activeSection.startsWith('inventory_')) return 'inventory';
+    return 'reports';
+  }, [activeSection]);
+
+  const navigateWithPermission = (section: AppSection) => {
+    if (!canAccessSection(state.settings, section)) {
+      showToast('هذا القسم مقيد بصلاحيات الحساب الحالي', 'error');
+      return;
+    }
+    setActiveSection(section);
+  };
+
+  const handleBottomTabChange = (tab: NavTab) => {
+    if (tab === 'home') navigateWithPermission('home');
+    else if (tab === 'customers') navigateWithPermission('customers');
+    else if (tab === 'sales') navigateWithPermission('sales_invoice');
+    else if (tab === 'inventory') navigateWithPermission('inventory_cards');
+    else navigateWithPermission('reports');
+  };
+
+  const openReturnsWithPermission = () => {
+    if (!state.settings.allowReturns) {
+      showToast('معالجة المرتجعات غير مسموحة بصلاحيات المستخدم الحالي', 'error');
+      return;
+    }
+    setModal({ type: 'returns' });
+  };
+
+  const openDiscountWithPermission = () => {
+    if (!state.settings.allowDiscount) {
+      showToast('تطبيق الخصم غير مسموح بصلاحيات المستخدم الحالي', 'error');
+      return;
+    }
+    setModal({ type: 'discount' });
+  };
+
+  const openPriceWithPermission = (
+    target: { type: 'product'; product: Product } | { type: 'row'; row: InvoiceItem }
+  ) => {
+    if (!state.settings.allowPriceOverride) {
+      showToast('تعديل السعر غير مسموح بصلاحيات المستخدم الحالي', 'error');
+      return;
+    }
+    setModal({ type: 'price', target });
+  };
+
+  const handleSidebarSelect = (section: AppSection) => {
+    if (section === 'sales_returns') {
+      setActiveSection('sales_invoice');
+      openReturnsWithPermission();
+      return;
+    }
+    navigateWithPermission(section);
+  };
+
+  const handleCompleteAndPreview = () => {
+    const completed = completeSale();
+    if (completed) {
+      setModal({ type: 'receipt', invoice: completed });
+      if (state.settings.autoPrintOnSale && hardware.printerTransport) {
+        void hardware.printInvoiceThermal(completed);
+      }
+    }
+  };
+
+  return (
+    <div dir="rtl" className="min-h-dvh w-full bg-[#E7E9FB] flex justify-center">
+      {/* Mobile-first 9:19.5 POS App Frame */}
+      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.12)] sm:border-x sm:border-[#E1E4FC]">
+        <PosHeader
+          unreadCount={unreadNotificationsCount}
+          criticalAlertsCount={criticalAlertsCount}
+          isOnline={isOnline}
+          installSlot={<PWAInstallButton variant="header" />}
+          settings={state.settings}
+          compact={isKeyboardOpen}
+          onOpenNotifications={() => setModal({ type: 'notifications' })}
+          onOpenMenu={() => setModal({ type: 'menu' })}
+          onOpenSidebar={() => setSidebarOpen(true)}
+        />
+
+        <PWAUpdateAndOfflineBar pendingOfflineSync={pendingOfflineSync} />
+
+        {/* Toast Feedback Banner */}
+        {toast && (
+          <div className="pointer-events-none fixed top-[74px] left-1/2 z-50 w-[90%] max-w-[390px] -translate-x-1/2">
+            <div
+              className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
+                toast.type === 'error'
+                  ? 'bg-[#ED4545]'
+                  : toast.type === 'success'
+                  ? 'bg-[#159447]'
+                  : 'bg-[#211C50]'
+              }`}
+            >
+              {toast.message}
+            </div>
+          </div>
+        )}
+
+        {/* Main Scrollable Content Area */}
+        <main className="flex-1">
+          {activeSection === 'sales_invoice' && (
+            <SalesScreen
+              invoice={state.activeInvoice}
+              totals={totals}
+              products={state.products}
+              selectedProduct={selectedProduct}
+              selectedQty={selectedQty}
+              settings={state.settings}
+              onChangeSelectedQty={setSelectedQty}
+              onSelectProduct={selectProduct}
+              onAddProductToInvoice={addProductToInvoice}
+              onBarcodeScan={handleBarcodeMatch}
+              onUpdateRowQty={updateInvoiceItemQuantity}
+              onRemoveRow={removeInvoiceItem}
+              onChangePaymentMethod={setPaymentMethod}
+              onOpenInvoiceModal={() => setModal({ type: 'invoice' })}
+              onOpenCustomerModal={() => setModal({ type: 'customer' })}
+              onOpenBarcodeModal={() => setModal({ type: 'barcode' })}
+              onOpenPriceModal={openPriceWithPermission}
+              onOpenDiscountModal={openDiscountWithPermission}
+              onOpenPaymentModal={() => setModal({ type: 'payment' })}
+              onCompleteSale={handleCompleteAndPreview}
+              onSaveDraft={saveDraftInvoice}
+              onPrintInvoice={() => setModal({ type: 'receipt', invoice: state.activeInvoice })}
+              onOpenReturnsModal={openReturnsWithPermission}
+              onOpenMoreModal={() => setModal({ type: 'more' })}
+            />
+          )}
+
+          {activeSection === 'home' && (
+            <HomeDashboardView
+              activeInvoice={state.activeInvoice}
+              savedDrafts={state.savedDrafts}
+              completedInvoices={state.completedInvoices}
+              products={state.products}
+              financialSummary={financialSummary}
+              settings={state.settings}
+              taxEnabled={state.settings.taxEnabled}
+              taxRate={state.settings.taxRate}
+              onNavigate={handleSidebarSelect}
+              onLoadDraft={loadDraftIntoActive}
+              onViewReceipt={(inv) => setModal({ type: 'receipt', invoice: inv })}
+            />
+          )}
+
+          {activeSection === 'customers' && (
+            <CustomersTabView
+              customers={state.customers}
+              completedInvoices={state.completedInvoices}
+              returns={state.returns}
+              vouchers={state.vouchers}
+              taxEnabled={state.settings.taxEnabled}
+              selectedCustomerId={state.activeInvoice.customerId}
+              onAddCustomer={addCustomer}
+              onUpdateCustomer={updateCustomer}
+              onDeleteCustomer={deleteCustomer}
+              onCollectPayment={(customer, amount, note) =>
+                addAccountVoucher('receipt', amount, customer.name, note, customer.id)
+              }
+              onSelectForSale={(customer) => {
+                setCustomer(customer);
+                setActiveSection('sales_invoice');
+              }}
+              onViewReceipt={(inv) => setModal({ type: 'receipt', invoice: inv })}
+            />
+          )}
+
+          {activeSection === 'inventory_cards' && (
+            <InventoryTabView
+              products={state.products}
+              damagedRecords={state.damagedRecords}
+              completedInvoices={state.completedInvoices}
+              purchases={state.purchases}
+              storeName={state.settings.storeName}
+              printerConnected={Boolean(hardware.printerTransport)}
+              onAdjustStock={adjustProductStock}
+              onApplyStocktaking={applyStocktaking}
+              onAddProduct={addProduct}
+              onUpdateProduct={updateProduct}
+              onDeleteProduct={deleteProduct}
+              onSelectForSale={(product) => {
+                selectProduct(product);
+                setActiveSection('sales_invoice');
+              }}
+              onGenerateMissingBarcodes={generateMissingBarcodesForProducts}
+              onPrintBarcodeThermal={(name, barcode, price) =>
+                void hardware.printBarcodeLabelThermal(name, barcode, price)
+              }
+            />
+          )}
+
+          {activeSection === 'reports' && (
+            <ReportsTabView
+              fullState={state}
+              financialSummary={financialSummary}
+              onViewReceipt={(inv) => setModal({ type: 'receipt', invoice: inv })}
+              onDeleteInvoice={deleteCompletedInvoice}
+            />
+          )}
+
+          {activeSection !== 'sales_invoice' &&
+            activeSection !== 'home' &&
+            activeSection !== 'customers' &&
+            activeSection !== 'inventory_cards' &&
+            activeSection !== 'reports' && (
+              <ErpModulesView
+                section={activeSection}
+                fullState={state}
+                products={state.products}
+                customers={state.customers}
+                suppliers={state.suppliers}
+                savedDrafts={state.savedDrafts}
+                completedInvoices={state.completedInvoices}
+                purchases={state.purchases}
+                damagedRecords={state.damagedRecords}
+                vouchers={state.vouchers}
+                eodClosings={state.eodClosings}
+                users={state.users}
+                settings={state.settings}
+                financialSummary={financialSummary}
+                onBackToSales={() => setActiveSection('sales_invoice')}
+                onNavigate={handleSidebarSelect}
+                onToggleShortcut={toggleProductShortcut}
+                onAddShortcutToInvoice={(product) => {
+                  selectProduct(product);
+                  addProductToInvoice(product, 1);
+                  setActiveSection('sales_invoice');
+                }}
+                onLoadDraft={loadDraftIntoActive}
+                onDeleteDraft={deleteSavedDraft}
+                onRecordMultiPurchase={recordMultiPurchase}
+                onUpdatePurchase={updatePurchase}
+                onDeletePurchase={deletePurchase}
+                onAddSupplier={addSupplier}
+                onDeleteSupplier={deleteSupplier}
+                onRecordDamaged={recordDamaged}
+                onDeleteDamaged={deleteDamaged}
+                onUpdateProduct={updateProduct}
+                onApplyStocktaking={applyStocktaking}
+                onBulkAdjustPrices={bulkAdjustPrices}
+                onAddVoucher={addAccountVoucher}
+                onUpdateVoucher={updateVoucher}
+                onDeleteVoucher={deleteVoucher}
+                onCloseEod={closeEndOfDay}
+                onDeleteEodClosing={deleteEodClosing}
+                onAddUser={addUser}
+                onUpdateUser={updateUser}
+                onDeleteUser={deleteUser}
+                onSwitchUser={switchActiveUser}
+                onUpdateUserPermissions={updateUserPermissions}
+                onUpdateSettings={updateSettings}
+                onImportBackup={importStateBackup}
+                onResetAllData={resetAllData}
+                pendingOfflineSync={pendingOfflineSync}
+                onTriggerTestNotification={triggerTestNotification}
+                printerConnected={Boolean(hardware.printerTransport)}
+                printerName={hardware.printerTransport?.name}
+                onOpenHardware={() => setModal({ type: 'hardware' })}
+              />
+            )}
+        </main>
+
+        {!isKeyboardOpen && (
+          <BottomNav activeTab={activeBottomTab} onChangeTab={handleBottomTabChange} />
+        )}
+
+        {/* Hierarchical ERP Sidebar Drawer */}
+        <ErpSidebarDrawer
+          open={sidebarOpen}
+          activeSection={activeSection}
+          settings={state.settings}
+          isOnline={isOnline}
+          pendingOfflineSync={pendingOfflineSync}
+          onSelectSection={handleSidebarSelect}
+          onClose={() => setSidebarOpen(false)}
+        />
+
+        {/* Interactive Modals */}
+        {modal?.type === 'customer' && (
+          <CustomerModal
+            customers={state.customers}
+            selectedCustomerId={state.activeInvoice.customerId}
+            onSelect={setCustomer}
+            onAddCustomer={addCustomer}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'barcode' && (
+          <BarcodeModal
+            products={state.products}
+            externalScannerName={hardware.externalScannerName}
+            onScanCode={handleBarcodeMatch}
+            onOpenHardware={() => setModal({ type: 'hardware' })}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'invoice' && (
+          <InvoiceDetailsModal
+            activeInvoice={state.activeInvoice}
+            savedDrafts={state.savedDrafts}
+            completedInvoices={state.completedInvoices}
+            taxEnabled={state.settings.taxEnabled}
+            onLoadDraft={loadDraftIntoActive}
+            onDeleteDraft={deleteSavedDraft}
+            onNewInvoice={startNewInvoice}
+            onViewReceipt={(inv) => setModal({ type: 'receipt', invoice: inv })}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'discount' && (
+          <DiscountModal
+            discountType={state.activeInvoice.discountType}
+            discountValue={state.activeInvoice.discountValue}
+            subtotal={totals.subtotal}
+            taxEnabled={state.settings.taxEnabled}
+            taxRate={state.settings.taxRate}
+            onApply={setDiscount}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'price' && (
+          <PriceEditModal
+            target={modal.target}
+            products={state.products}
+            onUpdateProductPrice={updateSelectedProductPrice}
+            onUpdateRowPrice={updateInvoiceItemPrice}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'payment' && (
+          <PaymentModal
+            grandTotal={totals.grandTotal}
+            paidAmount={totals.paidAmount}
+            paymentMethod={state.activeInvoice.paymentMethod}
+            hasCustomer={Boolean(state.activeInvoice.customerId)}
+            onSetPaidAmount={setPaidAmount}
+            onResetFull={resetPaidToFull}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'receipt' && (
+          <ReceiptModal
+            invoice={modal.invoice}
+            taxEnabled={state.settings.taxEnabled}
+            storeName={state.settings.storeName}
+            storeSubtitle={state.settings.storeSubtitle}
+            storePhone={state.settings.storePhone}
+            storeAddress={state.settings.storeAddress}
+            invoiceFooterNote={state.settings.invoiceFooterNote}
+            cashierName={state.settings.cashierName}
+            defaultPaperWidth={state.settings.printerPaperWidth}
+            printerConnected={Boolean(hardware.printerTransport)}
+            printerName={hardware.printerTransport?.name}
+            printingThermal={hardware.printingNow}
+            onPrintThermal={hardware.printInvoiceThermal}
+            onOpenHardware={() => setModal({ type: 'hardware' })}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'returns' && (
+          <ReturnsModal
+            completedInvoices={state.completedInvoices}
+            taxEnabled={state.settings.taxEnabled}
+            onProcessReturn={processReturn}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'more' && (
+          <MoreActionsModal
+            onOpenDiscount={openDiscountWithPermission}
+            onNewInvoice={startNewInvoice}
+            onClearInvoice={clearActiveInvoice}
+            onOpenSettings={() => setModal({ type: 'menu' })}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'notifications' && (
+          <NotificationsModal
+            notifications={state.notifications}
+            smartAlerts={smartAlerts}
+            products={state.products}
+            settings={state.settings}
+            onUpdateSettings={updateSettings}
+            onNavigate={handleSidebarSelect}
+            onMarkRead={markNotificationRead}
+            onMarkAllRead={markAllNotificationsRead}
+            onClearRead={clearReadNotifications}
+            onDeleteNotification={deleteNotification}
+            onClearAll={clearAllNotifications}
+            onTriggerTest={triggerTestNotification}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'menu' && (
+          <StoreMenuModal
+            settings={state.settings}
+            onUpdateSettings={updateSettings}
+            onNavigate={handleSidebarSelect}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.type === 'hardware' && (
+          <HardwareCenterModal
+            capabilities={hardware.capabilities}
+            settings={state.settings}
+            printerTransport={hardware.printerTransport}
+            connectingPrinter={hardware.connectingPrinter}
+            printingNow={hardware.printingNow}
+            externalScannerName={hardware.externalScannerName}
+            scanLogs={hardware.scanLogs}
+            onPairBluetoothPrinter={hardware.pairBluetoothPrinter}
+            onPairSerialPrinter={() => hardware.pairSerialPrinter()}
+            onDisconnectPrinter={hardware.disconnectPrinter}
+            onPrintTestPage={hardware.printTestPage}
+            onKickCashDrawer={hardware.kickCashDrawer}
+            onPairBleScanner={hardware.pairBleScanner}
+            onPairSerialScanner={() => hardware.pairSerialScanner()}
+            onDisconnectScanner={hardware.disconnectExternalScanner}
+            onSimulateScan={hardware.simulateHardwareScan}
+            onUpdateSettings={updateSettings}
+            onClose={() => setModal(null)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="amiraBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7445FF" />
+      <stop offset="55%" stop-color="#4A38D9" />
+      <stop offset="100%" stop-color="#211C50" />
+    </linearGradient>
+    <linearGradient id="crownGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#F59A27" />
+    </linearGradient>
+    <linearGradient id="phoneGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#E2E5FF" stop-opacity="0.92" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#amiraBg)" />
+  <circle cx="395" cy="115" r="90" fill="#FFFFFF" fill-opacity="0.06" />
+  <circle cx="115" cy="400" r="110" fill="#633BFA" fill-opacity="0.22" />
+  <!-- Crown Emblem -->
+  <path
+    d="M178 158 L196 106 L232 132 L256 90 L280 132 L316 106 L334 158 Z"
+    fill="url(#crownGold)"
+  />
+  <rect x="178" y="164" width="156" height="14" rx="7" fill="url(#crownGold)" />
+  <!-- Sleek Smartphone Body -->
+  <rect x="174" y="192" width="164" height="232" rx="30" fill="url(#phoneGlass)" />
+  <rect x="192" y="214" width="128" height="172" rx="16" fill="#211C50" />
+  <!-- Screen UI Accent -->
+  <rect x="208" y="234" width="96" height="36" rx="10" fill="#633BFA" />
+  <rect x="208" y="282" width="60" height="14" rx="7" fill="#A5B4FC" fill-opacity="0.85" />
+  <rect x="208" y="306" width="96" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.22" />
+  <rect x="208" y="332" width="76" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.18" />
+  <circle cx="256" cy="404" r="8" fill="#633BFA" />
+</svg>
