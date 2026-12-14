@@ -9,6 +9,7 @@ import {
   BellRing,
   Bluetooth,
   Check,
+  Cloud,
   CloudOff,
   Database,
   Download,
@@ -17,11 +18,13 @@ import {
   Landmark,
   LayoutGrid,
   Lock,
+  LogOut,
   PackageCheck,
   PackageX,
   Percent,
   Printer,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Scale,
   Search,
@@ -154,6 +157,15 @@ interface ErpModulesViewProps {
   printerConnected?: boolean;
   printerName?: string;
   onOpenHardware?: () => void;
+  supabaseConfigured?: boolean;
+  cloudStatus?: 'connected' | 'syncing' | 'offline' | 'unconfigured' | 'error';
+  cloudError?: string | null;
+  lastSyncedAt?: number | null;
+  supabaseUserEmail?: string | null;
+  onSyncNow?: () => Promise<void>;
+  onSignInCloud?: (email: string, password: string) => Promise<boolean>;
+  onSignUpCloud?: (email: string, password: string) => Promise<boolean>;
+  onSignOutCloud?: () => Promise<void>;
 }
 
 const SectionBar: React.FC<{
@@ -253,6 +265,15 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   printerConnected = false,
   printerName,
   onOpenHardware,
+  supabaseConfigured = false,
+  cloudStatus = 'unconfigured',
+  cloudError = null,
+  lastSyncedAt = null,
+  supabaseUserEmail = null,
+  onSyncNow,
+  onSignInCloud,
+  onSignUpCloud,
+  onSignOutCloud,
 }) => {
   const isOnline = useOnlineStatus();
   const [notifPerm, setNotifPerm] = useState(() => getBrowserNotificationPermission());
@@ -340,6 +361,10 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
+  const [cloudEmail, setCloudEmail] = useState('');
+  const [cloudPassword, setCloudPassword] = useState('');
+  const [cloudAuthMode, setCloudAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [cloudBusy, setCloudBusy] = useState(false);
 
   const productCategories = useMemo(() => {
     const set = new Set<string>(['الكل']);
@@ -2508,6 +2533,154 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             <Bluetooth className="h-4 w-4 text-[#A5B4FC]" />
             <span>فتح مركز ربط البلوتوث والطابعات والماسح</span>
           </button>
+        )}
+      </div>
+
+      {/* Supabase Cloud Database & Multi-Device Sync Card */}
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#D3F3DF] pos-card-shadow flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E9F7EE] text-[#159447]">
+              <Cloud className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-bold text-[#17182D] truncate">
+                قاعدة البيانات السحابية (Supabase)
+              </div>
+              <div className="text-[10.5px] text-[#8589B5] truncate">
+                {supabaseConfigured
+                  ? 'مزامنة تلقائية لحظية بين الأجهزة عبر 13 جدولاً'
+                  : 'التخزين المحلي نشط — أضف متغيرات البيئة في Vercel للتفعيل'}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-xl px-2 py-0.5 text-[10px] font-extrabold ${
+              cloudStatus === 'connected'
+                ? 'bg-[#E9F7EE] text-[#159447]'
+                : cloudStatus === 'syncing'
+                ? 'bg-[#EEF2FF] text-[#3155F5]'
+                : cloudStatus === 'error'
+                ? 'bg-[#FFF5F5] text-[#ED4545]'
+                : 'bg-[#FFF5E8] text-[#D97706]'
+            }`}
+          >
+            {cloudStatus === 'connected'
+              ? 'متصل ومزامن'
+              : cloudStatus === 'syncing'
+              ? 'جاري المزامنة...'
+              : cloudStatus === 'offline'
+              ? 'بانتظار الإنترنت'
+              : cloudStatus === 'error'
+              ? 'خطأ اتصال'
+              : 'وضع محلي'}
+          </span>
+        </div>
+
+        {cloudError && (
+          <div className="rounded-xl bg-[#FFF5F5] border border-[#F7C6C6] px-3 py-2 text-[11px] font-semibold text-[#ED4545]">
+            {cloudError}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between rounded-xl bg-[#F8F9FF] border border-[#ECEEFF] px-3 py-2 text-[11px]">
+          <span className="text-[#565A85] font-semibold">آخر مزامنة ناجحة</span>
+          <span className="font-bold text-[#17182D] tabular-nums">
+            {lastSyncedAt
+              ? new Date(lastSyncedAt).toLocaleTimeString('ar-LY', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'لم تتم المزامنة بعد'}
+          </span>
+        </div>
+
+        {supabaseConfigured && onSyncNow && (
+          <button
+            type="button"
+            disabled={cloudBusy || cloudStatus === 'syncing'}
+            onClick={async () => {
+              setCloudBusy(true);
+              await onSyncNow();
+              setCloudBusy(false);
+            }}
+            className="h-10 rounded-xl bg-[#159447] text-white text-[12.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            <span>مزامنة فورية مع Supabase الآن</span>
+          </button>
+        )}
+
+        {supabaseConfigured && onSignInCloud && onSignUpCloud && (
+          <div className="rounded-2xl border border-[#ECEEFF] bg-[#FAF9FF] p-2.5 flex flex-col gap-2">
+            {supabaseUserEmail ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#159447]">حساب السحابة مسجل</div>
+                  <div className="text-[11px] text-[#565A85] truncate">{supabaseUserEmail}</div>
+                </div>
+                {onSignOutCloud && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutCloud()}
+                    className="h-8 rounded-xl bg-[#FFF5F5] px-2.5 text-[11px] font-bold text-[#ED4545] flex items-center gap-1"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>خروج</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!cloudEmail.trim() || !cloudPassword) return;
+                  setCloudBusy(true);
+                  if (cloudAuthMode === 'signin') {
+                    await onSignInCloud(cloudEmail.trim(), cloudPassword);
+                  } else {
+                    await onSignUpCloud(cloudEmail.trim(), cloudPassword);
+                  }
+                  setCloudBusy(false);
+                }}
+                className="flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-[#17182D]">حساب مزامنة السحابة (اختياري)</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCloudAuthMode((m) => (m === 'signin' ? 'signup' : 'signin'))
+                    }
+                    className="font-bold text-[#633BFA]"
+                  >
+                    {cloudAuthMode === 'signin' ? 'حساب جديد' : 'لديك حساب؟'}
+                  </button>
+                </div>
+                <input
+                  type="email"
+                  value={cloudEmail}
+                  onChange={(e) => setCloudEmail(e.target.value)}
+                  placeholder="البريد الإلكتروني"
+                  className="h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] outline-none"
+                />
+                <input
+                  type="password"
+                  value={cloudPassword}
+                  onChange={(e) => setCloudPassword(e.target.value)}
+                  placeholder="كلمة المرور"
+                  className="h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={cloudBusy}
+                  className="h-9 rounded-xl pos-gradient-primary text-white text-[12px] font-bold disabled:opacity-60"
+                >
+                  {cloudAuthMode === 'signin' ? 'تسجيل الدخول السحابي' : 'إنشاء حساب سحابي'}
+                </button>
+              </form>
+            )}
+          </div>
         )}
       </div>
 

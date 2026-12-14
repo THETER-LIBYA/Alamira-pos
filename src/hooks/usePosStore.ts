@@ -51,7 +51,20 @@ import {
   RolePresetKey,
   syncSettingsWithActiveUser,
 } from '../utils/posEngine';
+import type { User } from '@supabase/supabase-js';
 import { playAlertChime, sendBrowserNotification } from '../utils/pwaNotifications';
+import { getSupabaseClient, isSupabaseConfigured } from '../utils/supabaseClient';
+import {
+  getSupabaseSessionUser,
+  hydrateFromSupabase,
+  resetSupabaseStoreToState,
+  signInSupabaseEmail,
+  signOutSupabase,
+  signUpSupabaseEmail,
+  subscribeToStoreRealtime,
+  syncStateDiffToSupabase,
+  upsertFullStateToSupabase,
+} from '../utils/supabaseSync';
 
 export {
   calculateFinancialSummary,
@@ -131,16 +144,105 @@ export function usePosStore() {
 
   const [pendingOfflineSync, setPendingOfflineSync] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<
+    'connected' | 'syncing' | 'offline' | 'unconfigured' | 'error'
+  >(isSupabaseConfigured ? 'syncing' : 'unconfigured');
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
 
   const hydratedFromServerRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
   const lastNotifIdRef = useRef<string | null>(state.notifications[0]?.id ?? null);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
+  const prevSyncedStateRef = useRef<PersistedState | null>(null);
+  const skipNextSyncRef = useRef(false);
 
-  // Hydrate from Express backend (/api/pos/state) on mount
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+      const id = Date.now();
+      setToast({ id, message, type });
+      window.setTimeout(() => {
+        setToast((prev) => (prev?.id === id ? null : prev));
+      }, 3200);
+    },
+    []
+  );
+
+  // Track Supabase Auth session when configured
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    void getSupabaseSessionUser().then((u) => setSupabaseUser(u));
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+      setSupabaseUser(session?.user ?? null);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Hydrate on mount: Supabase (if configured) -> else local Express backend (/api/pos/state)
   useEffect(() => {
     let active = true;
+
+    if (isSupabaseConfigured) {
+      setCloudStatus('syncing');
+      hydrateFromSupabase(latestStateRef.current)
+        .then(({ state: remoteState }) => {
+          if (!active) return;
+          lastNotifIdRef.current = remoteState.notifications?.[0]?.id ?? null;
+          skipNextSyncRef.current = true;
+          prevSyncedStateRef.current = remoteState;
+          setState(remoteState);
+          setPendingOfflineSync(false);
+          setLastSyncedAt(Date.now());
+          setCloudStatus('connected');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setCloudStatus(
+            typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
+          );
+          setCloudError(err instanceof Error ? err.message : 'تعذر الاتصال بـ Supabase');
+        })
+        .finally(() => {
+          if (active) {
+            hydratedFromServerRef.current = true;
+          }
+        });
+
+      const unsubscribe = subscribeToStoreRealtime(
+        (remoteState) => {
+          if (!active) return;
+          skipNextSyncRef.current = true;
+          setState((prev) => {
+            const merged: PersistedState = {
+              ...remoteState,
+              // Preserve cashier's current open cart if they are actively ringing up items
+              activeInvoice:
+                prev.activeInvoice.items.length > 0
+                  ? prev.activeInvoice
+                  : remoteState.activeInvoice,
+            };
+            prevSyncedStateRef.current = merged;
+            return merged;
+          });
+          setLastSyncedAt(Date.now());
+          setCloudStatus('connected');
+        },
+        () => latestStateRef.current
+      );
+
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
+
     fetch('/api/pos/state')
       .then((res) => (res.ok ? res.json() : null))
       .then((serverData: Partial<PersistedState> | null) => {
@@ -164,7 +266,7 @@ export function usePosStore() {
     };
   }, []);
 
-  // Persist to localStorage immediately & sync to Express backend (with offline outbox recovery)
+  // Persist to localStorage immediately & sync to Supabase or Express backend
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -174,14 +276,40 @@ export function usePosStore() {
 
     if (!hydratedFromServerRef.current) return;
 
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
+
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current);
     }
+
     syncTimerRef.current = window.setTimeout(() => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setPendingOfflineSync(true);
+        if (isSupabaseConfigured) setCloudStatus('offline');
         return;
       }
+
+      if (isSupabaseConfigured) {
+        setCloudStatus('syncing');
+        syncStateDiffToSupabase(prevSyncedStateRef.current, state)
+          .then(() => {
+            prevSyncedStateRef.current = state;
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+            setCloudStatus('connected');
+            setCloudError(null);
+          })
+          .catch((err) => {
+            setPendingOfflineSync(true);
+            setCloudStatus('error');
+            setCloudError(err instanceof Error ? err.message : 'تعذر مزامنة التغييرات');
+          });
+        return;
+      }
+
       fetch('/api/pos/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -198,7 +326,7 @@ export function usePosStore() {
         .catch(() => {
           setPendingOfflineSync(true);
         });
-    }, 180);
+    }, 220);
 
     return () => {
       if (syncTimerRef.current !== null) {
@@ -207,21 +335,29 @@ export function usePosStore() {
     };
   }, [state]);
 
-  const showToast = useCallback(
-    (message: string, type: 'success' | 'error' | 'info' = 'info') => {
-      const id = Date.now();
-      setToast({ id, message, type });
-      window.setTimeout(() => {
-        setToast((prev) => (prev?.id === id ? null : prev));
-      }, 3200);
-    },
-    []
-  );
-
   // Flush pending offline state automatically when connectivity returns
   useEffect(() => {
     const handleOnline = () => {
       if (!pendingOfflineSync) return;
+
+      if (isSupabaseConfigured) {
+        setCloudStatus('syncing');
+        upsertFullStateToSupabase(latestStateRef.current)
+          .then(() => {
+            prevSyncedStateRef.current = latestStateRef.current;
+            setPendingOfflineSync(false);
+            setLastSyncedAt(Date.now());
+            setCloudStatus('connected');
+            setCloudError(null);
+            showToast('تمت مزامنة العمليات المحفوظة محلياً مع Supabase', 'success');
+          })
+          .catch((err) => {
+            setCloudStatus('error');
+            setCloudError(err instanceof Error ? err.message : 'فشل المزامنة');
+          });
+        return;
+      }
+
       fetch('/api/pos/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -1134,10 +1270,78 @@ export function usePosStore() {
     showToast('تم تفريغ بنود الفاتورة الحالية', 'info');
   }, [showToast]);
 
+  const syncNow = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      showToast('قم بإضافة مفاتيح Supabase في إعدادات البيئة (Vercel / .env) لتفعيل المزامنة السحابية', 'info');
+      return;
+    }
+    setCloudStatus('syncing');
+    try {
+      await upsertFullStateToSupabase(latestStateRef.current);
+      prevSyncedStateRef.current = latestStateRef.current;
+      setPendingOfflineSync(false);
+      setLastSyncedAt(Date.now());
+      setCloudStatus('connected');
+      setCloudError(null);
+      showToast('تمت المزامنة الكاملة مع Supabase بنجاح', 'success');
+    } catch (err) {
+      setCloudStatus('error');
+      const msg = err instanceof Error ? err.message : 'فشل الاتصال بـ Supabase';
+      setCloudError(msg);
+      showToast(msg, 'error');
+    }
+  }, [showToast]);
+
+  const signInCloud = useCallback(
+    async (email: string, password: string) => {
+      const res = await signInSupabaseEmail(email, password);
+      if (res.ok) {
+        setSupabaseUser(res.user);
+        showToast('تم تسجيل الدخول إلى حساب المزامنة السحابية', 'success');
+        await syncNow();
+        return true;
+      }
+      showToast(res.error, 'error');
+      return false;
+    },
+    [showToast, syncNow]
+  );
+
+  const signUpCloud = useCallback(
+    async (email: string, password: string) => {
+      const res = await signUpSupabaseEmail(email, password);
+      if (res.ok) {
+        setSupabaseUser(res.user);
+        showToast('تم إنشاء حساب المزامنة السحابية بنجاح', 'success');
+        return true;
+      }
+      showToast(res.error, 'error');
+      return false;
+    },
+    [showToast]
+  );
+
+  const signOutCloud = useCallback(async () => {
+    await signOutSupabase();
+    setSupabaseUser(null);
+    showToast('تم تسجيل الخروج من الحساب السحابي', 'info');
+  }, [showToast]);
+
   const resetAllData = useCallback(() => {
     const fresh = getDefaultSeedState();
+    skipNextSyncRef.current = true;
     setState(fresh);
-    fetch('/api/pos/reset', { method: 'POST' }).catch(() => {});
+    if (isSupabaseConfigured) {
+      void resetSupabaseStoreToState(fresh)
+        .then(() => {
+          prevSyncedStateRef.current = fresh;
+          setLastSyncedAt(Date.now());
+          setCloudStatus('connected');
+        })
+        .catch(() => {});
+    } else {
+      fetch('/api/pos/reset', { method: 'POST' }).catch(() => {});
+    }
     showToast('تمت إعادة تعيين النظام إلى البيانات الافتراضية', 'info');
   }, [showToast]);
 
@@ -1153,6 +1357,14 @@ export function usePosStore() {
     unreadNotificationsCount,
     pendingOfflineSync,
     lastSyncedAt,
+    cloudStatus,
+    cloudError,
+    isSupabaseConfigured,
+    supabaseUser,
+    syncNow,
+    signInCloud,
+    signUpCloud,
+    signOutCloud,
     toast,
     showToast,
     selectProduct,

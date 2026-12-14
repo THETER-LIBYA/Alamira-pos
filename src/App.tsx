@@ -61,6 +61,15 @@ export default function App() {
     criticalAlertsCount,
     unreadNotificationsCount,
     pendingOfflineSync,
+    lastSyncedAt,
+    cloudStatus,
+    cloudError,
+    isSupabaseConfigured,
+    supabaseUser,
+    syncNow,
+    signInCloud,
+    signUpCloud,
+    signOutCloud,
     toast,
     showToast,
     selectProduct,
@@ -420,6 +429,15 @@ export default function App() {
                 printerConnected={Boolean(hardware.printerTransport)}
                 printerName={hardware.printerTransport?.name}
                 onOpenHardware={() => setModal({ type: 'hardware' })}
+                supabaseConfigured={isSupabaseConfigured}
+                cloudStatus={cloudStatus}
+                cloudError={cloudError}
+                lastSyncedAt={lastSyncedAt}
+                supabaseUserEmail={supabaseUser?.email ?? null}
+                onSyncNow={syncNow}
+                onSignInCloud={signInCloud}
+                onSignUpCloud={signUpCloud}
+                onSignOutCloud={signOutCloud}
               />
             )}
         </main>

@@ -40,6 +40,14 @@ import {
   isMissingBarcode,
   isValidEan13,
 } from '../src/utils/barcodeGenerator';
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '../src/utils/supabaseClient';
+import {
+  mapStateToSupabaseRows,
+  mapSupabaseRowsToState,
+} from '../src/utils/supabaseSync';
 
 interface TestResult {
   name: string;
@@ -1017,6 +1025,210 @@ async function main() {
       assert.equal(imported.nextState.users[1].canViewProfits, false);
       assert.equal(imported.nextState.users[1].canManageSettings, false);
     }
+  });
+
+  /* ============================================================================
+   * 16. Supabase 13-Table Relational Mapping, RBAC Parity & Financial Integrity
+   * ============================================================================ */
+  await runTest('16. اختبار محول ومزامنة Supabase العلاقية عبر جميع الجداول الـ 13', () => {
+    // Clean default behavior when env vars are not injected in test runner
+    if (!process.env.VITE_SUPABASE_URL || !process.env.VITE_SUPABASE_ANON_KEY) {
+      assert.equal(isSupabaseConfigured, false);
+      assert.equal(getSupabaseClient(), null);
+    }
+
+    let state = cloneSeed();
+    state.settings.storePhone = '091-1234567';
+    state.settings.storeAddress = 'طرابلس - شارع الجمهورية';
+    state.settings.invoiceFooterNote = 'شكراً لتعاملكم مع الأميرة للهاتف النقال';
+    state.settings.printerPaperWidth = '58mm';
+
+    // Ensure rich product with extraBarcodes & priceTiers
+    state.products = state.products.map((p, idx) =>
+      idx === 0
+        ? {
+            ...p,
+            extraBarcodes: ['6281001009911', '6281001009928'],
+            priceTiers: [{ minQty: 5, price: 105 }, { minQty: 10, price: 98 }],
+          }
+        : p
+    );
+
+    // Ensure admin + cashier RBAC users
+    state.users = [
+      normalizeUserPermissions({
+        id: 'usr-admin',
+        name: 'سالم المدير',
+        role: ROLE_PERMISSION_PRESETS.admin.roleTitle,
+        pin: '1111',
+        active: true,
+        ...ROLE_PERMISSION_PRESETS.admin.permissions,
+      }),
+      normalizeUserPermissions({
+        id: 'usr-cashier',
+        name: 'أحمد الكاشير',
+        role: ROLE_PERMISSION_PRESETS.cashier.roleTitle,
+        pin: '2222',
+        active: false,
+        ...ROLE_PERMISSION_PRESETS.cashier.permissions,
+      }),
+    ];
+
+    // Add saved draft, completed sale, return, purchase, damaged record, voucher, and EOD closing
+    const p1 = state.products[0];
+    const p2 = state.products[1];
+    const sup = state.suppliers[0];
+
+    let draftInv = createBlankInvoice(state.nextInvoiceSeq, state.settings.taxRate);
+    draftInv = {
+      ...draftInv,
+      id: 'inv-draft-sb',
+      status: 'saved',
+      items: [
+        {
+          id: 'item-draft-1',
+          productId: p1.id,
+          name: p1.name,
+          category: p1.category,
+          sku: p1.sku,
+          quantity: 1,
+          unitPrice: p1.price,
+          costPrice: p1.costPrice,
+        },
+      ],
+    };
+    state.savedDrafts = [draftInv, ...state.savedDrafts];
+
+    state.activeInvoice = createBlankInvoice(state.nextInvoiceSeq + 1, state.settings.taxRate);
+    state = engineAddProductToInvoice(state, p1, 2);
+    const saleRes = engineCompleteSale(state);
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+    state = saleRes.nextState;
+
+    const purRes = engineRecordMultiPurchase(state, {
+      supplierId: sup.id,
+      supplierName: sup.name,
+      items: [{ productId: p2.id, name: p2.name, quantity: 3, boxes: 1, unitCost: 22 }],
+      paidAmount: 40,
+      withdrawFromCash: true,
+      isPaid: false,
+    });
+    assert.equal(purRes.ok, true);
+    if (!purRes.ok) return;
+    state = purRes.nextState;
+
+    const dmgRes = engineRecordDamaged(state, p2.id, 1, 'كسر شاشة');
+    assert.equal(dmgRes.ok, true);
+    if (!dmgRes.ok) return;
+    state = dmgRes.nextState;
+
+    const vchRes = engineAddVoucher(state, 'expense', 30, 'صيانة', 'صيانة طابعة');
+    assert.equal(vchRes.ok, true);
+    if (!vchRes.ok) return;
+    state = vchRes.nextState;
+
+    const eodRes = engineCloseEndOfDay(state, calculateFinancialSummary(state).cashDrawerBalance, 'إقفال سحابي');
+    state = eodRes.nextState;
+
+    const retRes = engineProcessReturn(
+      state,
+      saleRes.finalizedInvoice.id,
+      [{ productId: p1.id, name: p1.name, quantity: 1, unitPrice: p1.price }],
+      'مرتجع جزئي'
+    );
+    assert.equal(retRes.ok, true);
+    if (!retRes.ok) return;
+    state = retRes.nextState;
+
+    const originalSummary = calculateFinancialSummary(state);
+
+    // Map full state to all 13 Supabase relational tables
+    const mapped = mapStateToSupabaseRows(state, 'branch-test', 'dev-test');
+
+    assert.equal(mapped.settingsRow.store_id, 'branch-test');
+    assert.equal(mapped.settingsRow.next_invoice_seq, state.nextInvoiceSeq);
+    assert.equal(mapped.syncMetaRow.store_id, 'branch-test');
+    assert.equal(mapped.syncMetaRow.last_device_id, 'dev-test');
+    assert.equal(mapped.usersRows.length, state.users.length);
+    assert.equal(mapped.productsRows.length, state.products.length);
+    assert.equal(mapped.customersRows.length, state.customers.length);
+    assert.equal(mapped.suppliersRows.length, state.suppliers.length);
+    assert.equal(
+      mapped.invoicesRows.length,
+      state.savedDrafts.length + state.completedInvoices.length
+    );
+    assert.equal(mapped.returnsRows.length, state.returns.length);
+    assert.equal(mapped.purchasesRows.length, state.purchases.length);
+    assert.equal(mapped.damagedRows.length, state.damagedRecords.length);
+    assert.equal(mapped.vouchersRows.length, state.vouchers.length);
+    assert.equal(mapped.eodRows.length, state.eodClosings.length);
+    assert.equal(mapped.notificationsRows.length, Math.min(state.notifications.length, 80));
+
+    for (const row of [
+      ...mapped.usersRows,
+      ...mapped.productsRows,
+      ...mapped.customersRows,
+      ...mapped.suppliersRows,
+      ...mapped.invoicesRows,
+      ...mapped.returnsRows,
+      ...mapped.purchasesRows,
+      ...mapped.damagedRows,
+      ...mapped.vouchersRows,
+      ...mapped.eodRows,
+      ...mapped.notificationsRows,
+    ]) {
+      assert.equal(row.store_id, 'branch-test');
+    }
+
+    // Reconstruct PersistedState from fetched table rows
+    const reconstructed = mapSupabaseRowsToState({
+      settingsRow: mapped.settingsRow,
+      usersRows: mapped.usersRows,
+      productsRows: mapped.productsRows,
+      customersRows: mapped.customersRows,
+      suppliersRows: mapped.suppliersRows,
+      invoicesRows: mapped.invoicesRows,
+      returnsRows: mapped.returnsRows,
+      purchasesRows: mapped.purchasesRows,
+      damagedRows: mapped.damagedRows,
+      vouchersRows: mapped.vouchersRows,
+      eodRows: mapped.eodRows,
+      notificationsRows: mapped.notificationsRows,
+      syncMetaRow: mapped.syncMetaRow,
+    });
+
+    assert.equal(reconstructed.products.length, state.products.length);
+    assert.deepEqual(reconstructed.products[0].extraBarcodes, ['6281001009911', '6281001009928']);
+    assert.deepEqual(reconstructed.products[0].priceTiers, [
+      { minQty: 5, price: 105 },
+      { minQty: 10, price: 98 },
+    ]);
+    assert.equal(reconstructed.savedDrafts.length, state.savedDrafts.length);
+    assert.equal(reconstructed.completedInvoices.length, state.completedInvoices.length);
+    assert.equal(reconstructed.returns.length, state.returns.length);
+    assert.equal(reconstructed.purchases.length, state.purchases.length);
+    assert.equal(reconstructed.damagedRecords.length, state.damagedRecords.length);
+    assert.equal(reconstructed.vouchers.length, state.vouchers.length);
+    assert.equal(reconstructed.eodClosings.length, state.eodClosings.length);
+    assert.equal(reconstructed.notifications.length, Math.min(state.notifications.length, 80));
+    assert.equal(reconstructed.nextInvoiceSeq, state.nextInvoiceSeq);
+    assert.equal(reconstructed.settings.storePhone, '091-1234567');
+    assert.equal(reconstructed.settings.printerPaperWidth, '58mm');
+
+    // RBAC permissions preserved across relational roundtrip
+    const adminAfter = reconstructed.users.find((u) => u.id === 'usr-admin')!;
+    const cashierAfter = reconstructed.users.find((u) => u.id === 'usr-cashier')!;
+    assert.equal(adminAfter.canViewProfits, true);
+    assert.equal(adminAfter.canManageUsers, true);
+    assert.equal(cashierAfter.canViewProfits, false);
+    assert.equal(cashierAfter.canManageSettings, false);
+
+    // Exact financial parity after roundtrip
+    const roundtripSummary = calculateFinancialSummary(reconstructed);
+    assertClose(roundtripSummary.cashDrawerBalance, originalSummary.cashDrawerBalance, 'Supabase roundtrip cashDrawerBalance');
+    assertClose(roundtripSummary.netProfit, originalSummary.netProfit, 'Supabase roundtrip netProfit');
+    assertClose(roundtripSummary.inventoryValuation, originalSummary.inventoryValuation, 'Supabase roundtrip inventoryValuation');
   });
 
   const passedCount = results.filter((r) => r.passed).length;
