@@ -134,8 +134,8 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
   });
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full bg-[#E7E9FB] flex justify-center">
-      <div className="flex min-h-dvh w-full max-w-[430px] flex-col bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.14)] sm:border-x sm:border-[#E1E4FC]">
+    <div dir="rtl" className="min-h-dvh w-full overflow-x-hidden bg-[#E7E9FB] flex justify-center">
+      <div className="flex min-h-dvh w-full max-w-[460px] md:max-w-[520px] min-w-0 flex-col overflow-x-hidden bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.14)] sm:border-x sm:border-[#E1E4FC]">
         {/* Brand Identity Header */}
         <header className="pos-gradient-header relative overflow-hidden rounded-b-[28px] px-5 pt-[max(env(safe-area-inset-top),20px)] pb-5 text-white shrink-0">
           <div
@@ -164,8 +164,8 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
               {settings.storeSubtitle}
             </p>
 
-            <div className="mt-2.5 flex items-center gap-2 text-[11px] font-semibold text-[#D6DAFF]">
-              <Lock className="h-3.5 w-3.5 text-[#E8C468]" />
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-semibold text-[#D6DAFF]">
+              <Lock className="h-3.5 w-3.5 text-[#E8C468] shrink-0" />
               <span>بوابة تسجيل الدخول وإدارة الوردية</span>
               {supabaseConfigured && (
                 <>
@@ -185,12 +185,12 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
         </header>
 
         {/* Main Login & PIN Pad Card */}
-        <main className="flex-1 flex flex-col justify-between px-4 py-4 gap-3.5 overflow-y-auto pos-scroll">
+        <main className="flex-1 min-w-0 flex flex-col justify-between px-4 py-4 gap-3.5 overflow-y-auto overflow-x-hidden pos-scroll">
           {/* Step 1: Employee Account Selector */}
-          <section aria-label="اختيار الحساب">
-            <div className="flex items-center justify-between mb-2">
+          <section aria-label="اختيار الحساب" className="min-w-0">
+            <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="text-[12.5px] font-bold text-[#211C50]">1. اختر حساب الموظف</h2>
-              <span className="text-[11px] font-medium text-[#565A85]">
+              <span className="text-[11px] font-medium text-[#565A85] shrink-0">
                 {users.length} حسابات متاحة
               </span>
             </div>

@@ -135,17 +135,17 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   ].filter((item) => !settings || canAccessSection(settings, item.id));
 
   return (
-    <div className="flex flex-col gap-3.5 px-3.5 pt-3.5 pb-6">
+    <div className="flex flex-col gap-3.5 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
       {/* 1. Executive Profit & Loss Hero Card (or Operational Summary if Profits Restricted) */}
       {canViewProfits ? (
-        <section aria-label="ملخص المبيعات والأرباح والخسائر">
-          <div className="pos-gradient-invoice pos-purple-shadow rounded-[24px] p-4 text-white">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="text-[11.5px] font-medium text-[#DCD7FF]">
+        <section aria-label="ملخص المبيعات والأرباح والخسائر" className="min-w-0">
+          <div className="pos-gradient-invoice pos-purple-shadow rounded-[24px] p-3.5 sm:p-4 text-white min-w-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <span className="text-[11.5px] font-medium text-[#DCD7FF] block truncate">
                   ملخص الأرباح والخسائر (الصافي الفعلي)
                 </span>
-                <div className="mt-1 flex items-baseline gap-1.5">
+                <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
                   <span className="text-[26px] font-extrabold tabular-nums leading-none">
                     {formatMoney(Math.abs(financialSummary.netProfit))}
                   </span>
@@ -202,22 +202,22 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 />
               </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
-                <div className="rounded-xl bg-white/10 p-2">
-                  <div className="text-[#D4CEFF]">صافي المبيعات</div>
-                  <div className="mt-0.5 text-[13px] font-extrabold tabular-nums">
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] min-w-0">
+                <div className="rounded-xl bg-white/10 p-2 min-w-0">
+                  <div className="text-[#D4CEFF] truncate">صافي المبيعات</div>
+                  <div className="mt-0.5 text-[12px] sm:text-[13px] font-extrabold tabular-nums truncate">
                     {formatMoney(financialSummary.netSales)} د.ل
                   </div>
                 </div>
-                <div className="rounded-xl bg-white/10 p-2">
-                  <div className="text-[#D4CEFF]">تكلفة البضاعة</div>
-                  <div className="mt-0.5 text-[13px] font-extrabold tabular-nums text-[#93C5FD]">
+                <div className="rounded-xl bg-white/10 p-2 min-w-0">
+                  <div className="text-[#D4CEFF] truncate">تكلفة البضاعة</div>
+                  <div className="mt-0.5 text-[12px] sm:text-[13px] font-extrabold tabular-nums text-[#93C5FD] truncate">
                     {formatMoney(financialSummary.netCogs)} د.ل
                   </div>
                 </div>
-                <div className="rounded-xl bg-white/10 p-2">
-                  <div className="text-[#D4CEFF]">مصاريف وتالف</div>
-                  <div className="mt-0.5 text-[13px] font-extrabold tabular-nums text-[#FCD34D]">
+                <div className="rounded-xl bg-white/10 p-2 min-w-0">
+                  <div className="text-[#D4CEFF] truncate">مصاريف وتالف</div>
+                  <div className="mt-0.5 text-[12px] sm:text-[13px] font-extrabold tabular-nums text-[#FCD34D] truncate">
                     {formatMoney(
                       financialSummary.totalExpenses + financialSummary.totalDamagedLoss
                     )}{' '}
@@ -288,51 +288,51 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               </button>
             </div>
 
-            <div className="divide-y divide-[#F1F2FF] text-[12.5px]">
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">إجمالي المبيعات (شامل الضريبة)</span>
-                <span className="font-bold text-[#17182D] tabular-nums">
+            <div className="divide-y divide-[#F1F2FF] text-[12px] sm:text-[12.5px]">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">إجمالي المبيعات (شامل الضريبة)</span>
+                <span className="font-bold text-[#17182D] tabular-nums shrink-0">
                   {formatMoney(financialSummary.grossSales)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">مرتجعات المبيعات</span>
-                <span className="font-bold text-[#ED4545] tabular-nums">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">مرتجعات المبيعات</span>
+                <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
                   -{formatMoney(financialSummary.totalReturns)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">
                   صافي الضريبة المحصلة ({taxEnabled ? Math.round(taxRate * 100) : 0}%)
                 </span>
-                <span className="font-bold text-[#F59A27] tabular-nums">
+                <span className="font-bold text-[#F59A27] tabular-nums shrink-0">
                   {formatMoney(financialSummary.totalTax)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">مجمل ربح المبيعات (قبل المصاريف)</span>
-                <span className="font-bold text-[#3155F5] tabular-nums">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">مجمل ربح المبيعات (قبل المصاريف)</span>
+                <span className="font-bold text-[#3155F5] tabular-nums shrink-0">
                   {formatMoney(financialSummary.grossProfit)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">المصاريف التشغيلية</span>
-                <span className="font-bold text-[#ED4545] tabular-nums">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">المصاريف التشغيلية</span>
+                <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
                   -{formatMoney(financialSummary.totalExpenses)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[#565A85] font-medium">خسائر التالف المخزني</span>
-                <span className="font-bold text-[#ED4545] tabular-nums">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <span className="text-[#565A85] font-medium min-w-0">خسائر التالف المخزني</span>
+                <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
                   -{formatMoney(financialSummary.totalDamagedLoss)} د.ل
                 </span>
               </div>
-              <div className="flex items-center justify-between pt-2.5 text-[13.5px]">
-                <span className="font-extrabold text-[#17182D]">
+              <div className="flex items-center justify-between gap-2 pt-2.5 text-[13px] sm:text-[13.5px]">
+                <span className="font-extrabold text-[#17182D] min-w-0">
                   {isProfit ? 'صافي الربح النهائي' : 'صافي الخسارة النهائية'}
                 </span>
                 <span
-                  className={`font-extrabold tabular-nums ${
+                  className={`font-extrabold tabular-nums shrink-0 ${
                     isProfit ? 'text-[#159447]' : 'text-[#ED4545]'
                   }`}
                 >
@@ -346,16 +346,16 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
       {/* 3. Key Operational KPIs Grid (Filtered by Permissions) */}
       {(canViewFinancials || canManageInventory || canManagePurchases) && (
-        <section aria-label="المؤشرات المالية والتشغيلية" className="grid grid-cols-2 gap-2.5">
+        <section aria-label="المؤشرات المالية والتشغيلية" className="grid grid-cols-2 gap-2.5 min-w-0">
           {canViewFinancials && (
             <button
               type="button"
               onClick={() => onNavigate('accounts_eod')}
-              className="bg-white rounded-[20px] p-3 border border-[#E1E4FC] pos-card-shadow text-right hover:border-[#633BFA]/40 transition-colors"
+              className="min-w-0 bg-white rounded-[20px] p-3 border border-[#E1E4FC] pos-card-shadow text-right hover:border-[#633BFA]/40 transition-colors"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-[#8589B5]">رصيد درج النقدية</span>
-                <Wallet className="h-4 w-4 text-[#159447]" />
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-[#8589B5] truncate">رصيد درج النقدية</span>
+                <Wallet className="h-4 w-4 text-[#159447] shrink-0" />
               </div>
               <div className="mt-1.5 text-[17px] font-extrabold text-[#17182D] tabular-nums">
                 {formatMoney(financialSummary.cashDrawerBalance)} د.ل
@@ -431,10 +431,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
       {/* 4. Quick ERP Actions Grid (Filtered by User Access) */}
       {quickActions.length > 0 && (
-        <section aria-label="إجراءات سريعة">
-          <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
+        <section aria-label="إجراءات سريعة" className="min-w-0">
+          <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
             <h3 className="text-[13.5px] font-bold text-[#17182D] mb-2.5">وصول سريع للأقسام</h3>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2 min-w-0">
               {quickActions.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -442,12 +442,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate(item.id)}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#ECEEFF] p-2.5 hover:bg-[#F8F9FF] active:scale-95 transition-all"
+                    className="min-w-0 flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#ECEEFF] p-2 sm:p-2.5 hover:bg-[#F8F9FF] active:scale-95 transition-all"
                   >
-                    <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${item.color}`}>
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${item.color}`}>
                       <Icon className="h-4 w-4" />
                     </div>
-                    <span className="text-[11px] font-bold text-[#17182D] text-center leading-tight">
+                    <span className="text-[10.5px] sm:text-[11px] font-bold text-[#17182D] text-center leading-tight truncate w-full">
                       {item.label}
                     </span>
                   </button>
@@ -459,10 +459,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       )}
 
       {/* 5. Active Draft Banner + Recent Invoices */}
-      <section className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
-        <div className="flex items-center justify-between mb-2.5">
+      <section className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
           <h3 className="text-[13.5px] font-bold text-[#17182D]">الفاتورة المفتوحة وأحدث الفواتير</h3>
-          <span className="text-[11px] font-bold text-[#633BFA] tabular-nums">
+          <span className="text-[11px] font-bold text-[#633BFA] tabular-nums shrink-0">
             نشطة: {activeInvoice.number} ({activeInvoice.items.length} أصناف)
           </span>
         </div>
@@ -499,22 +499,22 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               return (
                 <div
                   key={inv.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-2.5 min-w-0"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
                       <FileText className="h-4 w-4" />
                     </div>
-                    <div>
-                      <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-bold text-[#17182D] tabular-nums truncate">
                         {inv.number} · {inv.customerName ?? 'عميل نقدي'}
                       </div>
-                      <div className="text-[11px] text-[#8589B5]">
+                      <div className="text-[11px] text-[#8589B5] truncate">
                         {inv.date} · {inv.time}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[12.5px] font-bold text-[#159447] tabular-nums">
                       {formatMoney(t.grandTotal)} د.ل
                     </span>

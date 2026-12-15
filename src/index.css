@@ -15,10 +15,16 @@
     --pos-border: #E1E4FC;
   }
 
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
   html {
     font-family: 'IBM Plex Sans Arabic', 'Tajawal', system-ui, -apple-system, sans-serif;
     direction: rtl;
     -webkit-tap-highlight-color: transparent;
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   body {
@@ -26,6 +32,13 @@
     color: #17182D;
     margin: 0;
     padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  input, select, textarea {
+    min-width: 0;
+    max-width: 100%;
   }
 }
 
@@ -63,6 +76,10 @@
 
 .pos-gradient-header {
   background: linear-gradient(160deg, #171B46 0%, #22204F 65%, #2B2462 100%);
+}
+
+.pos-gradient-table {
+  background: linear-gradient(135deg, #221E52 0%, #17153B 100%);
 }
 
 .pos-gradient-total {

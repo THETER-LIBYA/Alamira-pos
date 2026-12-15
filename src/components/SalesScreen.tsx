@@ -179,11 +179,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const StockIcon = stockTone.icon;
 
   return (
-    <div className="flex flex-col gap-3 px-3.5 pt-3.5 pb-4">
+    <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-4 min-w-0 w-full">
       {/* 1. Invoice & Date/Time Cards (Matching reference screenshot geometry) */}
-      <section aria-label="بيانات الفاتورة والتاريخ" className="grid grid-cols-[1.04fr_1.3fr] gap-2.5 items-stretch">
+      <section aria-label="بيانات الفاتورة والتاريخ" className="grid grid-cols-[minmax(0,1.04fr)_minmax(0,1.3fr)] gap-2.5 items-stretch min-w-0">
         {/* Right Card: Date & Time */}
-        <div className="bg-white rounded-[20px] px-2.5 py-2.5 border border-[#E1E4FC] pos-card-shadow flex flex-col justify-center gap-2">
+        <div className="bg-white rounded-[20px] px-2.5 py-2.5 border border-[#E1E4FC] pos-card-shadow flex flex-col justify-center gap-2 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#4C42E6]">
               <Calendar className="h-[17px] w-[17px] stroke-[2]" />
@@ -282,9 +282,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         data-keyboard-anchor="search"
         className="relative scroll-mt-2.5"
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`flex-1 bg-white rounded-[18px] h-12 px-3.5 border pos-card-shadow flex items-center gap-2 transition-all ${
+            className={`flex-1 min-w-0 bg-white rounded-[18px] h-12 px-3.5 border pos-card-shadow flex items-center gap-2 transition-all ${
               searchFocused
                 ? 'border-[#633BFA] ring-2 ring-[#633BFA]/20'
                 : 'border-[#E1E4FC]'
@@ -302,7 +302,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder="ابحث عن صنف أو امسح الباركود..."
-              className="w-full bg-transparent text-[13.5px] font-medium text-[#17182D] placeholder:text-[#8589B5] outline-none"
+              className="w-full min-w-0 bg-transparent text-[13.5px] font-medium text-[#17182D] placeholder:text-[#8589B5] outline-none"
             />
             {searchQuery ? (
               <button
@@ -654,10 +654,10 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       </section>
 
       {/* 7. Invoice Summary & Grand Total Card */}
-      <section aria-label="ملخص الفاتورة والإجماليات">
-        <div className="bg-white rounded-[22px] p-1.5 border border-[#E1E4FC] pos-card-shadow grid grid-cols-[1.02fr_1.18fr] items-stretch gap-1.5">
+      <section aria-label="ملخص الفاتورة والإجماليات" className="min-w-0">
+        <div className="bg-white rounded-[22px] p-1.5 border border-[#E1E4FC] pos-card-shadow grid grid-cols-[minmax(0,1.02fr)_minmax(0,1.18fr)] items-stretch gap-1.5 min-w-0">
           {/* Right: Grand Total Gradient Card */}
-          <div className="pos-gradient-total rounded-[18px] px-3 py-3 text-white flex flex-col justify-between pos-purple-shadow">
+          <div className="pos-gradient-total rounded-[18px] px-2.5 sm:px-3 py-3 text-white flex flex-col justify-between pos-purple-shadow min-w-0">
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-white/15 text-[#B4A7FF]">
                 <Wallet className="h-4 w-4 stroke-[2]" />
@@ -717,20 +717,20 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       </section>
 
       {/* 8. Payment & Invoice Status Row (3 horizontal cards) */}
-      <section aria-label="الدفع وحالة الفاتورة" className="grid grid-cols-3 gap-2 relative">
+      <section aria-label="الدفع وحالة الفاتورة" className="grid grid-cols-3 gap-1.5 sm:gap-2 relative min-w-0">
         {/* Card 1 (Right): Payment Method */}
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             type="button"
             onClick={() => setPaymentMenuOpen((v) => !v)}
-            className="w-full h-full min-h-[54px] pos-gradient-method pos-navy-shadow rounded-[16px] px-2.5 py-2 text-white flex items-center justify-between gap-1 text-right active:scale-[0.98] transition-transform"
+            className="w-full h-full min-h-[54px] pos-gradient-method pos-navy-shadow rounded-[16px] px-2 sm:px-2.5 py-2 text-white flex items-center justify-between gap-1 text-right active:scale-[0.98] transition-transform min-w-0"
           >
-            <CreditCard className="h-[18px] w-[18px] text-[#9EB2FF] shrink-0" />
+            <CreditCard className="h-[16px] sm:h-[18px] w-[16px] sm:w-[18px] text-[#9EB2FF] shrink-0" />
             <div className="flex flex-col items-start min-w-0 flex-1">
-              <span className="text-[10.5px] font-semibold text-white/95 leading-tight whitespace-nowrap">
+              <span className="text-[10px] sm:text-[10.5px] font-semibold text-white/95 leading-tight truncate w-full">
                 طريقة الدفع
               </span>
-              <span className="text-[10.5px] font-bold text-[#A5B4FC] leading-tight mt-0.5 truncate">
+              <span className="text-[10px] sm:text-[10.5px] font-bold text-[#A5B4FC] leading-tight mt-0.5 truncate w-full">
                 {PAYMENT_LABELS[invoice.paymentMethod]}
               </span>
             </div>
@@ -765,16 +765,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         <button
           type="button"
           onClick={onOpenPaymentModal}
-          className="min-h-[54px] bg-white rounded-[16px] px-2.5 py-2 border border-[#E1E4FC] pos-card-shadow flex items-center justify-between gap-1.5 text-right hover:border-[#633BFA]/40 active:scale-[0.98] transition-all"
+          className="min-w-0 min-h-[54px] bg-white rounded-[16px] px-2 sm:px-2.5 py-2 border border-[#E1E4FC] pos-card-shadow flex items-center justify-between gap-1 text-right hover:border-[#633BFA]/40 active:scale-[0.98] transition-all"
         >
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E9F7EE] text-[#159447]">
-            <Banknote className="h-4 w-4 stroke-[2]" />
+          <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-[#E9F7EE] text-[#159447]">
+            <Banknote className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[2]" />
           </div>
           <div className="flex flex-col items-end min-w-0 flex-1">
-            <span className="text-[10.5px] font-medium text-[#8589B5] leading-tight">
+            <span className="text-[10px] sm:text-[10.5px] font-medium text-[#8589B5] leading-tight truncate w-full text-left">
               المدفوع
             </span>
-            <span className="mt-0.5 text-[11.5px] font-bold text-[#17182D] tabular-nums whitespace-nowrap">
+            <span className="mt-0.5 text-[11px] sm:text-[11.5px] font-bold text-[#17182D] tabular-nums truncate w-full text-left">
               {formatMoney(totals.paidAmount)} د.ل
             </span>
           </div>
@@ -784,7 +784,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         <button
           type="button"
           onClick={onOpenPaymentModal}
-          className={`min-h-[54px] rounded-[16px] px-2.5 py-2 border flex items-center justify-between gap-1.5 text-right active:scale-[0.98] transition-all ${
+          className={`min-w-0 min-h-[54px] rounded-[16px] px-2 sm:px-2.5 py-2 border flex items-center justify-between gap-1 text-right active:scale-[0.98] transition-all ${
             totals.remainingAmount > 0
               ? 'bg-[#FFF5E8] border-[#FAD7A5]'
               : 'bg-[#E8F6ED] border-[#CBEAD5]'
@@ -792,17 +792,17 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         >
           <div className="flex shrink-0 items-center justify-center">
             {totals.remainingAmount > 0 ? (
-              <AlertCircle className="h-5 w-5 text-[#F59A27] stroke-[2.2]" />
+              <AlertCircle className="h-4 w-4 sm:h-5 sm:w-5 text-[#F59A27] stroke-[2.2]" />
             ) : (
-              <CheckCircle2 className="h-5 w-5 text-[#159447] stroke-[2.2]" />
+              <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 text-[#159447] stroke-[2.2]" />
             )}
           </div>
           <div className="flex flex-col items-end min-w-0 flex-1">
-            <span className="text-[10.5px] font-medium text-[#5A6275] leading-tight">
+            <span className="text-[10px] sm:text-[10.5px] font-medium text-[#5A6275] leading-tight truncate w-full text-left">
               المتبقي
             </span>
             <span
-              className={`mt-0.5 text-[11.5px] font-bold tabular-nums whitespace-nowrap ${
+              className={`mt-0.5 text-[11px] sm:text-[11.5px] font-bold tabular-nums truncate w-full text-left ${
                 totals.remainingAmount > 0 ? 'text-[#D97706]' : 'text-[#159447]'
               }`}
             >
@@ -815,16 +815,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       {/* 9. 5 Action Buttons Row */}
       <section
         aria-label="عمليات الفاتورة"
-        className="grid grid-cols-[1.52fr_1fr_1fr_1fr_1fr] gap-1.5 items-stretch pt-0.5"
+        className="grid grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 items-stretch pt-0.5 min-w-0"
       >
         {/* 1. Complete Sale (Primary CTA) */}
         <button
           type="button"
           onClick={onCompleteSale}
-          className="pos-gradient-primary pos-purple-shadow min-h-[60px] rounded-[16px] px-2 py-2 text-white flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform"
+          className="min-w-0 pos-gradient-primary pos-purple-shadow min-h-[58px] rounded-[16px] px-1.5 py-2 text-white flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform"
         >
           <Check className="h-5 w-5 stroke-[2.6]" />
-          <span className="text-[11.5px] font-bold leading-none whitespace-nowrap">
+          <span className="text-[10.5px] sm:text-[11.5px] font-bold leading-none whitespace-nowrap">
             إتمام البيع
           </span>
         </button>
@@ -833,40 +833,40 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         <button
           type="button"
           onClick={onSaveDraft}
-          className="bg-white border border-[#E1E4FC] pos-card-shadow min-h-[60px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
+          className="min-w-0 bg-white border border-[#E1E4FC] pos-card-shadow min-h-[58px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
         >
-          <Save className="h-[18px] w-[18px] stroke-[2]" />
-          <span className="text-[11px] font-semibold leading-none whitespace-nowrap">حفظ</span>
+          <Save className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] stroke-[2]" />
+          <span className="text-[10.5px] sm:text-[11px] font-semibold leading-none whitespace-nowrap">حفظ</span>
         </button>
 
         {/* 3. Print Invoice */}
         <button
           type="button"
           onClick={onPrintInvoice}
-          className="bg-white border border-[#E1E4FC] pos-card-shadow min-h-[60px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
+          className="min-w-0 bg-white border border-[#E1E4FC] pos-card-shadow min-h-[58px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
         >
-          <Printer className="h-[18px] w-[18px] stroke-[2]" />
-          <span className="text-[11px] font-semibold leading-none whitespace-nowrap">طباعة</span>
+          <Printer className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] stroke-[2]" />
+          <span className="text-[10.5px] sm:text-[11px] font-semibold leading-none whitespace-nowrap">طباعة</span>
         </button>
 
         {/* 4. Returns */}
         <button
           type="button"
           onClick={onOpenReturnsModal}
-          className="bg-white border border-[#E1E4FC] pos-card-shadow min-h-[60px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
+          className="min-w-0 bg-white border border-[#E1E4FC] pos-card-shadow min-h-[58px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
         >
-          <Undo2 className="h-[18px] w-[18px] stroke-[2]" />
-          <span className="text-[11px] font-semibold leading-none whitespace-nowrap">مرتجعات</span>
+          <Undo2 className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] stroke-[2]" />
+          <span className="text-[10.5px] sm:text-[11px] font-semibold leading-none whitespace-nowrap">مرتجعات</span>
         </button>
 
         {/* 5. More */}
         <button
           type="button"
           onClick={onOpenMoreModal}
-          className="bg-white border border-[#E1E4FC] pos-card-shadow min-h-[60px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
+          className="min-w-0 bg-white border border-[#E1E4FC] pos-card-shadow min-h-[58px] rounded-[16px] px-1 py-2 text-[#211C50] flex flex-col items-center justify-center gap-1.5 hover:border-[#633BFA]/40 active:scale-95 transition-all"
         >
-          <MoreHorizontal className="h-[18px] w-[18px] stroke-[2.2]" />
-          <span className="text-[11px] font-semibold leading-none whitespace-nowrap">المزيد</span>
+          <MoreHorizontal className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] stroke-[2.2]" />
+          <span className="text-[10.5px] sm:text-[11px] font-semibold leading-none whitespace-nowrap">المزيد</span>
         </button>
       </section>
     </div>

@@ -111,14 +111,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] rounded-[24px] bg-white border border-[#E1E4FC] p-4 shadow-2xl flex flex-col gap-3"
+            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-[24px] bg-white border border-[#E1E4FC] p-4 shadow-2xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl pos-gradient-primary text-white">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl pos-gradient-primary text-white">
                   <Smartphone className="h-4 w-4" />
                 </div>
-                <h4 className="text-[14.5px] font-extrabold text-[#17182D]">
+                <h4 className="text-[14.5px] font-extrabold text-[#17182D] truncate">
                   تثبيت التطبيق على iOS
                 </h4>
               </div>
@@ -126,7 +126,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label="إغلاق"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -137,7 +137,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#633BFA] text-white text-[11px]">
                   1
                 </span>
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1 flex-wrap">
                   اضغط على زر المشاركة
                   <Share className="h-4 w-4 text-[#3155F5] inline" />
                   في شريط Safari
@@ -175,17 +175,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] rounded-[24px] bg-white border border-[#E1E4FC] p-4 shadow-2xl flex flex-col gap-3"
+            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-[24px] bg-white border border-[#E1E4FC] p-4 shadow-2xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <h4 className="text-[14.5px] font-extrabold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-[14.5px] font-extrabold text-[#17182D] truncate">
                 تثبيت التطبيق على جهازك
               </h4>
               <button
                 type="button"
                 onClick={() => setShowBrowserGuide(false)}
                 aria-label="إغلاق"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -225,10 +225,10 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
   }
 
   return (
-    <div className="px-3 pt-2 flex flex-col gap-1.5 shrink-0">
+    <div className="px-3 pt-2 flex flex-col gap-1.5 shrink-0 min-w-0 w-full">
       {!isOnline && (
-        <div className="rounded-2xl border border-[#FCD39D] bg-[#FFF6E8] px-3 py-2 flex items-center justify-between gap-2 text-[#9A5B13]">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="rounded-2xl border border-[#FCD39D] bg-[#FFF6E8] px-3 py-2 flex items-center justify-between gap-2 text-[#9A5B13] min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <CloudOff className="h-4 w-4 text-[#F59A27] shrink-0" />
             <span className="text-[11.5px] font-bold truncate">
               وضع عدم الاتصال — الفواتير تُحفظ محلياً وستُزامن تلقائياً
@@ -243,17 +243,17 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
       )}
 
       {isOnline && pendingOfflineSync && (
-        <div className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] px-3 py-1.5 flex items-center gap-2 text-[#3155F5]">
+        <div className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] px-3 py-1.5 flex items-center gap-2 text-[#3155F5] min-w-0">
           <Wifi className="h-3.5 w-3.5 animate-pulse shrink-0" />
-          <span className="text-[11px] font-bold">
+          <span className="text-[11px] font-bold truncate">
             جاري مزامنة العمليات المحفوظة محلياً مع الخادم...
           </span>
         </div>
       )}
 
       {needRefresh && (
-        <div className="rounded-2xl border border-[#D4CBFF] bg-[#211C50] px-3 py-2 flex items-center justify-between gap-2 text-white shadow-sm">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="rounded-2xl border border-[#D4CBFF] bg-[#211C50] px-3 py-2 flex items-center justify-between gap-2 text-white shadow-sm min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <Sparkles className="h-4 w-4 text-[#A5B4FC] shrink-0" />
             <span className="text-[11.5px] font-bold truncate">
               يتوفر تحديث جديد لنظام الأميرة للهاتف النقال
@@ -271,8 +271,8 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
       )}
 
       {offlineReady && isOnline && !needRefresh && (
-        <div className="rounded-2xl border border-[#CBEFD8] bg-[#E9F7EE] px-3 py-1.5 flex items-center justify-between gap-2 text-[#159447]">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="rounded-2xl border border-[#CBEFD8] bg-[#E9F7EE] px-3 py-1.5 flex items-center justify-between gap-2 text-[#159447] min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span className="text-[11px] font-bold truncate">
               التطبيق جاهز الآن للعمل بدون اتصال بالإنترنت

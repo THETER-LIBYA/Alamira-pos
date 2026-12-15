@@ -314,13 +314,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   /* Stocktaking View (قائمة الجرد) */
   if (showStocktaking) {
     return (
-      <div className="flex flex-col gap-3 px-3.5 pt-3.5 pb-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[16px] font-extrabold text-[#17182D]">قائمة الجرد الفعلي للمخزون</h2>
+      <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
+            قائمة الجرد الفعلي للمخزون
+          </h2>
           <button
             type="button"
             onClick={() => setShowStocktaking(false)}
-            className="rounded-xl bg-white border border-[#E1E4FC] px-3 py-1.5 text-[12px] font-bold text-[#633BFA]"
+            className="rounded-xl bg-white border border-[#E1E4FC] px-3 py-1.5 text-[11.5px] sm:text-[12px] font-bold text-[#633BFA] shrink-0 whitespace-nowrap"
           >
             رجوع لبطاقة الصنف
           </button>
@@ -387,25 +389,25 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-3 px-3.5 pt-3.5 pb-6">
+    <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
       {/* Top Search + New Item Card + Stocktaking Actions */}
-      <div className="flex items-center gap-2">
-        <div className="flex-1 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
-          <Search className="h-4 w-4 text-[#8589B5]" />
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="flex-1 min-w-0 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
+          <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="بحث بالاسم أو الباركود أو الشركة..."
-            className="w-full bg-transparent text-[13px] outline-none"
+            className="w-full min-w-0 bg-transparent text-[13px] outline-none"
           />
         </div>
         <button
           type="button"
           onClick={resetFormToNew}
-          className="pos-gradient-primary pos-purple-shadow h-11 px-3.5 rounded-[16px] text-white text-[12.5px] font-bold flex items-center gap-1.5 shrink-0"
+          className="pos-gradient-primary pos-purple-shadow h-11 px-3 sm:px-3.5 rounded-[16px] text-white text-[12px] sm:text-[12.5px] font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4 shrink-0" />
           <span>بطاقة صنف</span>
         </button>
       </div>
@@ -516,15 +518,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
           </div>
 
           {/* Row 2: الباركود + F1 باركود إضافي + F2 إصدار باركود */}
-          <div>
+          <div className="min-w-0">
             <label className="block text-[11px] font-semibold text-[#565A85] mb-1">باركود</label>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
               <input
                 type="text"
                 value={form.barcode}
                 onChange={(e) => setForm({ ...form, barcode: e.target.value })}
                 placeholder="الباركود الرئيسي"
-                className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] font-bold tabular-nums outline-none"
+                className="flex-1 min-w-[130px] w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] font-bold tabular-nums outline-none"
               />
               <button
                 type="button"
@@ -534,16 +536,16 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     barcode: generateValidEan13(collectExistingBarcodes(products)),
                   })
                 }
-                className="h-10 px-2.5 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] font-bold flex items-center gap-1 shrink-0"
+                className="h-10 px-2.5 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap"
                 title="إصدار باركود EAN-13 تلقائي F2"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
                 <span>إصدار F2</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowExtraBarcodes((v) => !v)}
-                className={`h-10 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0 ${
+                className={`h-10 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
                   showExtraBarcodes
                     ? 'bg-[#633BFA] text-white'
                     : 'bg-[#F5F3FF] text-[#633BFA] border border-[#DED5FF]'
@@ -555,14 +557,14 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
             </div>
 
             {showExtraBarcodes && (
-              <div className="mt-2 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] p-2.5 flex flex-col gap-2">
-                <div className="flex gap-1.5">
+              <div className="mt-2 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] p-2.5 flex flex-col gap-2 min-w-0">
+                <div className="flex gap-1.5 min-w-0">
                   <input
                     type="text"
                     value={extraBarcodeInput}
                     onChange={(e) => setExtraBarcodeInput(e.target.value)}
                     placeholder="أدخل باركود إضافي..."
-                    className="flex-1 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
+                    className="flex-1 min-w-0 w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
                   />
                   <button
                     type="button"
@@ -572,7 +574,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                       setForm({ ...form, extraBarcodes: [...form.extraBarcodes, b] });
                       setExtraBarcodeInput('');
                     }}
-                    className="h-9 px-3 rounded-lg bg-[#633BFA] text-white text-[11.5px] font-bold"
+                    className="h-9 px-3 rounded-lg bg-[#633BFA] text-white text-[11.5px] font-bold shrink-0"
                   >
                     إضافة
                   </button>
@@ -728,12 +730,12 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
           </div>
 
           {/* Sub-tabs: بيانات الصنف | كمية بسعر + تقرير بطاقة صنف */}
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
             <div className="flex items-center gap-1 rounded-xl bg-[#F1F2FF] p-1">
               <button
                 type="button"
                 onClick={() => setActiveSubTab('info')}
-                className={`rounded-lg px-3 py-1.5 text-[12px] font-bold ${
+                className={`rounded-lg px-3 py-1.5 text-[11.5px] sm:text-[12px] font-bold ${
                   activeSubTab === 'info' ? 'bg-white text-[#633BFA] shadow-xs' : 'text-[#565A85]'
                 }`}
               >
@@ -742,7 +744,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSubTab('tiers')}
-                className={`rounded-lg px-3 py-1.5 text-[12px] font-bold ${
+                className={`rounded-lg px-3 py-1.5 text-[11.5px] sm:text-[12px] font-bold ${
                   activeSubTab === 'tiers' ? 'bg-white text-[#633BFA] shadow-xs' : 'text-[#565A85]'
                 }`}
               >
@@ -754,20 +756,20 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowItemReport(true)}
-                className="rounded-xl bg-[#EEF0FF] px-3 py-2 text-[11.5px] font-bold text-[#3155F5] flex items-center gap-1"
+                className="rounded-xl bg-[#EEF0FF] px-3 py-2 text-[11.5px] font-bold text-[#3155F5] flex items-center gap-1 shrink-0"
               >
-                <FileBarChart2 className="h-3.5 w-3.5" />
+                <FileBarChart2 className="h-3.5 w-3.5 shrink-0" />
                 <span>تقرير بطاقة صنف</span>
               </button>
             )}
           </div>
 
           {activeSubTab === 'info' ? (
-            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 flex flex-col gap-2.5">
+            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 flex flex-col gap-2.5 min-w-0">
               {/* Editable Cost, Stock, Expiry */}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2 min-w-0">
+                <div className="min-w-0">
+                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1 truncate">
                     سعر الشراء
                   </label>
                   <input
@@ -776,22 +778,22 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     value={form.costPrice}
                     onChange={(e) => setForm({ ...form, costPrice: e.target.value })}
                     placeholder="0.00"
-                    className="w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                    className="w-full min-w-0 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1">
+                <div className="min-w-0">
+                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1 truncate">
                     المخزون
                   </label>
                   <input
                     type="number"
                     value={form.stock}
                     onChange={(e) => setForm({ ...form, stock: e.target.value })}
-                    className="w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                    className="w-full min-w-0 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1">
+                <div className="min-w-0">
+                  <label className="block text-[10.5px] font-semibold text-[#565A85] mb-1 truncate">
                     أقرب صلاحية
                   </label>
                   <input
@@ -799,58 +801,58 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     value={form.expiryDate}
                     onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
                     placeholder="YYYY/MM/DD"
-                    className="w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[11.5px] tabular-nums outline-none"
+                    className="w-full min-w-0 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2 text-[11px] tabular-nums outline-none"
                   />
                 </div>
               </div>
 
               {/* Financial Stats Grid matching Photo 1 */}
-              <div className="grid grid-cols-3 gap-2 text-[11.5px] pt-1 border-t border-[#E1E4FC]">
-                <div className="rounded-xl bg-white p-2 border border-[#ECEEFF]">
-                  <div className="text-[#8589B5] text-[10.5px]">آخر تكلفة</div>
-                  <div className="font-bold text-[#17182D] tabular-nums">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] sm:text-[11.5px] pt-1 border-t border-[#E1E4FC] min-w-0">
+                <div className="min-w-0 rounded-xl bg-white p-2 border border-[#ECEEFF]">
+                  <div className="text-[#8589B5] text-[10.5px] truncate">آخر تكلفة</div>
+                  <div className="font-bold text-[#17182D] tabular-nums truncate">
                     {formatMoney(parseFloat(form.lastCost) || costNum)} د.ل
                   </div>
                 </div>
-                <div className="rounded-xl bg-white p-2 border border-[#ECEEFF]">
-                  <div className="text-[#8589B5] text-[10.5px]">المتوسط</div>
-                  <div className="font-bold text-[#17182D] tabular-nums">
+                <div className="min-w-0 rounded-xl bg-white p-2 border border-[#ECEEFF]">
+                  <div className="text-[#8589B5] text-[10.5px] truncate">المتوسط</div>
+                  <div className="font-bold text-[#17182D] tabular-nums truncate">
                     {formatMoney(parseFloat(form.avgCost) || costNum)} د.ل
                   </div>
                 </div>
-                <div className="rounded-xl bg-white p-2 border border-[#ECEEFF]">
-                  <div className="text-[#8589B5] text-[10.5px]">نسبة الربح</div>
-                  <div className="font-bold text-[#159447] tabular-nums">
+                <div className="min-w-0 rounded-xl bg-white p-2 border border-[#ECEEFF]">
+                  <div className="text-[#8589B5] text-[10.5px] truncate">نسبة الربح</div>
+                  <div className="font-bold text-[#159447] tabular-nums truncate">
                     {profitMarginPct.toFixed(1)}%
                   </div>
                 </div>
-                <div className="rounded-xl bg-white p-2 border border-[#ECEEFF] col-span-2">
-                  <div className="text-[#8589B5] text-[10.5px]">إجمالي قيمة المخزون</div>
-                  <div className="font-extrabold text-[#3155F5] tabular-nums">
+                <div className="min-w-0 rounded-xl bg-white p-2 border border-[#ECEEFF] col-span-2">
+                  <div className="text-[#8589B5] text-[10.5px] truncate">إجمالي قيمة المخزون</div>
+                  <div className="font-extrabold text-[#3155F5] tabular-nums truncate">
                     {formatMoney(totalStockValue)} د.ل
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FFF8F8] p-2 border border-[#FEECEC]">
-                  <div className="text-[#8589B5] text-[10.5px]">إجمالي التالف</div>
-                  <div className="font-bold text-[#ED4545] tabular-nums">
+                <div className="min-w-0 rounded-xl bg-[#FFF8F8] p-2 border border-[#FEECEC]">
+                  <div className="text-[#8589B5] text-[10.5px] truncate">إجمالي التالف</div>
+                  <div className="font-bold text-[#ED4545] tabular-nums truncate">
                     {damagedForSelected.qty} ({formatMoney(damagedForSelected.loss)})
                   </div>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 flex flex-col gap-2">
+            <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-3 flex flex-col gap-2 min-w-0">
               <div className="text-[11.5px] font-bold text-[#565A85]">
                 تسعير تلقائي حسب الكمية عند البيع:
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap sm:flex-nowrap gap-1.5 min-w-0">
                 <input
                   type="number"
                   min="2"
                   value={newTierQty}
                   onChange={(e) => setNewTierQty(e.target.value)}
-                  placeholder="من كمية (مثال: 5)"
-                  className="flex-1 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
+                  placeholder="من كمية (5)"
+                  className="flex-1 min-w-[90px] h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
                 />
                 <input
                   type="number"
@@ -858,7 +860,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                   value={newTierPrice}
                   onChange={(e) => setNewTierPrice(e.target.value)}
                   placeholder="السعر د.ل"
-                  className="flex-1 h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
+                  className="flex-1 min-w-[90px] h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
                 />
                 <button
                   type="button"
@@ -876,7 +878,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     setNewTierQty('');
                     setNewTierPrice('');
                   }}
-                  className="h-9 px-3 rounded-lg bg-[#633BFA] text-white text-[12px] font-bold"
+                  className="h-9 px-3 rounded-lg bg-[#633BFA] text-white text-[12px] font-bold shrink-0"
                 >
                   إضافة
                 </button>
@@ -916,40 +918,40 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
           )}
 
           {/* Action Buttons Bar matching Photo 1 */}
-          <div className="grid grid-cols-3 gap-2 pt-1">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-1 min-w-0">
             <button
               type="submit"
-              className="h-10 rounded-xl pos-gradient-primary text-white text-[12.5px] font-bold flex items-center justify-center gap-1"
+              className="h-10 min-w-0 px-1.5 rounded-xl pos-gradient-primary text-white text-[11.5px] sm:text-[12.5px] font-bold flex items-center justify-center gap-1"
             >
-              <Save className="h-4 w-4" />
-              <span>حفظ (F5)</span>
+              <Save className="h-4 w-4 shrink-0" />
+              <span className="truncate">حفظ (F5)</span>
             </button>
             <button
               type="button"
               onClick={resetFormToNew}
-              className="h-10 rounded-xl bg-[#E9F7EE] text-[#159447] text-[12px] font-bold flex items-center justify-center gap-1"
+              className="h-10 min-w-0 px-1.5 rounded-xl bg-[#E9F7EE] text-[#159447] text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1"
             >
-              <Plus className="h-4 w-4" />
-              <span>جديد (F4)</span>
+              <Plus className="h-4 w-4 shrink-0" />
+              <span className="truncate">جديد (F4)</span>
             </button>
             <button
               type="button"
               onClick={() => setShowBarcodePreview(true)}
-              className="h-10 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[12px] font-bold flex items-center justify-center gap-1"
+              className="h-10 min-w-0 px-1.5 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] sm:text-[12px] font-bold flex items-center justify-center gap-1"
             >
-              <Barcode className="h-4 w-4" />
-              <span>طباعة باركود</span>
+              <Barcode className="h-4 w-4 shrink-0" />
+              <span className="truncate">باركود</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => window.print()}
-              className="h-9 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] text-[11.5px] font-bold flex items-center justify-center gap-1"
+              className="h-9 min-w-0 px-1.5 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1"
             >
-              <Printer className="h-3.5 w-3.5" />
-              <span>طباعة</span>
+              <Printer className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">طباعة</span>
             </button>
             <button
               type="button"
@@ -961,10 +963,10 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                   setCardOpen(false);
                 }
               }}
-              className="h-9 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#565A85] text-[11.5px] font-bold flex items-center justify-center gap-1"
+              className="h-9 min-w-0 px-1.5 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#565A85] text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>إلغاء الأمر</span>
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">إلغاء الأمر</span>
             </button>
             {mode === 'edit' && selectedId ? (
               <button
@@ -973,16 +975,16 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                   onDeleteProduct(selectedId);
                   setCardOpen(false);
                 }}
-                className="h-9 rounded-xl bg-[#FFF5F5] border border-[#FEECEC] text-[#ED4545] text-[11.5px] font-bold flex items-center justify-center gap-1"
+                className="h-9 min-w-0 px-1.5 rounded-xl bg-[#FFF5F5] border border-[#FEECEC] text-[#ED4545] text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>حذف الصنف</span>
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">حذف الصنف</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setCardOpen(false)}
-                className="h-9 rounded-xl bg-[#F1F2FF] text-[#211C50] text-[11.5px] font-bold"
+                className="h-9 min-w-0 px-1.5 rounded-xl bg-[#F1F2FF] text-[#211C50] text-[11.5px] font-bold"
               >
                 خروج
               </button>
@@ -1150,19 +1152,19 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       {/* Printable Barcode Label Modal */}
       {showBarcodePreview && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17182D]/50 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
           onClick={() => setShowBarcodePreview(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[360px] rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[360px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[14.5px] font-bold text-[#17182D]">معاينة ملصق الباركود</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">معاينة ملصق الباركود</h3>
               <button
                 type="button"
                 onClick={() => setShowBarcodePreview(false)}
-                className="h-8 w-8 rounded-full bg-[#F1F2FF] flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-full bg-[#F1F2FF] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1170,7 +1172,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
             <div
               id="pos-printable-receipt"
               data-print-size="58mm"
-              className="rounded-2xl border border-dashed border-[#CBD0F7] p-4 text-center bg-white flex flex-col items-center gap-1.5"
+              className="rounded-2xl border border-dashed border-[#CBD0F7] p-4 text-center bg-white flex flex-col items-center gap-1.5 overflow-x-auto"
             >
               <div className="flex items-center gap-1.5">
                 <span className="h-5 w-5 rounded-full bg-white border border-[#C89D28] overflow-hidden shrink-0 inline-flex items-center justify-center">
@@ -1224,21 +1226,21 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       {/* Item Card Report Modal (تقرير بطاقة صنف) */}
       {showItemReport && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17182D]/50 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
           onClick={() => setShowItemReport(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[14.5px] font-bold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 تقرير بطاقة صنف: {form.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowItemReport(false)}
-                className="h-8 w-8 rounded-full bg-[#F1F2FF] flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-full bg-[#F1F2FF] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>

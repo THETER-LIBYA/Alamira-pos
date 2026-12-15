@@ -344,27 +344,27 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   );
 
   return (
-    <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+    <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
       {/* Header Bar */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[16px] font-extrabold text-[#17182D]">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
           {isReturnMode ? 'مرتجع مشتريات (إرجاع بضاعة)' : 'فاتورة مشتريات (شراء لغرض البيع)'}
         </h2>
         <button
           type="button"
           onClick={onBackToSales}
-          className="flex items-center gap-1 rounded-xl bg-white border border-[#E1E4FC] px-3 py-1.5 text-[12px] font-bold text-[#633BFA]"
+          className="flex items-center gap-1 rounded-xl bg-white border border-[#E1E4FC] px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-[12px] font-bold text-[#633BFA] shrink-0 whitespace-nowrap"
         >
-          <ArrowRight className="h-3.5 w-3.5" />
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
           <span>شاشة البيع</span>
         </button>
       </div>
 
       {/* Top Navigation & Order Header Card (matching Photo 2 top strip) */}
-      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           {/* Navigation arrows between saved purchase orders */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={purchases.length === 0}
@@ -386,7 +386,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <div className="px-2.5 h-8 rounded-lg bg-[#211C50] text-white text-[12px] font-extrabold tabular-nums flex items-center">
+            <div className="px-2.5 h-8 rounded-lg bg-[#211C50] text-white text-[12px] font-extrabold tabular-nums flex items-center whitespace-nowrap">
               طلب #{orderNumber}
             </div>
             <button
@@ -416,7 +416,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
             </button>
           </div>
 
-          <label className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#565A85] tabular-nums">
+          <label className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#565A85] tabular-nums shrink-0">
             <input
               type="checkbox"
               checked={dateEnabled}
@@ -434,14 +434,14 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
         </div>
 
         {/* Supplier + Supplier Invoice Number + Manage Suppliers */}
-        <div className="grid grid-cols-[1fr_auto] gap-2 items-end">
-          <div>
-            <div className="flex items-center justify-between mb-1">
+        <div className="grid grid-cols-[minmax(0,1fr)_96px] sm:grid-cols-[minmax(0,1fr)_112px] gap-2 items-end min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center justify-between gap-1 mb-1">
               <label className="text-[11px] font-semibold text-[#565A85]">المورد</label>
               <button
                 type="button"
                 onClick={() => setShowSuppliersMgr((v) => !v)}
-                className="text-[11px] font-bold text-[#633BFA]"
+                className="text-[11px] font-bold text-[#633BFA] whitespace-nowrap"
               >
                 {showSuppliersMgr ? 'إخفاء الموردين' : 'إدارة الموردين'}
               </button>
@@ -456,7 +456,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                   setSupplierName(e.target.value);
                 }}
                 placeholder="اكتب اسم المورد أو أضفه من إدارة الموردين"
-                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
+                className="w-full min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
               />
             ) : (
               <select
@@ -468,7 +468,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                   const found = suppliers.find((s) => s.name === name);
                   setSupplierId(found?.id ?? '');
                 }}
-                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
+                className="w-full min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-bold outline-none"
               >
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.name}>
@@ -478,8 +478,8 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               </select>
             )}
           </div>
-          <div className="w-28">
-            <label className="block text-[11px] font-semibold text-[#565A85] mb-1">
+          <div className="min-w-0">
+            <label className="block text-[11px] font-semibold text-[#565A85] mb-1 truncate">
               رقم المورد
             </label>
             <input
@@ -488,27 +488,27 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               value={supplierRef}
               onChange={(e) => setSupplierRef(e.target.value)}
               placeholder="مستند #"
-              className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] tabular-nums outline-none"
+              className="w-full min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-[12px] tabular-nums outline-none"
             />
           </div>
         </div>
 
         {showSuppliersMgr && (
-          <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-2.5 flex flex-col gap-2">
-            <div className="flex gap-1.5">
+          <div className="rounded-2xl bg-[#F8F9FF] border border-[#E1E4FC] p-2.5 flex flex-col gap-2 min-w-0">
+            <div className="flex flex-wrap sm:flex-nowrap gap-1.5 min-w-0">
               <input
                 type="text"
                 value={newSupName}
                 onChange={(e) => setNewSupName(e.target.value)}
                 placeholder="اسم المورد الجديد"
-                className="flex-1 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] outline-none"
+                className="flex-1 min-w-[120px] h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] outline-none"
               />
               <input
                 type="tel"
                 value={newSupPhone}
                 onChange={(e) => setNewSupPhone(e.target.value)}
                 placeholder="الهاتف"
-                className="w-24 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
+                className="w-24 shrink-0 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
               />
               <button
                 type="button"
@@ -519,7 +519,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                   setNewSupName('');
                   setNewSupPhone('');
                 }}
-                className="h-9 px-3 rounded-xl bg-[#633BFA] text-white text-[12px] font-bold"
+                className="h-9 px-3 rounded-xl bg-[#633BFA] text-white text-[12px] font-bold shrink-0"
               >
                 إضافة
               </button>
@@ -601,7 +601,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <select
                     value={currentProd?.id ?? ''}
                     onChange={(e) => {
@@ -610,7 +610,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                       const found = products.find((p) => p.id === pid);
                       if (found) setItemCost(String(found.costPrice));
                     }}
-                    className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12.5px] font-bold outline-none"
+                    className="flex-1 min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-white px-2.5 text-[12.5px] font-bold outline-none"
                   >
                     {filteredProducts.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -618,49 +618,49 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                       </option>
                     ))}
                   </select>
-                  <div className="h-10 px-2.5 rounded-xl bg-white border border-[#ECEEFF] flex items-center text-[11.5px] font-bold text-[#159447] tabular-nums shrink-0">
+                  <div className="h-10 px-2.5 rounded-xl bg-white border border-[#ECEEFF] flex items-center text-[11.5px] font-bold text-[#159447] tabular-nums shrink-0 whitespace-nowrap">
                     المخزون: {currentProd?.stock ?? 0}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5 items-end">
-                  <div>
-                    <label className="block text-[10px] text-[#8589B5] mb-0.5">الكمية (قطع)</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 items-end min-w-0">
+                  <div className="min-w-0">
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5 truncate">الكمية (قطع)</label>
                     <input
                       type="number"
                       min="1"
                       value={itemQty}
                       onChange={(e) => setItemQty(e.target.value)}
-                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                      className="w-full min-w-0 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[10px] text-[#8589B5] mb-0.5">صندوق</label>
+                  <div className="min-w-0">
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5 truncate">صندوق</label>
                     <input
                       type="number"
                       min="0"
                       value={itemBoxes}
                       onChange={(e) => setItemBoxes(e.target.value)}
-                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                      className="w-full min-w-0 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[10px] text-[#8589B5] mb-0.5">سعر الشراء</label>
+                  <div className="min-w-0">
+                    <label className="block text-[10px] text-[#8589B5] mb-0.5 truncate">سعر الشراء</label>
                     <input
                       type="number"
                       step="0.01"
                       min="0"
                       value={itemCost}
                       onChange={(e) => setItemCost(e.target.value)}
-                      className="w-full h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
+                      className="w-full min-w-0 h-9 rounded-xl border border-[#E1E4FC] bg-white px-2 text-[12.5px] font-bold tabular-nums outline-none"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={handleInsertItem}
-                    className="h-9 rounded-xl bg-[#159447] text-white text-[11.5px] font-bold flex items-center justify-center gap-1"
+                    className="h-9 rounded-xl bg-[#159447] text-white text-[11.5px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
                     <span>إدراج F3</span>
                   </button>
                 </div>
@@ -671,51 +671,55 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       </div>
 
       {/* Multi-Item Purchase Table matching Photo 2 columns */}
-      <div className="bg-white rounded-[20px] border border-[#E1E4FC] pos-card-shadow overflow-hidden">
-        <div className="pos-gradient-table px-3 py-2.5 grid grid-cols-[1fr_44px_44px_62px_66px_28px] gap-1 text-[11px] font-bold text-white items-center">
-          <span>البيان</span>
-          <span className="text-center">قطع</span>
-          <span className="text-center">صندوق</span>
-          <span className="text-center">السعر</span>
-          <span className="text-center">الإجمالي</span>
-          <span />
-        </div>
-        {items.length === 0 ? (
-          <div className="p-5 text-center text-[12px] text-[#8589B5]">
-            لم يتم إدراج أصناف في فاتورة المشتريات بعد
-          </div>
-        ) : (
-          <div className="divide-y divide-[#F1F2FF]">
-            {items.map((it) => (
-              <div
-                key={it.productId}
-                className="px-3 py-2 grid grid-cols-[1fr_44px_44px_62px_66px_28px] gap-1 items-center text-[12px]"
-              >
-                <span className="font-bold text-[#17182D] truncate">{it.name}</span>
-                <span className="text-center font-bold tabular-nums">{it.quantity}</span>
-                <span className="text-center text-[#8589B5] tabular-nums">{it.boxes ?? 0}</span>
-                <span className="text-center tabular-nums">{formatMoney(it.unitCost)}</span>
-                <span className="text-center font-extrabold text-[#3155F5] tabular-nums">
-                  {formatMoney(it.quantity * it.unitCost)}
-                </span>
-                {!readOnlyLoaded ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setItems((prev) => prev.filter((x) => x.productId !== it.productId))
-                    }
-                    aria-label={`إلغاء ${it.name}`}
-                    className="text-[#ED4545] flex justify-center"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                ) : (
-                  <span />
-                )}
+      <div className="bg-white rounded-[20px] border border-[#E1E4FC] pos-card-shadow overflow-hidden min-w-0">
+        <div className="overflow-x-auto pos-scroll">
+          <div className="min-w-[330px]">
+            <div className="pos-gradient-table px-3 py-2.5 grid grid-cols-[minmax(0,1fr)_40px_42px_58px_62px_26px] gap-1 text-[11px] font-bold text-white items-center">
+              <span>البيان</span>
+              <span className="text-center">قطع</span>
+              <span className="text-center">صندوق</span>
+              <span className="text-center">السعر</span>
+              <span className="text-center">الإجمالي</span>
+              <span />
+            </div>
+            {items.length === 0 ? (
+              <div className="p-5 text-center text-[12px] text-[#8589B5]">
+                لم يتم إدراج أصناف في فاتورة المشتريات بعد
               </div>
-            ))}
+            ) : (
+              <div className="divide-y divide-[#F1F2FF]">
+                {items.map((it) => (
+                  <div
+                    key={it.productId}
+                    className="px-3 py-2 grid grid-cols-[minmax(0,1fr)_40px_42px_58px_62px_26px] gap-1 items-center text-[12px]"
+                  >
+                    <span className="font-bold text-[#17182D] truncate">{it.name}</span>
+                    <span className="text-center font-bold tabular-nums">{it.quantity}</span>
+                    <span className="text-center text-[#8589B5] tabular-nums">{it.boxes ?? 0}</span>
+                    <span className="text-center tabular-nums">{formatMoney(it.unitCost)}</span>
+                    <span className="text-center font-extrabold text-[#3155F5] tabular-nums">
+                      {formatMoney(it.quantity * it.unitCost)}
+                    </span>
+                    {!readOnlyLoaded ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setItems((prev) => prev.filter((x) => x.productId !== it.productId))
+                        }
+                        aria-label={`إلغاء ${it.name}`}
+                        className="text-[#ED4545] flex justify-center"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* Options, Shortage Button, Notes, Cash Drawer & Paid Controls */}
@@ -761,7 +765,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
         </div>
 
         {!isPaid && !readOnlyLoaded && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
             <span className="text-[11.5px] font-semibold text-[#565A85] shrink-0">
               المدفوع للمورد (د.ل):
             </span>
@@ -773,7 +777,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               value={paidInput}
               onChange={(e) => setPaidInput(e.target.value)}
               placeholder="0.00"
-              className="flex-1 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[13px] font-bold tabular-nums outline-none"
+              className="flex-1 min-w-[100px] w-full h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[13px] font-bold tabular-nums outline-none"
             />
           </div>
         )}
@@ -852,14 +856,14 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] min-w-0">
           <button
             type="button"
             onClick={() => setShowPrintModal(true)}
-            className="h-9 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
+            className="h-9 min-w-0 px-2 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
           >
-            <Printer className="h-3.5 w-3.5" />
-            <span>طباعة F6</span>
+            <Printer className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">طباعة F6</span>
           </button>
           <button
             type="button"
@@ -867,46 +871,46 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               if (loadedPurchaseId) startNewInvoice();
               setIsReturnMode((v) => !v);
             }}
-            className={`h-9 rounded-xl font-bold flex items-center justify-center gap-1 ${
+            className={`h-9 min-w-0 px-2 rounded-xl font-bold flex items-center justify-center gap-1 ${
               isReturnMode
                 ? 'bg-[#ED4545] text-white'
                 : 'bg-[#FFF5F5] border border-[#FEECEC] text-[#ED4545]'
             }`}
           >
-            <Undo2 className="h-3.5 w-3.5" />
-            <span>إرجاع بضاعة</span>
+            <Undo2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">إرجاع بضاعة</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('inventory_cards')}
-            className="h-9 rounded-xl bg-[#EEF0FF] text-[#3155F5] font-bold flex items-center justify-center gap-1"
+            className="h-9 min-w-0 px-2 rounded-xl bg-[#EEF0FF] text-[#3155F5] font-bold flex items-center justify-center gap-1"
           >
-            <Package className="h-3.5 w-3.5" />
-            <span>بيانات الصنف F11</span>
+            <Package className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">بيانات الصنف F11</span>
           </button>
           <button
             type="button"
             onClick={() => setShowSupplierStatement(true)}
-            className="h-9 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
+            className="h-9 min-w-0 px-2 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
           >
-            <Scale className="h-3.5 w-3.5" />
-            <span>كشف حساب</span>
+            <Scale className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">كشف حساب</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('accounts_payment')}
-            className="h-9 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
+            className="h-9 min-w-0 px-2 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] text-[#211C50] font-bold flex items-center justify-center gap-1"
           >
-            <Wallet className="h-3.5 w-3.5" />
-            <span>سند دفع</span>
+            <Wallet className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">سند دفع</span>
           </button>
           <button
             type="button"
             onClick={() => setItems([])}
-            className="h-9 rounded-xl bg-[#F1F2FF] text-[#565A85] font-bold flex items-center justify-center gap-1"
+            className="h-9 min-w-0 px-2 rounded-xl bg-[#F1F2FF] text-[#565A85] font-bold flex items-center justify-center gap-1"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>تفريغ</span>
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">تفريغ</span>
           </button>
         </div>
       </div>
@@ -966,28 +970,28 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       {/* Printable Purchase Invoice Modal */}
       {showPrintModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17182D]/50 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
           onClick={() => setShowPrintModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[14.5px] font-bold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 معاينة وطباعة فاتورة مشتريات #{orderNumber}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
-                className="h-8 w-8 rounded-full bg-[#F1F2FF] flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-full bg-[#F1F2FF] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div
               id="pos-printable-receipt"
-              className="rounded-2xl border border-dashed border-[#CBD0F7] p-3.5 text-[12px] bg-[#FCFCFF]"
+              className="rounded-2xl border border-dashed border-[#CBD0F7] p-3.5 text-[12px] bg-[#FCFCFF] overflow-x-auto"
             >
               <div className="text-center font-extrabold text-[14px] text-[#211C50] mb-1">
                 {isReturnMode ? 'مرتجع مشتريات' : 'فاتورة مشتريات'} — طلب #{orderNumber}
@@ -1025,7 +1029,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="h-11 rounded-2xl pos-gradient-primary text-white text-[13px] font-bold flex items-center justify-center gap-2"
+              className="h-11 rounded-2xl pos-gradient-primary text-white text-[13px] font-bold flex items-center justify-center gap-2 shrink-0"
             >
               <Printer className="h-4 w-4" />
               <span>طباعة الآن</span>
@@ -1037,21 +1041,21 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       {/* Supplier Account Statement Modal (كشف حساب المورد) */}
       {showSupplierStatement && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17182D]/50 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
           onClick={() => setShowSupplierStatement(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] max-h-[80dvh] overflow-y-auto rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[14.5px] font-bold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 كشف حساب المورد: {supplierName || 'غير محدد'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowSupplierStatement(false)}
-                className="h-8 w-8 rounded-full bg-[#F1F2FF] flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-full bg-[#F1F2FF] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>

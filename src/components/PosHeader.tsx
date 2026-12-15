@@ -109,9 +109,9 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
       ) : (
         <div className="relative z-10 flex flex-col gap-2">
           {/* Top Utility Controls Row */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 min-w-0">
             {/* Right (RTL start): Sidebar Menu + Active Cashier Status */}
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={onOpenSidebar}
@@ -126,7 +126,7 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
                 onClick={onOpenMenu}
                 title={`${settings.cashierName} (${effectiveOnline ? 'متصل' : 'وضع عدم الاتصال'})`}
                 aria-label="ملف الموظف وحالة الاتصال"
-                className="flex h-9 items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 text-white hover:bg-white/15 active:scale-95 transition-all max-w-[160px]"
+                className="flex h-9 min-w-0 items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 text-white hover:bg-white/15 active:scale-95 transition-all max-w-[148px] sm:max-w-[180px]"
               >
                 <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                   <UserCheck className="h-3.5 w-3.5 text-[#D6D9FF]" />

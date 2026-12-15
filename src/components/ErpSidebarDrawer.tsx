@@ -186,7 +186,7 @@ export const ErpSidebarDrawer: React.FC<ErpSidebarDrawerProps> = ({
       <aside
         onClick={(e) => e.stopPropagation()}
         aria-label="القائمة الجانبية"
-        className="w-[86%] max-w-[340px] h-full bg-[#F6F7FF] shadow-[0_12px_40px_rgba(23,27,70,0.28)] flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
+        className="w-[88%] max-w-[340px] min-w-0 h-full bg-[#F6F7FF] shadow-[0_12px_40px_rgba(23,27,70,0.28)] flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
       >
         {/* Top Drawer Profile Header with Official Brand Logo */}
         <div className="pos-gradient-header px-4 pt-[max(env(safe-area-inset-top),16px)] pb-4 text-white shrink-0">

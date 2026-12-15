@@ -78,25 +78,25 @@ interface SheetProps {
 
 const ModalSheet: React.FC<SheetProps> = ({ title, onClose, children }) => (
   <div
-    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px] pt-2"
+    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px] pt-2 px-0 sm:px-4"
     onClick={onClose}
   >
     <div
       onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-[430px] max-h-[calc(100dvh-10px)] rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] shadow-[0_18px_48px_rgba(23,27,70,0.22)] flex flex-col overflow-hidden"
+      className="w-full max-w-[430px] max-h-[calc(100dvh-10px)] min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] shadow-[0_18px_48px_rgba(23,27,70,0.22)] flex flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[#ECEEFF] shrink-0">
-        <h3 className="text-[15.5px] font-bold text-[#17182D]">{title}</h3>
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ECEEFF] shrink-0 min-w-0">
+        <h3 className="text-[15.5px] font-bold text-[#17182D] min-w-0 truncate">{title}</h3>
         <button
           type="button"
           onClick={onClose}
           aria-label="إغلاق"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC] transition-colors"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC] transition-colors"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="overflow-y-auto p-4 pos-scroll overscroll-contain">{children}</div>
+      <div className="overflow-y-auto overflow-x-hidden min-w-0 p-4 pos-scroll overscroll-contain">{children}</div>
     </div>
   </div>
 );
@@ -181,33 +181,33 @@ export const CustomerModal: React.FC<{
             />
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2">
             <button
               type="submit"
-              className="flex-1 h-11 rounded-2xl pos-gradient-primary text-white text-[13.5px] font-bold"
+              className="flex-1 min-w-[140px] h-11 rounded-2xl pos-gradient-primary text-white text-[13.5px] font-bold"
             >
               حفظ واختيار العميل
             </button>
             <button
               type="button"
               onClick={() => setCreating(false)}
-              className="h-11 px-4 rounded-2xl bg-[#F1F2FF] text-[#211C50] text-[13px] font-semibold"
+              className="h-11 px-4 rounded-2xl bg-[#F1F2FF] text-[#211C50] text-[13px] font-semibold shrink-0"
             >
               رجوع
             </button>
           </div>
         </form>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <div className="flex-1 flex items-center gap-2 h-11 rounded-2xl border border-[#E1E4FC] bg-[#F8F9FF] px-3">
-              <Search className="h-4 w-4 text-[#8589B5]" />
+        <div className="flex flex-col gap-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-0 flex items-center gap-2 h-11 rounded-2xl border border-[#E1E4FC] bg-[#F8F9FF] px-3">
+              <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="ابحث بالاسم أو الهاتف أو المدينة..."
-                className="w-full bg-transparent text-[13px] outline-none"
+                className="w-full min-w-0 bg-transparent text-[13px] outline-none"
               />
             </div>
             <button
@@ -373,28 +373,28 @@ export const BarcodeModal: React.FC<{
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+        <form onSubmit={handleSubmit} className="flex items-center gap-2 min-w-0">
           <input
             type="text"
             autoFocus
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="أدخل الباركود أو رمز SKU..."
-            className="flex-1 h-11 rounded-2xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#633BFA]"
+            className="flex-1 min-w-0 h-11 rounded-2xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#633BFA]"
           />
           <button
             type="submit"
-            className="h-11 px-4 rounded-2xl pos-gradient-primary text-white text-[13px] font-bold"
+            className="h-11 px-4 rounded-2xl pos-gradient-primary text-white text-[13px] font-bold shrink-0"
           >
             إضافة
           </button>
         </form>
 
         {liveMatch && (
-          <div className="rounded-2xl border border-[#159447]/35 bg-[#E9F7EE] p-3 flex items-center justify-between gap-2">
-            <div>
-              <div className="text-[13px] font-extrabold text-[#17182D]">{liveMatch.name}</div>
-              <div className="text-[11px] text-[#159447] font-semibold tabular-nums">
+          <div className="rounded-2xl border border-[#159447]/35 bg-[#E9F7EE] p-3 flex items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-extrabold text-[#17182D] truncate">{liveMatch.name}</div>
+              <div className="text-[11px] text-[#159447] font-semibold tabular-nums truncate">
                 متاح: {liveMatch.stock} · السعر: {formatMoney(liveMatch.price)} د.ل
               </div>
             </div>
@@ -404,14 +404,14 @@ export const BarcodeModal: React.FC<{
                 onScanCode(code);
                 onClose();
               }}
-              className="rounded-xl bg-[#159447] px-3 py-1.5 text-[12px] font-bold text-white"
+              className="rounded-xl bg-[#159447] px-3 py-1.5 text-[12px] font-bold text-white shrink-0"
             >
               إدراج الآن
             </button>
           </div>
         )}
 
-        <div>
+        <div className="min-w-0">
           <div className="text-[12px] font-bold text-[#565A85] mb-2">
             مسح سريع للأصناف الشائعة:
           </div>
@@ -424,15 +424,15 @@ export const BarcodeModal: React.FC<{
                   onScanCode(p.barcode || p.sku);
                   onClose();
                 }}
-                className="flex items-center justify-between rounded-xl border border-[#ECEEFF] px-3 py-2 text-right hover:bg-[#F4F5FF] transition-colors"
+                className="flex items-center justify-between gap-2 min-w-0 rounded-xl border border-[#ECEEFF] px-3 py-2 text-right hover:bg-[#F4F5FF] transition-colors"
               >
-                <div>
-                  <div className="text-[12.5px] font-bold text-[#17182D]">{p.name}</div>
-                  <div className="text-[10.5px] text-[#8589B5] tabular-nums">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12.5px] font-bold text-[#17182D] truncate">{p.name}</div>
+                  <div className="text-[10.5px] text-[#8589B5] tabular-nums truncate">
                     المخزون: {p.stock} · {formatMoney(p.price)} د.ل
                   </div>
                 </div>
-                <span className="text-[11.5px] font-medium text-[#633BFA] tabular-nums">
+                <span className="text-[11.5px] font-medium text-[#633BFA] tabular-nums shrink-0">
                   {p.barcode || p.sku}
                 </span>
               </button>
@@ -481,14 +481,14 @@ export const InvoiceDetailsModal: React.FC<{
 
   return (
     <ModalSheet title={`إدارة الفواتير (${activeInvoice.number})`} onClose={onClose}>
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3.5 min-w-0">
         {/* Current Active Invoice Snapshot */}
-        <div className="rounded-2xl bg-[#F5F3FF] border border-[#DCD4FF] p-3 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[12px] font-bold text-[#633BFA] tabular-nums">
+        <div className="rounded-2xl bg-[#F5F3FF] border border-[#DCD4FF] p-3 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-bold text-[#633BFA] tabular-nums truncate">
               الفاتورة المفتوحة: {activeInvoice.number}
             </div>
-            <div className="text-[11px] text-[#565A85] tabular-nums">
+            <div className="text-[11px] text-[#565A85] tabular-nums truncate">
               {activeInvoice.items.length} أصناف · الإجمالي {formatMoney(activeTotals.grandTotal)} د.ل
             </div>
           </div>
@@ -520,7 +520,7 @@ export const InvoiceDetailsModal: React.FC<{
                 return (
                   <div
                     key={d.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-[#E1E4FC] p-2.5 hover:bg-[#F5F6FF]"
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-[#E1E4FC] p-2.5 hover:bg-[#F5F6FF] min-w-0"
                   >
                     <button
                       type="button"
@@ -533,7 +533,7 @@ export const InvoiceDetailsModal: React.FC<{
                       <div className="text-[13px] font-bold text-[#17182D] tabular-nums truncate">
                         {d.number} · {d.customerName ?? 'عميل نقدي'}
                       </div>
-                      <div className="text-[11px] text-[#8589B5]">
+                      <div className="text-[11px] text-[#8589B5] truncate">
                         {d.date} · {d.items.length} أصناف · {formatMoney(t.grandTotal)} د.ل
                       </div>
                     </button>
@@ -552,20 +552,20 @@ export const InvoiceDetailsModal: React.FC<{
           )}
         </div>
 
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h4 className="text-[12.5px] font-bold text-[#565A85]">
               الفواتير المعتمدة ({completedInvoices.length})
             </h4>
           </div>
-          <div className="mb-2 flex items-center gap-2 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3">
-            <Search className="h-3.5 w-3.5 text-[#8589B5]" />
+          <div className="mb-2 flex items-center gap-2 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 min-w-0">
+            <Search className="h-3.5 w-3.5 text-[#8589B5] shrink-0" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="بحث برقم الفاتورة أو العميل..."
-              className="w-full bg-transparent text-[12px] outline-none"
+              className="w-full min-w-0 bg-transparent text-[12px] outline-none"
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -576,25 +576,25 @@ export const InvoiceDetailsModal: React.FC<{
                   key={inv.id}
                   type="button"
                   onClick={() => onViewReceipt(inv)}
-                  className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 text-right hover:bg-[#F8F9FF]"
+                  className="flex items-center justify-between gap-2 min-w-0 rounded-2xl border border-[#ECEEFF] p-3 text-right hover:bg-[#F8F9FF]"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA]">
                       <FileText className="h-4 w-4" />
                     </div>
-                    <div>
-                      <div className="text-[13px] font-bold text-[#17182D] tabular-nums">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-bold text-[#17182D] tabular-nums truncate">
                         {inv.number}{' '}
                         {inv.status === 'returned' && (
                           <span className="text-[#ED4545] text-[11px]">(مرتجع)</span>
                         )}
                       </div>
-                      <div className="text-[11px] text-[#8589B5]">
+                      <div className="text-[11px] text-[#8589B5] truncate">
                         {inv.customerName ?? 'عميل نقدي'} · {inv.time}
                       </div>
                     </div>
                   </div>
-                  <span className="text-[13px] font-bold text-[#159447] tabular-nums">
+                  <span className="text-[13px] font-bold text-[#159447] tabular-nums shrink-0">
                     {formatMoney(t.grandTotal)} د.ل
                   </span>
                 </button>
@@ -944,13 +944,13 @@ export const PaymentModal: React.FC<{
                 يرد للعميل: {formatMoney(changeBack)} د.ل
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {[50, 100, 200, 500].map((bill) => (
                 <button
                   key={bill}
                   type="button"
                   onClick={() => setTenderedStr(String(bill))}
-                  className="flex-1 h-8 rounded-lg bg-[#F1F2FF] text-[#211C50] text-[11.5px] font-bold tabular-nums"
+                  className="flex-1 min-w-[46px] h-8 rounded-lg bg-[#F1F2FF] text-[#211C50] text-[11.5px] font-bold tabular-nums"
                 >
                   {bill}
                 </button>
@@ -960,7 +960,7 @@ export const PaymentModal: React.FC<{
                 step="0.01"
                 value={tenderedStr}
                 onChange={(e) => setTenderedStr(e.target.value)}
-                className="w-20 h-8 rounded-lg border border-[#E1E4FC] bg-white px-2 text-center text-[12px] font-bold tabular-nums outline-none"
+                className="w-20 shrink-0 h-8 rounded-lg border border-[#E1E4FC] bg-white px-2 text-center text-[12px] font-bold tabular-nums outline-none"
               />
             </div>
           </div>
@@ -1044,7 +1044,7 @@ export const ReceiptModal: React.FC<{
 
   return (
     <ModalSheet title={`طباعة الفاتورة الاحترافية ${invoice.number}`} onClose={onClose}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 min-w-0">
         {/* Paper Format Switcher */}
         <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#F1F2FF] p-1">
           {(
@@ -1058,7 +1058,7 @@ export const ReceiptModal: React.FC<{
               key={fmt.id}
               type="button"
               onClick={() => setLayout(fmt.id)}
-              className={`h-8 rounded-xl text-[11.5px] font-bold transition-colors ${
+              className={`h-8 min-w-0 px-1 truncate rounded-xl text-[11px] sm:text-[11.5px] font-bold transition-colors ${
                 layout === fmt.id
                   ? 'bg-white text-[#633BFA] shadow-xs'
                   : 'text-[#565A85] hover:text-[#211C50]'
@@ -1073,7 +1073,7 @@ export const ReceiptModal: React.FC<{
         <div
           id="pos-printable-receipt"
           data-print-size={layout}
-          className={`mx-auto w-full rounded-2xl border border-[#CBD0F7] bg-white p-4 text-[#17182D] shadow-xs ${
+          className={`mx-auto w-full max-w-full overflow-x-auto pos-scroll rounded-2xl border border-[#CBD0F7] bg-white p-3.5 sm:p-4 text-[#17182D] shadow-xs ${
             layout === '58mm' ? 'max-w-[290px] text-[11px]' : 'text-[12px]'
           }`}
         >
@@ -1238,14 +1238,14 @@ export const ReceiptModal: React.FC<{
               type="button"
               disabled={printingThermal}
               onClick={() => void onPrintThermal(invoice)}
-              className="h-11 rounded-2xl bg-[#171B46] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+              className="h-11 min-w-0 px-2 rounded-2xl bg-[#171B46] text-white text-[11px] sm:text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <Bluetooth className="h-4 w-4 text-[#A5B4FC]" />
-              <span>
+              <Bluetooth className="h-4 w-4 text-[#A5B4FC] shrink-0" />
+              <span className="truncate">
                 {printingThermal
                   ? 'جاري الطباعة...'
                   : printerConnected
-                  ? `طباعة حرارية (${printerName || 'متصلة'})`
+                  ? `حراري (${printerName || 'متصلة'})`
                   : 'طباعة حرارية مباشر'}
               </span>
             </button>
@@ -1253,12 +1253,12 @@ export const ReceiptModal: React.FC<{
           <button
             type="button"
             onClick={() => window.print()}
-            className={`h-11 rounded-2xl pos-gradient-primary text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 ${
+            className={`h-11 min-w-0 px-2 rounded-2xl pos-gradient-primary text-white text-[11.5px] sm:text-[12.5px] font-bold flex items-center justify-center gap-1.5 ${
               onPrintThermal ? '' : 'col-span-2'
             }`}
           >
-            <Printer className="h-4 w-4" />
-            <span>طباعة نظامية / PDF</span>
+            <Printer className="h-4 w-4 shrink-0" />
+            <span className="truncate">طباعة نظامية / PDF</span>
           </button>
         </div>
 
@@ -1375,15 +1375,15 @@ export const ReturnsModal: React.FC<{
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-2.5"
+                    className="flex items-center justify-between gap-2 min-w-0 rounded-2xl border border-[#ECEEFF] p-2.5"
                   >
-                    <div>
-                      <div className="text-[13px] font-bold text-[#17182D]">{item.name}</div>
-                      <div className="text-[11px] text-[#8589B5] tabular-nums">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-bold text-[#17182D] truncate">{item.name}</div>
+                      <div className="text-[11px] text-[#8589B5] tabular-nums truncate">
                         الكمية المباعة: {item.quantity} · {formatMoney(item.unitPrice)} د.ل
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() =>
@@ -1658,26 +1658,26 @@ export const NotificationsModal: React.FC<{
 
   return (
     <ModalSheet title="مركز الإشعارات والتنبيهات الذكية" onClose={onClose}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 min-w-0">
         {/* Executive Alert Summary Strip */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-2xl border border-[#ECEEFF] bg-[#F8F9FF] px-2.5 py-2 text-center">
+          <div className="min-w-0 rounded-2xl border border-[#ECEEFF] bg-[#F8F9FF] px-2 py-2 text-center">
             <div className="text-[15px] font-extrabold text-[#633BFA] tabular-nums">
               {unreadCount}
             </div>
-            <div className="text-[10.5px] font-bold text-[#565A85]">غير مقروء</div>
+            <div className="text-[10.5px] font-bold text-[#565A85] truncate">غير مقروء</div>
           </div>
-          <div className="rounded-2xl border border-[#FEE2E2] bg-[#FFF5F5] px-2.5 py-2 text-center">
+          <div className="min-w-0 rounded-2xl border border-[#FEE2E2] bg-[#FFF5F5] px-2 py-2 text-center">
             <div className="text-[15px] font-extrabold text-[#ED4545] tabular-nums">
               {criticalCount}
             </div>
-            <div className="text-[10.5px] font-bold text-[#B91C1C]">تنبيهات حرجة</div>
+            <div className="text-[10.5px] font-bold text-[#B91C1C] truncate">تنبيهات حرجة</div>
           </div>
-          <div className="rounded-2xl border border-[#FDE6C4] bg-[#FFFBF2] px-2.5 py-2 text-center">
+          <div className="min-w-0 rounded-2xl border border-[#FDE6C4] bg-[#FFFBF2] px-2 py-2 text-center">
             <div className="text-[15px] font-extrabold text-[#D97706] tabular-nums">
               {smartAlerts.length || lowStockFallbackCount}
             </div>
-            <div className="text-[10.5px] font-bold text-[#9A5B13]">تنبيهات ذكية</div>
+            <div className="text-[10.5px] font-bold text-[#9A5B13] truncate">تنبيهات ذكية</div>
           </div>
         </div>
 
@@ -1686,7 +1686,7 @@ export const NotificationsModal: React.FC<{
           <button
             type="button"
             onClick={() => setTab('log')}
-            className={`h-8 rounded-xl text-[11px] font-bold transition-colors ${
+            className={`h-8 min-w-0 px-1 truncate rounded-xl text-[10px] sm:text-[11px] font-bold transition-colors ${
               tab === 'log' ? 'bg-white text-[#633BFA] shadow-xs' : 'text-[#565A85]'
             }`}
           >
@@ -1695,7 +1695,7 @@ export const NotificationsModal: React.FC<{
           <button
             type="button"
             onClick={() => setTab('stock_expiry')}
-            className={`h-8 rounded-xl text-[11px] font-bold transition-colors ${
+            className={`h-8 min-w-0 px-1 truncate rounded-xl text-[10px] sm:text-[11px] font-bold transition-colors ${
               tab === 'stock_expiry' ? 'bg-white text-[#D97706] shadow-xs' : 'text-[#565A85]'
             }`}
           >
@@ -1704,7 +1704,7 @@ export const NotificationsModal: React.FC<{
           <button
             type="button"
             onClick={() => setTab('finance')}
-            className={`h-8 rounded-xl text-[11px] font-bold transition-colors ${
+            className={`h-8 min-w-0 px-1 truncate rounded-xl text-[10px] sm:text-[11px] font-bold transition-colors ${
               tab === 'finance' ? 'bg-white text-[#3155F5] shadow-xs' : 'text-[#565A85]'
             }`}
           >
@@ -1713,7 +1713,7 @@ export const NotificationsModal: React.FC<{
           <button
             type="button"
             onClick={() => setTab('settings')}
-            className={`h-8 rounded-xl text-[11px] font-bold transition-colors ${
+            className={`h-8 min-w-0 px-1 truncate rounded-xl text-[10px] sm:text-[11px] font-bold transition-colors ${
               tab === 'settings' ? 'bg-white text-[#211C50] shadow-xs' : 'text-[#565A85]'
             }`}
           >
@@ -1887,14 +1887,14 @@ export const NotificationsModal: React.FC<{
                 return (
                   <div
                     key={alert.id}
-                    className={`rounded-2xl border p-3 flex items-center justify-between gap-2 ${
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-2 min-w-0 ${
                       isCrit
                         ? 'border-[#F7C6C6] bg-[#FFF5F5]'
                         : 'border-[#FEE6C2] bg-[#FFFBF4]'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
                           className={`rounded-lg px-1.5 py-0.5 text-[10px] font-extrabold text-white shrink-0 ${
                             isCrit ? 'bg-[#ED4545]' : 'bg-[#F59A27]'
@@ -1907,7 +1907,7 @@ export const NotificationsModal: React.FC<{
                         </span>
                       </div>
                       <div
-                        className={`mt-1 text-[11px] font-semibold ${
+                        className={`mt-1 text-[11px] font-semibold break-words ${
                           isCrit ? 'text-[#B91C1C]' : 'text-[#9A5B13]'
                         }`}
                       >
@@ -1944,16 +1944,16 @@ export const NotificationsModal: React.FC<{
               financeAlerts.map((alert) => (
                 <div
                   key={alert.id}
-                  className="rounded-2xl border border-[#D5DCFF] bg-[#F8F9FF] p-3 flex items-center justify-between gap-2"
+                  className="rounded-2xl border border-[#D5DCFF] bg-[#F8F9FF] p-3 flex items-center justify-between gap-2 min-w-0"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <Wallet className="h-4 w-4 text-[#3155F5] shrink-0" />
                       <span className="text-[12.5px] font-bold text-[#17182D] truncate">
                         {alert.title}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[11px] font-semibold text-[#565A85] tabular-nums">
+                    <div className="mt-0.5 text-[11px] font-semibold text-[#565A85] tabular-nums break-words">
                       {alert.message}
                     </div>
                   </div>
@@ -2105,9 +2105,9 @@ export const StoreMenuModal: React.FC<{
 
   return (
     <ModalSheet title="حساب الموظف وإدارة الوردية" onClose={onClose}>
-      <div className="flex flex-col gap-3.5">
-        <div className="rounded-2xl bg-[#1D1B4B] p-3.5 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-3.5 min-w-0">
+        <div className="rounded-2xl bg-[#1D1B4B] p-3.5 text-white flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="h-11 w-11 rounded-full bg-white border border-[#C89D28] overflow-hidden shrink-0">
               <img
                 src="/logo.png"
@@ -2116,15 +2116,15 @@ export const StoreMenuModal: React.FC<{
                 className="h-full w-full rounded-full object-contain scale-[1.1]"
               />
             </div>
-            <div>
-              <div className="text-[14px] font-bold">{settings.cashierName}</div>
-              <div className="text-[11.5px] text-[#B9BDEB]">{settings.cashierRole}</div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-bold truncate">{settings.cashierName}</div>
+              <div className="text-[11.5px] text-[#B9BDEB] truncate">{settings.cashierRole}</div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onUpdateSettings({ isOnline: !settings.isOnline })}
-            className={`rounded-xl px-2.5 py-1 text-[11px] font-bold ${
+            className={`rounded-xl px-2.5 py-1 text-[11px] font-bold shrink-0 ${
               settings.isOnline
                 ? 'bg-[#159447] text-white'
                 : 'bg-white/15 text-[#D7D9FA]'
@@ -2136,7 +2136,7 @@ export const StoreMenuModal: React.FC<{
 
         {/* Session & Shift Quick Actions: End Shift, Switch User, Logout */}
         {(onEndShift || onSwitchUserSession || onLogoutSession) && (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             {onEndShift && (
               <button
                 type="button"
@@ -2144,10 +2144,10 @@ export const StoreMenuModal: React.FC<{
                   onClose();
                   onEndShift();
                 }}
-                className="min-h-[46px] rounded-2xl border border-[#FDE1B6] bg-[#FFFBF2] px-2 py-2 text-[#B45309] flex flex-col items-center justify-center gap-1 hover:bg-[#FEF3C7] active:scale-[0.98] transition-all"
+                className="min-h-[46px] min-w-0 rounded-2xl border border-[#FDE1B6] bg-[#FFFBF2] px-1.5 py-2 text-[#B45309] flex flex-col items-center justify-center gap-1 hover:bg-[#FEF3C7] active:scale-[0.98] transition-all"
               >
-                <Wallet className="h-4 w-4" />
-                <span className="text-[11px] font-extrabold whitespace-nowrap">إنهاء الوردية</span>
+                <Wallet className="h-4 w-4 shrink-0" />
+                <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-full">إنهاء الوردية</span>
               </button>
             )}
 
@@ -2158,10 +2158,10 @@ export const StoreMenuModal: React.FC<{
                   onClose();
                   onSwitchUserSession();
                 }}
-                className="min-h-[46px] rounded-2xl border border-[#D5DCFF] bg-[#F4F6FF] px-2 py-2 text-[#3155F5] flex flex-col items-center justify-center gap-1 hover:bg-[#E8ECFF] active:scale-[0.98] transition-all"
+                className="min-h-[46px] min-w-0 rounded-2xl border border-[#D5DCFF] bg-[#F4F6FF] px-1.5 py-2 text-[#3155F5] flex flex-col items-center justify-center gap-1 hover:bg-[#E8ECFF] active:scale-[0.98] transition-all"
               >
-                <ArrowLeftRight className="h-4 w-4" />
-                <span className="text-[11px] font-extrabold whitespace-nowrap">تبديل المستخدم</span>
+                <ArrowLeftRight className="h-4 w-4 shrink-0" />
+                <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-full">تبديل المستخدم</span>
               </button>
             )}
 
@@ -2172,19 +2172,19 @@ export const StoreMenuModal: React.FC<{
                   onClose();
                   onLogoutSession();
                 }}
-                className="min-h-[46px] rounded-2xl border border-[#F7C6C6] bg-[#FFF5F5] px-2 py-2 text-[#D92D20] flex flex-col items-center justify-center gap-1 hover:bg-[#FEECEC] active:scale-[0.98] transition-all"
+                className="min-h-[46px] min-w-0 rounded-2xl border border-[#F7C6C6] bg-[#FFF5F5] px-1.5 py-2 text-[#D92D20] flex flex-col items-center justify-center gap-1 hover:bg-[#FEECEC] active:scale-[0.98] transition-all"
               >
-                <LogOut className="h-4 w-4" />
-                <span className="text-[11px] font-extrabold whitespace-nowrap">تسجيل خروج</span>
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span className="text-[10px] sm:text-[11px] font-extrabold truncate max-w-full">تسجيل خروج</span>
               </button>
             )}
           </div>
         )}
 
         {/* Visibility Status Summary */}
-        <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
+        <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] sm:text-[10.5px]">
           <div
-            className={`rounded-xl px-2 py-1.5 font-bold ${
+            className={`min-w-0 truncate rounded-xl px-1.5 py-1.5 font-bold ${
               settings.canViewHomeDashboard
                 ? 'bg-[#E9F7EE] text-[#159447]'
                 : 'bg-[#FFF5F5] text-[#ED4545]'
@@ -2193,7 +2193,7 @@ export const StoreMenuModal: React.FC<{
             الرئيسية: {settings.canViewHomeDashboard ? 'ظاهرة' : 'مخفية'}
           </div>
           <div
-            className={`rounded-xl px-2 py-1.5 font-bold ${
+            className={`min-w-0 truncate rounded-xl px-1.5 py-1.5 font-bold ${
               settings.canViewProfits
                 ? 'bg-[#E9F7EE] text-[#159447]'
                 : 'bg-[#FFF5F5] text-[#ED4545]'
@@ -2202,7 +2202,7 @@ export const StoreMenuModal: React.FC<{
             الأرباح: {settings.canViewProfits ? 'ظاهرة' : 'مخفية'}
           </div>
           <div
-            className={`rounded-xl px-2 py-1.5 font-bold ${
+            className={`min-w-0 truncate rounded-xl px-1.5 py-1.5 font-bold ${
               settings.canViewFinancials
                 ? 'bg-[#E9F7EE] text-[#159447]'
                 : 'bg-[#FFF5F5] text-[#ED4545]'
@@ -2221,13 +2221,13 @@ export const StoreMenuModal: React.FC<{
                 setShowPinForm((v) => !v);
                 setPinFeedback(null);
               }}
-              className="w-full flex items-center justify-between text-[12.5px] font-bold text-[#211C50]"
+              className="w-full flex items-center justify-between gap-2 text-[12.5px] font-bold text-[#211C50]"
             >
-              <span className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-[#633BFA]" />
-                <span>تغيير رمز الدخول السري (PIN)</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <KeyRound className="h-4 w-4 text-[#633BFA] shrink-0" />
+                <span className="truncate">تغيير رمز الدخول السري (PIN)</span>
               </span>
-              <span className="text-[11px] text-[#633BFA]">
+              <span className="text-[11px] text-[#633BFA] shrink-0">
                 {showPinForm ? 'إخفاء' : 'تعديل'}
               </span>
             </button>
@@ -2256,7 +2256,7 @@ export const StoreMenuModal: React.FC<{
                     onChange={(e) => setCurrentPin(e.target.value)}
                     placeholder="الرمز الحالي"
                     required
-                    className="h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
+                    className="min-w-0 w-full h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
                   />
                   <input
                     type="password"
@@ -2265,7 +2265,7 @@ export const StoreMenuModal: React.FC<{
                     onChange={(e) => setNewPin(e.target.value)}
                     placeholder="الرمز الجديد (4-8 أرقام)"
                     required
-                    className="h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
+                    className="min-w-0 w-full h-10 rounded-xl border border-[#E1E4FC] bg-white px-3 text-[12.5px] tabular-nums outline-none focus:border-[#633BFA]"
                   />
                 </div>
                 {pinFeedback && (
@@ -2283,8 +2283,8 @@ export const StoreMenuModal: React.FC<{
         )}
 
         <div className="flex flex-col gap-2">
-          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-            <div>
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-[#17182D]">تعديل أسعار البيع</div>
               <div className="text-[11px] text-[#8589B5]">
                 السماح بتغيير سعر الوحدة من الفاتورة أو البطاقة
@@ -2294,12 +2294,12 @@ export const StoreMenuModal: React.FC<{
               type="checkbox"
               checked={settings.allowPriceOverride}
               onChange={(e) => onUpdateSettings({ allowPriceOverride: e.target.checked })}
-              className="h-5 w-5 accent-[#633BFA]"
+              className="h-5 w-5 accent-[#633BFA] shrink-0"
             />
           </label>
 
-          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-            <div>
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-[#17182D]">البيع من مخزون سالب</div>
               <div className="text-[11px] text-[#8589B5]">
                 السماح باعتماد الفاتورة عند نفاد الرصيد في المخزون
@@ -2309,12 +2309,12 @@ export const StoreMenuModal: React.FC<{
               type="checkbox"
               checked={settings.allowNegativeStock}
               onChange={(e) => onUpdateSettings({ allowNegativeStock: e.target.checked })}
-              className="h-5 w-5 accent-[#633BFA]"
+              className="h-5 w-5 accent-[#633BFA] shrink-0"
             />
           </label>
 
-          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-            <div>
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-[#17182D]">منح الخصومات</div>
               <div className="text-[11px] text-[#8589B5]">
                 السماح بإضافة خصم نسبة أو مبلغ على الفاتورة
@@ -2324,12 +2324,12 @@ export const StoreMenuModal: React.FC<{
               type="checkbox"
               checked={settings.allowDiscount}
               onChange={(e) => onUpdateSettings({ allowDiscount: e.target.checked })}
-              className="h-5 w-5 accent-[#633BFA]"
+              className="h-5 w-5 accent-[#633BFA] shrink-0"
             />
           </label>
 
-          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-            <div>
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-[#17182D]">معالجة المرتجعات</div>
               <div className="text-[11px] text-[#8589B5]">
                 السماح بإرجاع أصناف الفواتير المعتمدة للمخزون
@@ -2339,12 +2339,12 @@ export const StoreMenuModal: React.FC<{
               type="checkbox"
               checked={settings.allowReturns}
               onChange={(e) => onUpdateSettings({ allowReturns: e.target.checked })}
-              className="h-5 w-5 accent-[#633BFA]"
+              className="h-5 w-5 accent-[#633BFA] shrink-0"
             />
           </label>
 
-          <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-            <div>
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold text-[#17182D]">
                 احتساب الضريبة ({Math.round(settings.taxRate * 100)}%)
               </div>
@@ -2356,7 +2356,7 @@ export const StoreMenuModal: React.FC<{
               type="checkbox"
               checked={settings.taxEnabled}
               onChange={(e) => onUpdateSettings({ taxEnabled: e.target.checked })}
-              className="h-5 w-5 accent-[#633BFA]"
+              className="h-5 w-5 accent-[#633BFA] shrink-0"
             />
           </label>
         </div>
@@ -2370,7 +2370,7 @@ export const StoreMenuModal: React.FC<{
                   onClose();
                   onNavigate('users');
                 }}
-                className="h-10 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[12px] font-bold"
+                className="h-10 min-w-0 px-2 truncate rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11.5px] sm:text-[12px] font-bold"
               >
                 إدارة المستخدمين
               </button>
@@ -2382,7 +2382,7 @@ export const StoreMenuModal: React.FC<{
                   onClose();
                   onNavigate('settings');
                 }}
-                className={`h-10 rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[12px] font-bold ${
+                className={`h-10 min-w-0 px-2 truncate rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[11.5px] sm:text-[12px] font-bold ${
                   !settings.canManageUsers ? 'col-span-2' : ''
                 }`}
               >
@@ -2441,19 +2441,19 @@ export const HardwareCenterModal: React.FC<{
 
   return (
     <ModalSheet title="مركز البلوتوث والطابعات والباركود" onClose={onClose}>
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3.5 min-w-0">
         {/* Thermal Printer Pairing Card */}
-        <div className="rounded-2xl border border-[#D5DCFF] bg-[#F8F9FF] p-3.5 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#171B46] text-[#A5B4FC]">
+        <div className="rounded-2xl border border-[#D5DCFF] bg-[#F8F9FF] p-3.5 flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#171B46] text-[#A5B4FC]">
                 <Printer className="h-4 w-4" />
               </div>
-              <div>
-                <div className="text-[13px] font-extrabold text-[#17182D]">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-extrabold text-[#17182D] truncate">
                   الطابعة الحرارية (ESC/POS)
                 </div>
-                <div className="text-[11px] text-[#565A85]">
+                <div className="text-[11px] text-[#565A85] truncate">
                   {printerTransport
                     ? `متصل: ${printerTransport.name}`
                     : 'غير متصلة — يدعم طباعة الفواتير والباركود بالعربية'}
@@ -2461,7 +2461,7 @@ export const HardwareCenterModal: React.FC<{
               </div>
             </div>
             <span
-              className={`rounded-xl px-2 py-0.5 text-[10px] font-extrabold ${
+              className={`rounded-xl px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${
                 printerTransport ? 'bg-[#E9F7EE] text-[#159447]' : 'bg-[#FFF5E8] text-[#D97706]'
               }`}
             >
@@ -2476,7 +2476,7 @@ export const HardwareCenterModal: React.FC<{
                 key={w}
                 type="button"
                 onClick={() => onUpdateSettings({ printerPaperWidth: w })}
-                className={`h-8 rounded-lg text-[11.5px] font-bold ${
+                className={`h-8 min-w-0 px-1 truncate rounded-lg text-[11px] sm:text-[11.5px] font-bold ${
                   paperWidth === w ? 'pos-gradient-primary text-white' : 'text-[#565A85]'
                 }`}
               >
@@ -2490,19 +2490,19 @@ export const HardwareCenterModal: React.FC<{
               type="button"
               disabled={!capabilities.webBluetoothSupported || connectingPrinter}
               onClick={() => void onPairBluetoothPrinter()}
-              className="h-10 rounded-xl bg-[#171B46] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
+              className="h-10 min-w-0 px-2 rounded-xl bg-[#171B46] text-white text-[11px] sm:text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
             >
-              <Bluetooth className="h-4 w-4 text-[#A5B4FC]" />
-              <span>{connectingPrinter ? 'جاري الربط...' : 'ربط بلوتوث BLE'}</span>
+              <Bluetooth className="h-4 w-4 text-[#A5B4FC] shrink-0" />
+              <span className="truncate">{connectingPrinter ? 'جاري الربط...' : 'ربط بلوتوث BLE'}</span>
             </button>
             <button
               type="button"
               disabled={!capabilities.webSerialSupported || connectingPrinter}
               onClick={() => void onPairSerialPrinter()}
-              className="h-10 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
+              className="h-10 min-w-0 px-2 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] sm:text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
             >
-              <Usb className="h-4 w-4" />
-              <span>ربط USB / Serial</span>
+              <Usb className="h-4 w-4 shrink-0" />
+              <span className="truncate">ربط USB / Serial</span>
             </button>
           </div>
 
@@ -2518,23 +2518,23 @@ export const HardwareCenterModal: React.FC<{
                 type="button"
                 disabled={printingNow}
                 onClick={() => void onPrintTestPage()}
-                className="h-9 rounded-xl bg-[#E9F7EE] text-[#159447] text-[11px] font-bold flex items-center justify-center gap-1"
+                className="h-9 min-w-0 px-1 rounded-xl bg-[#E9F7EE] text-[#159447] text-[10.5px] sm:text-[11px] font-bold flex items-center justify-center gap-1"
               >
-                <Printer className="h-3.5 w-3.5" />
-                <span>اختبار طباعة</span>
+                <Printer className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">اختبار طباعة</span>
               </button>
               <button
                 type="button"
                 onClick={() => void onKickCashDrawer()}
-                className="h-9 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] font-bold flex items-center justify-center gap-1"
+                className="h-9 min-w-0 px-1 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[10.5px] sm:text-[11px] font-bold flex items-center justify-center gap-1"
               >
-                <DollarSign className="h-3.5 w-3.5" />
-                <span>فتح الدرج</span>
+                <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">فتح الدرج</span>
               </button>
               <button
                 type="button"
                 onClick={() => void onDisconnectPrinter()}
-                className="h-9 rounded-xl bg-[#FFF5F5] text-[#ED4545] text-[11px] font-bold"
+                className="h-9 min-w-0 px-1 rounded-xl bg-[#FFF5F5] text-[#ED4545] text-[10.5px] sm:text-[11px] font-bold truncate"
               >
                 قطع الاتصال
               </button>
@@ -2543,46 +2543,46 @@ export const HardwareCenterModal: React.FC<{
 
           {/* Auto print & cash drawer options */}
           <div className="flex flex-col gap-1.5 pt-1 border-t border-[#E1E4FC]">
-            <label className="flex items-center justify-between text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
-              <span>طباعة تلقائية عند إتمام البيع (إن كانت الطابعة متصلة)</span>
+            <label className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
+              <span className="min-w-0 flex-1">طباعة تلقائية عند إتمام البيع (إن كانت الطابعة متصلة)</span>
               <input
                 type="checkbox"
                 checked={Boolean(settings.autoPrintOnSale)}
                 onChange={(e) => onUpdateSettings({ autoPrintOnSale: e.target.checked })}
-                className="h-4 w-4 accent-[#633BFA]"
+                className="h-4 w-4 accent-[#633BFA] shrink-0"
               />
             </label>
-            <label className="flex items-center justify-between text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
-              <span>إرسال أمر فتح درج النقدية مع الطباعة</span>
+            <label className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
+              <span className="min-w-0 flex-1">إرسال أمر فتح درج النقدية مع الطباعة</span>
               <input
                 type="checkbox"
                 checked={Boolean(settings.openCashDrawerOnPrint)}
                 onChange={(e) => onUpdateSettings({ openCashDrawerOnPrint: e.target.checked })}
-                className="h-4 w-4 accent-[#633BFA]"
+                className="h-4 w-4 accent-[#633BFA] shrink-0"
               />
             </label>
           </div>
         </div>
 
         {/* External Barcode Scanner Card (HID + BLE + Serial) */}
-        <div className="rounded-2xl border border-[#ECEEFF] bg-white p-3.5 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F3FF] text-[#633BFA]">
+        <div className="rounded-2xl border border-[#ECEEFF] bg-white p-3.5 flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5F3FF] text-[#633BFA]">
                 <ScanBarcode className="h-4 w-4" />
               </div>
-              <div>
-                <div className="text-[13px] font-extrabold text-[#17182D]">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-extrabold text-[#17182D] truncate">
                   قارئ الباركود الخارجي
                 </div>
-                <div className="text-[11px] text-[#565A85]">
+                <div className="text-[11px] text-[#565A85] truncate">
                   {externalScannerName
                     ? `متصل: ${externalScannerName} + وضع HID`
                     : 'وضع HID اللاسلكي / USB نشط تلقائياً على مستوى النظام'}
                 </div>
               </div>
             </div>
-            <span className="rounded-xl bg-[#E9F7EE] px-2 py-0.5 text-[10px] font-extrabold text-[#159447]">
+            <span className="rounded-xl bg-[#E9F7EE] px-2 py-0.5 text-[10px] font-extrabold text-[#159447] shrink-0">
               HID نشط
             </span>
           </div>
@@ -2592,19 +2592,19 @@ export const HardwareCenterModal: React.FC<{
               type="button"
               disabled={!capabilities.webBluetoothSupported}
               onClick={() => void onPairBleScanner()}
-              className="h-9 rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[11.5px] font-bold flex items-center justify-center gap-1 disabled:opacity-45"
+              className="h-9 min-w-0 px-2 rounded-xl bg-[#F5F3FF] text-[#633BFA] text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 disabled:opacity-45"
             >
-              <Bluetooth className="h-3.5 w-3.5" />
-              <span>ماسح بلوتوث BLE</span>
+              <Bluetooth className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">ماسح بلوتوث BLE</span>
             </button>
             <button
               type="button"
               disabled={!capabilities.webSerialSupported}
               onClick={() => void onPairSerialScanner()}
-              className="h-9 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11.5px] font-bold flex items-center justify-center gap-1 disabled:opacity-45"
+              className="h-9 min-w-0 px-2 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 disabled:opacity-45"
             >
-              <Usb className="h-3.5 w-3.5" />
-              <span>ماسح Serial / COM</span>
+              <Usb className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">ماسح Serial / COM</span>
             </button>
           </div>
 
@@ -2612,19 +2612,19 @@ export const HardwareCenterModal: React.FC<{
             <button
               type="button"
               onClick={() => void onDisconnectScanner()}
-              className="h-8 rounded-xl bg-[#FFF5F5] text-[#ED4545] text-[11px] font-bold"
+              className="h-8 min-w-0 px-2 truncate rounded-xl bg-[#FFF5F5] text-[#ED4545] text-[11px] font-bold"
             >
               فصل الماسح الخارجي ({externalScannerName})
             </button>
           )}
 
-          <label className="flex items-center justify-between text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
-            <span>صوت تأكيد عند مسح الباركود</span>
+          <label className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#565A85] cursor-pointer">
+            <span className="min-w-0 flex-1">صوت تأكيد عند مسح الباركود</span>
             <input
               type="checkbox"
               checked={settings.scannerBeepEnabled !== false}
               onChange={(e) => onUpdateSettings({ scannerBeepEnabled: e.target.checked })}
-              className="h-4 w-4 accent-[#633BFA]"
+              className="h-4 w-4 accent-[#633BFA] shrink-0"
             />
           </label>
 
@@ -2636,37 +2636,37 @@ export const HardwareCenterModal: React.FC<{
               onSimulateScan(testCode);
               setTestCode('');
             }}
-            className="flex items-center gap-1.5 pt-1"
+            className="flex items-center gap-1.5 pt-1 min-w-0"
           >
             <input
               type="text"
               value={testCode}
               onChange={(e) => setTestCode(e.target.value)}
               placeholder="امسح باركود بالماسح أو أدخل رمزاً للاختبار..."
-              className="flex-1 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12px] tabular-nums outline-none"
+              className="flex-1 min-w-0 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12px] tabular-nums outline-none"
             />
             <button
               type="submit"
-              className="h-9 px-3 rounded-xl pos-gradient-primary text-white text-[11.5px] font-bold"
+              className="h-9 px-3 rounded-xl pos-gradient-primary text-white text-[11.5px] font-bold shrink-0"
             >
               اختبار
             </button>
           </form>
 
           {scanLogs.length > 0 && (
-            <div className="rounded-xl bg-[#F8F9FF] border border-[#ECEEFF] p-2 flex flex-col gap-1 max-h-32 overflow-y-auto pos-scroll">
+            <div className="rounded-xl bg-[#F8F9FF] border border-[#ECEEFF] p-2 flex flex-col gap-1 max-h-32 overflow-y-auto pos-scroll min-w-0">
               <div className="text-[10px] font-bold text-[#8589B5]">آخر عمليات المسح</div>
               {scanLogs.slice(0, 6).map((log) => (
                 <div
                   key={log.id}
-                  className="flex items-center justify-between text-[11px] tabular-nums"
+                  className="flex items-center justify-between gap-2 text-[11px] tabular-nums min-w-0"
                 >
-                  <span className="font-bold text-[#17182D]">
+                  <span className="font-bold text-[#17182D] truncate min-w-0">
                     {log.code}{' '}
                     <span className="text-[9.5px] font-normal text-[#8589B5]">({log.source})</span>
                   </span>
                   <span
-                    className={`font-bold ${
+                    className={`font-bold shrink-0 ${
                       log.matched ? 'text-[#159447]' : 'text-[#ED4545]'
                     }`}
                   >

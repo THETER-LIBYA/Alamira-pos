@@ -280,9 +280,9 @@ export default function App() {
   }
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full bg-[#E7E9FB] flex justify-center">
-      {/* Mobile-first 9:19.5 POS App Frame */}
-      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.12)] sm:border-x sm:border-[#E1E4FC]">
+    <div dir="rtl" className="min-h-dvh w-full overflow-x-hidden bg-[#E7E9FB] flex justify-center">
+      {/* Mobile-first responsive POS App Frame */}
+      <div className="relative flex min-h-dvh w-full max-w-[460px] md:max-w-[520px] min-w-0 flex-col overflow-x-hidden bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.12)] sm:border-x sm:border-[#E1E4FC]">
         <PosHeader
           unreadCount={unreadNotificationsCount}
           criticalAlertsCount={criticalAlertsCount}
@@ -299,7 +299,7 @@ export default function App() {
 
         {/* Toast Feedback Banner */}
         {toast && (
-          <div className="pointer-events-none fixed top-[74px] left-1/2 z-50 w-[90%] max-w-[390px] -translate-x-1/2">
+          <div className="pointer-events-none fixed top-[74px] left-1/2 z-50 w-[92%] max-w-[410px] -translate-x-1/2">
             <div
               className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
                 toast.type === 'error'
@@ -315,7 +315,7 @@ export default function App() {
         )}
 
         {/* Main Scrollable Content Area */}
-        <main className="flex-1">
+        <main className="flex-1 min-w-0 w-full overflow-x-hidden">
           {activeSection === 'sales_invoice' && (
             <SalesScreen
               invoice={state.activeInvoice}

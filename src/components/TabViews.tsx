@@ -165,34 +165,34 @@ export const CustomersTabView: React.FC<{
   }, [statementCustomer, completedInvoices, vouchers, returns, taxEnabled]);
 
   return (
-    <div className="flex flex-col gap-3 px-3.5 pt-3.5 pb-6">
+    <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
       {/* Executive Customer Receivables Card */}
-      <div className="pos-gradient-total rounded-[22px] p-3.5 text-white pos-purple-shadow">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-[11.5px] text-[#DCD7FF]">إجمالي ذمم العملاء (المستحق)</div>
-            <div className="mt-0.5 text-[23px] font-extrabold tabular-nums">
+      <div className="pos-gradient-total rounded-[22px] p-3.5 text-white pos-purple-shadow min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11.5px] text-[#DCD7FF] truncate">إجمالي ذمم العملاء (المستحق)</div>
+            <div className="mt-0.5 text-[22px] sm:text-[23px] font-extrabold tabular-nums">
               {formatMoney(summary.totalReceivables)} د.ل
             </div>
           </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
             <Users className="h-5 w-5 text-white" />
           </div>
         </div>
-        <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
-          <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-            <div className="text-[#D4CEFF]">إجمالي العملاء</div>
-            <div className="font-extrabold tabular-nums text-[13px]">{customers.length}</div>
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] min-w-0">
+          <div className="rounded-xl bg-white/10 px-2 py-1.5 min-w-0">
+            <div className="text-[#D4CEFF] truncate">إجمالي العملاء</div>
+            <div className="font-extrabold tabular-nums text-[12.5px] sm:text-[13px] truncate">{customers.length}</div>
           </div>
-          <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-            <div className="text-[#D4CEFF]">عملاء آجل</div>
-            <div className="font-extrabold tabular-nums text-[13px] text-[#FCD34D]">
+          <div className="rounded-xl bg-white/10 px-2 py-1.5 min-w-0">
+            <div className="text-[#D4CEFF] truncate">عملاء آجل</div>
+            <div className="font-extrabold tabular-nums text-[12.5px] sm:text-[13px] text-[#FCD34D] truncate">
               {summary.debtorsCount}
             </div>
           </div>
-          <div className="rounded-xl bg-white/10 px-2.5 py-1.5">
-            <div className="text-[#D4CEFF]">حجم المشتريات</div>
-            <div className="font-extrabold tabular-nums text-[13px] text-[#9AF5BD]">
+          <div className="rounded-xl bg-white/10 px-2 py-1.5 min-w-0">
+            <div className="text-[#D4CEFF] truncate">حجم المشتريات</div>
+            <div className="font-extrabold tabular-nums text-[12.5px] sm:text-[13px] text-[#9AF5BD] truncate">
               {formatMoney(summary.totalSales)}
             </div>
           </div>
@@ -200,23 +200,23 @@ export const CustomersTabView: React.FC<{
       </div>
 
       {/* Search + Add Customer */}
-      <div className="flex items-center gap-2">
-        <div className="flex-1 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
-          <Search className="h-4 w-4 text-[#8589B5]" />
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="flex-1 min-w-0 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
+          <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث بالاسم أو الهاتف أو المدينة..."
-            className="w-full bg-transparent text-[13px] outline-none"
+            className="w-full min-w-0 bg-transparent text-[13px] outline-none"
           />
         </div>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className="pos-gradient-primary pos-purple-shadow h-11 px-3.5 rounded-[16px] text-white text-[12.5px] font-bold flex items-center gap-1.5 shrink-0"
+          className="pos-gradient-primary pos-purple-shadow h-11 px-3 sm:px-3.5 rounded-[16px] text-white text-[12px] sm:text-[12.5px] font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
         >
-          <UserPlus className="h-4 w-4" />
+          <UserPlus className="h-4 w-4 shrink-0" />
           <span>إضافة عميل</span>
         </button>
       </div>
@@ -317,21 +317,21 @@ export const CustomersTabView: React.FC<{
                   placeholder="الاسم"
                   className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
                 />
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   <input
                     type="tel"
                     required
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
                     placeholder="الهاتف"
-                    className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] tabular-nums outline-none"
+                    className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] tabular-nums outline-none"
                   />
                   <input
                     type="text"
                     value={editCity}
                     onChange={(e) => setEditCity(e.target.value)}
                     placeholder="المدينة"
-                    className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] outline-none"
+                    className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] outline-none"
                   />
                   <input
                     type="number"
@@ -339,7 +339,7 @@ export const CustomersTabView: React.FC<{
                     value={editBalance}
                     onChange={(e) => setEditBalance(e.target.value)}
                     placeholder="الرصيد"
-                    className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] font-bold tabular-nums outline-none"
+                    className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12px] font-bold tabular-nums outline-none"
                   />
                 </div>
                 <button
@@ -394,21 +394,21 @@ export const CustomersTabView: React.FC<{
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-1.5 border-t border-[#F1F2FF] pt-2">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#F1F2FF] pt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     <button
                       type="button"
                       onClick={() => onSelectForSale(c)}
-                      className="rounded-xl bg-[#EEF0FF] px-2.5 py-1.5 text-[11.5px] font-bold text-[#3155F5] hover:bg-[#E1E5FF]"
+                      className="rounded-xl bg-[#EEF0FF] px-2.5 py-1.5 text-[11px] sm:text-[11.5px] font-bold text-[#3155F5] hover:bg-[#E1E5FF] whitespace-nowrap"
                     >
                       تحديد للبيع
                     </button>
                     <button
                       type="button"
                       onClick={() => setStatementCustomer(c)}
-                      className="rounded-xl bg-[#F5F3FF] px-2.5 py-1.5 text-[11.5px] font-bold text-[#633BFA] flex items-center gap-1"
+                      className="rounded-xl bg-[#F5F3FF] px-2.5 py-1.5 text-[11px] sm:text-[11.5px] font-bold text-[#633BFA] flex items-center gap-1 whitespace-nowrap"
                     >
-                      <Scale className="h-3.5 w-3.5" />
+                      <Scale className="h-3.5 w-3.5 shrink-0" />
                       <span>كشف حساب</span>
                     </button>
                     {c.balance > 0 && (
@@ -418,14 +418,14 @@ export const CustomersTabView: React.FC<{
                           setCollectTarget(c);
                           setCollectAmt(formatMoney(c.balance));
                         }}
-                        className="rounded-xl bg-[#E9F7EE] px-2.5 py-1.5 text-[11.5px] font-bold text-[#159447] flex items-center gap-1"
+                        className="rounded-xl bg-[#E9F7EE] px-2.5 py-1.5 text-[11px] sm:text-[11.5px] font-bold text-[#159447] flex items-center gap-1 whitespace-nowrap"
                       >
-                        <ArrowDownLeft className="h-3.5 w-3.5" />
+                        <ArrowDownLeft className="h-3.5 w-3.5 shrink-0" />
                         <span>تحصيل</span>
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => startEdit(c)}
@@ -453,7 +453,7 @@ export const CustomersTabView: React.FC<{
       {/* Quick Payment Collection Sheet */}
       {collectTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px] p-0 sm:p-4"
           onClick={() => setCollectTarget(null)}
         >
           <form
@@ -464,10 +464,10 @@ export const CustomersTabView: React.FC<{
               onCollectPayment(collectTarget, amt, collectNote);
               setCollectTarget(null);
             }}
-            className="w-full max-w-[430px] rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] p-4 flex flex-col gap-3 shadow-2xl"
+            className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] p-4 flex flex-col gap-3 shadow-2xl"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-extrabold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-extrabold text-[#17182D] truncate min-w-0">
                 تحصيل دفعة نقدية — {collectTarget.name}
               </h3>
               <button
@@ -518,19 +518,19 @@ export const CustomersTabView: React.FC<{
       {/* Customer Account Statement Modal */}
       {statementCustomer && statementData && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px] p-0 sm:p-4"
           onClick={() => setStatementCustomer(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] max-h-[86dvh] rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] flex flex-col overflow-hidden shadow-2xl"
+            className="w-full max-w-[430px] max-h-[88dvh] min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#ECEEFF]">
-              <div>
-                <h3 className="text-[15px] font-extrabold text-[#17182D]">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ECEEFF]">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-extrabold text-[#17182D] truncate">
                   كشف حساب: {statementCustomer.name}
                 </h3>
-                <div className="text-[11px] text-[#8589B5] tabular-nums">
+                <div className="text-[11px] text-[#8589B5] tabular-nums truncate">
                   {statementCustomer.phone} · {statementCustomer.city ?? 'ليبيا'}
                 </div>
               </div>
@@ -803,11 +803,11 @@ export const ReportsTabView: React.FC<{
   const visibleTabsCount = 1 + (canViewProfits ? 1 : 0) + (canViewFinancials ? 1 : 0);
 
   return (
-    <div className="flex flex-col gap-3.5 px-3.5 pt-3.5 pb-6">
+    <div className="flex flex-col gap-3.5 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
       {/* Executive Financial Summary Hero */}
-      <div className="pos-gradient-total rounded-[22px] p-4 text-white pos-purple-shadow">
+      <div className="pos-gradient-total rounded-[22px] p-4 text-white pos-purple-shadow min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-[12px] text-[#DFDBFF]">صافي المبيعات المعتمدة</div>
             <div className="mt-1 text-[24px] font-extrabold tabular-nums">
               {formatMoney(financialSummary.netSales)} د.ل
@@ -847,7 +847,7 @@ export const ReportsTabView: React.FC<{
 
       {/* Sub-Tabs Filtered by Permissions */}
       <div
-        className={`grid gap-1.5 rounded-2xl bg-white p-1 border border-[#E1E4FC] pos-card-shadow ${
+        className={`grid gap-1.5 rounded-2xl bg-white p-1 border border-[#E1E4FC] pos-card-shadow min-w-0 ${
           visibleTabsCount === 3
             ? 'grid-cols-3'
             : visibleTabsCount === 2
@@ -858,35 +858,35 @@ export const ReportsTabView: React.FC<{
         <button
           type="button"
           onClick={() => setReportTab('sales')}
-          className={`h-9 rounded-xl text-[11.5px] font-bold flex items-center justify-center gap-1 ${
+          className={`h-9 min-w-0 px-1.5 rounded-xl text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 ${
             effectiveTab === 'sales' ? 'pos-gradient-primary text-white' : 'text-[#565A85]'
           }`}
         >
-          <FileText className="h-3.5 w-3.5" />
-          <span>المبيعات</span>
+          <FileText className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">المبيعات</span>
         </button>
         {canViewProfits && (
           <button
             type="button"
             onClick={() => setReportTab('products')}
-            className={`h-9 rounded-xl text-[11.5px] font-bold flex items-center justify-center gap-1 ${
+            className={`h-9 min-w-0 px-1.5 rounded-xl text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 ${
               effectiveTab === 'products' ? 'pos-gradient-primary text-white' : 'text-[#565A85]'
             }`}
           >
-            <TrendingUp className="h-3.5 w-3.5" />
-            <span>أرباح الأصناف</span>
+            <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">أرباح الأصناف</span>
           </button>
         )}
         {canViewFinancials && (
           <button
             type="button"
             onClick={() => setReportTab('purchases')}
-            className={`h-9 rounded-xl text-[11.5px] font-bold flex items-center justify-center gap-1 ${
+            className={`h-9 min-w-0 px-1.5 rounded-xl text-[11px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 ${
               effectiveTab === 'purchases' ? 'pos-gradient-primary text-white' : 'text-[#565A85]'
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5" />
-            <span>المشتريات والمالية</span>
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">المشتريات والمالية</span>
           </button>
         )}
       </div>

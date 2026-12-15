@@ -176,16 +176,18 @@ const SectionBar: React.FC<{
   onBack: () => void;
   actions?: React.ReactNode;
 }> = ({ title, onBack, actions }) => (
-  <div className="flex items-center justify-between gap-2 mb-3">
-    <h2 className="text-[16px] font-extrabold text-[#17182D] truncate">{title}</h2>
+  <div className="flex items-center justify-between gap-2 mb-3 min-w-0">
+    <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
+      {title}
+    </h2>
     <div className="flex items-center gap-1.5 shrink-0">
       {actions}
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1 rounded-xl bg-white border border-[#E1E4FC] px-3 py-1.5 text-[12px] font-bold text-[#633BFA]"
+        className="flex items-center gap-1 rounded-xl bg-white border border-[#E1E4FC] px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-[12px] font-bold text-[#633BFA] whitespace-nowrap shrink-0"
       >
-        <ArrowRight className="h-3.5 w-3.5" />
+        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
         <span>شاشة البيع</span>
       </button>
     </div>
@@ -477,13 +479,13 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     });
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
         <SectionBar title="شاشة إعداد الاختصارات السريعة" onBack={onBackToSales} />
 
-        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow mb-3">
-          <div className="flex items-center justify-between mb-2">
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow mb-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
             <div className="flex items-center gap-2 text-[13px] font-bold text-[#17182D]">
-              <LayoutGrid className="h-4 w-4 text-[#633BFA]" />
+              <LayoutGrid className="h-4 w-4 text-[#633BFA] shrink-0" />
               <span>الاختصارات النشطة ({shortcuts.length})</span>
             </div>
             <span className="text-[10.5px] font-semibold text-[#8589B5]">
@@ -495,21 +497,21 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               لم تقم بتحديد أي اختصارات بعد — اختر من القائمة أدناه
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 min-w-0">
               {shortcuts.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => onAddShortcutToInvoice(p)}
-                  className="rounded-2xl bg-[#F5F3FF] border border-[#DED5FF] p-2.5 text-right active:scale-95 transition-transform"
+                  className="min-w-0 rounded-2xl bg-[#F5F3FF] border border-[#DED5FF] p-2.5 text-right active:scale-95 transition-transform"
                 >
                   <div className="text-[12.5px] font-bold text-[#17182D] truncate">{p.name}</div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums">
-                    <span className="font-extrabold text-[#633BFA]">
+                  <div className="mt-1 flex items-center justify-between gap-1 text-[11px] tabular-nums">
+                    <span className="font-extrabold text-[#633BFA] truncate">
                       {formatMoney(p.price)} د.ل
                     </span>
                     <span
-                      className={`font-semibold ${
+                      className={`font-semibold shrink-0 ${
                         p.stock > 0 ? 'text-[#159447]' : 'text-[#ED4545]'
                       }`}
                     >
@@ -522,17 +524,17 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           )}
         </div>
 
-        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
           <h3 className="text-[13px] font-bold text-[#17182D] mb-2">تحديد الأصناف في الاختصارات</h3>
 
-          <div className="flex items-center gap-2 rounded-2xl bg-[#F8F9FF] px-3 h-10 border border-[#E1E4FC] mb-2">
-            <Search className="h-4 w-4 text-[#8589B5]" />
+          <div className="flex items-center gap-2 rounded-2xl bg-[#F8F9FF] px-3 h-10 border border-[#E1E4FC] mb-2 min-w-0">
+            <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
             <input
               type="text"
               value={shortcutSearch}
               onChange={(e) => setShortcutSearch(e.target.value)}
               placeholder="ابحث بالاسم أو الباركود..."
-              className="flex-1 bg-transparent text-[12.5px] text-[#17182D] outline-none"
+              className="flex-1 min-w-0 w-full bg-transparent text-[12.5px] text-[#17182D] outline-none"
             />
           </div>
 
@@ -597,32 +599,32 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="الفواتير المبدئية (المسودات)" onBack={onBackToSales} />
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="pos-gradient-primary rounded-[18px] p-3 text-white pos-purple-shadow">
+        <div className="grid grid-cols-2 gap-2 min-w-0">
+          <div className="min-w-0 pos-gradient-primary rounded-[18px] p-3 text-white pos-purple-shadow">
             <div className="text-[11px] text-[#DFDBFF]">عدد الفواتير المعلقة</div>
             <div className="mt-1 text-[20px] font-extrabold tabular-nums">
               {savedDrafts.length} فاتورة
             </div>
           </div>
-          <div className="bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow">
+          <div className="min-w-0 bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow">
             <div className="text-[11px] text-[#8589B5]">القيمة الإجمالية للمسودات</div>
-            <div className="mt-1 text-[18px] font-extrabold text-[#17182D] tabular-nums">
+            <div className="mt-1 text-[18px] font-extrabold text-[#17182D] tabular-nums truncate">
               {formatMoney(draftsTotalValue)} د.ل
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow">
-          <Search className="h-4 w-4 text-[#8589B5]" />
+        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow min-w-0">
+          <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
             value={proformaSearch}
             onChange={(e) => setProformaSearch(e.target.value)}
             placeholder="ابحث برقم الفاتورة المبدئية أو اسم العميل..."
-            className="flex-1 bg-transparent text-[12.5px] text-[#17182D] outline-none"
+            className="flex-1 min-w-0 w-full bg-transparent text-[12.5px] text-[#17182D] outline-none"
           />
         </div>
 
@@ -747,71 +749,71 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     };
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="البيانات الأولية والأرصدة الافتتاحية" onBack={onBackToSales} />
 
-        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
           <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#17182D] mb-2.5">
-            <Database className="h-4 w-4 text-[#3155F5]" />
+            <Database className="h-4 w-4 text-[#3155F5] shrink-0" />
             <span>الرصيد الافتتاحي لدرج النقدية</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="number"
               step="0.01"
               value={openingCashInput}
               onChange={(e) => setOpeningCashInput(e.target.value)}
-              className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[14px] font-bold tabular-nums outline-none"
+              className="flex-1 min-w-0 w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[14px] font-bold tabular-nums outline-none"
             />
             <button
               type="button"
               onClick={() => onUpdateSettings({ openingCash: parseFloat(openingCashInput) || 0 })}
-              className="h-10 px-4 rounded-xl pos-gradient-primary text-white text-[12.5px] font-bold"
+              className="h-10 px-3.5 sm:px-4 rounded-xl pos-gradient-primary text-white text-[12px] sm:text-[12.5px] font-bold shrink-0 whitespace-nowrap"
             >
               حفظ الرصيد
             </button>
           </div>
         </div>
 
-        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#17182D]">
-              <PackageCheck className="h-4 w-4 text-[#633BFA]" />
-              <span>إدخال أرصدة أول المدة للأصناف</span>
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#17182D] min-w-0">
+              <PackageCheck className="h-4 w-4 text-[#633BFA] shrink-0" />
+              <span className="truncate">إدخال أرصدة أول المدة للأصناف</span>
             </div>
             {Object.keys(openingStockDrafts).length > 0 && (
               <button
                 type="button"
                 onClick={handleSaveOpeningBalances}
-                className="rounded-xl pos-gradient-primary px-3 py-1.5 text-[11.5px] font-bold text-white"
+                className="rounded-xl pos-gradient-primary px-3 py-1.5 text-[11.5px] font-bold text-white shrink-0 whitespace-nowrap"
               >
                 اعتماد ({Object.keys(openingStockDrafts).length})
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 rounded-2xl bg-[#F8F9FF] px-3 h-9 border border-[#E1E4FC] mb-2.5">
-            <Search className="h-3.5 w-3.5 text-[#8589B5]" />
+          <div className="flex items-center gap-2 rounded-2xl bg-[#F8F9FF] px-3 h-9 border border-[#E1E4FC] mb-2.5 min-w-0">
+            <Search className="h-3.5 w-3.5 text-[#8589B5] shrink-0" />
             <input
               type="text"
               value={initialStockSearch}
               onChange={(e) => setInitialStockSearch(e.target.value)}
               placeholder="بحث في الأصناف..."
-              className="flex-1 bg-transparent text-[12px] outline-none"
+              className="flex-1 min-w-0 w-full bg-transparent text-[12px] outline-none"
             />
           </div>
 
-          <div className="flex flex-col gap-2 max-h-[290px] overflow-y-auto pos-scroll">
+          <div className="flex flex-col gap-2 max-h-[290px] overflow-y-auto pos-scroll min-w-0">
             {filteredProducts.map((p) => {
               const draftVal = openingStockDrafts[p.id] ?? String(p.stock);
               return (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] px-2.5 py-2"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] px-2.5 py-2 min-w-0"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-[12.5px] font-bold text-[#17182D] truncate">{p.name}</div>
-                    <div className="text-[10.5px] text-[#8589B5] tabular-nums">
+                    <div className="text-[10.5px] text-[#8589B5] tabular-nums truncate">
                       التكلفة: {formatMoney(p.costPrice)} د.ل · الحالي: {p.stock}
                     </div>
                   </div>
@@ -822,7 +824,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                     onChange={(e) =>
                       setOpeningStockDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
                     }
-                    className="w-20 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-center text-[13px] font-extrabold tabular-nums outline-none"
+                    className="w-20 shrink-0 h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-center text-[13px] font-extrabold tabular-nums outline-none"
                   />
                 </div>
               );
@@ -870,7 +872,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar
           title="فاتورة تالف مخزني"
           onBack={onBackToSales}
@@ -886,16 +888,16 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           }
         />
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-[18px] bg-[#ED4545] p-3 text-white shadow-sm">
+        <div className="grid grid-cols-2 gap-2 min-w-0">
+          <div className="min-w-0 rounded-[18px] bg-[#ED4545] p-3 text-white shadow-sm">
             <div className="text-[11px] text-white/85">إجمالي خسائر التالف</div>
-            <div className="mt-1 text-[19px] font-extrabold tabular-nums">
+            <div className="mt-1 text-[19px] font-extrabold tabular-nums truncate">
               {formatMoney(financialSummary.totalDamagedLoss)} د.ل
             </div>
           </div>
-          <div className="bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow">
+          <div className="min-w-0 bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow">
             <div className="text-[11px] text-[#8589B5]">إجمالي القطع التالفة</div>
-            <div className="mt-1 text-[19px] font-extrabold text-[#17182D] tabular-nums">
+            <div className="mt-1 text-[19px] font-extrabold text-[#17182D] tabular-nums truncate">
               {totalDamagedUnits} قطعة
             </div>
           </div>
@@ -908,10 +910,10 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             onRecordDamaged(selectedDmgProd.id, dmgQtyNum, dmgReason);
             setDmgQty('1');
           }}
-          className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-3"
+          className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-3 min-w-0"
         >
           <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#ED4545]">
-            <PackageX className="h-4 w-4" />
+            <PackageX className="h-4 w-4 shrink-0" />
             <span>إتلاف كمية وخصمها من المخزون وصافي الربح</span>
           </div>
 
@@ -930,7 +932,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             <select
               value={selectedDmgProd?.id ?? ''}
               onChange={(e) => setDmgProductId(e.target.value)}
-              className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
+              className="w-full min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold outline-none"
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -940,7 +942,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             </select>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 min-w-0">
             <input
               type="number"
               min="1"
@@ -948,14 +950,14 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               value={dmgQty}
               onChange={(e) => setDmgQty(e.target.value)}
               placeholder="الكمية التالفة"
-              className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold tabular-nums outline-none"
+              className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold tabular-nums outline-none"
             />
             <input
               type="text"
               value={dmgReason}
               onChange={(e) => setDmgReason(e.target.value)}
               placeholder="السبب"
-              className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
+              className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
             />
           </div>
 
@@ -982,19 +984,19 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </button>
         </form>
 
-        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <h3 className="text-[13.5px] font-bold text-[#17182D]">
               سجل التالف ({filteredDamaged.length})
             </h3>
-            <div className="flex items-center gap-1.5 rounded-xl bg-[#F8F9FF] px-2.5 h-8 border border-[#E1E4FC] w-44">
-              <Search className="h-3.5 w-3.5 text-[#8589B5]" />
+            <div className="flex items-center gap-1.5 rounded-xl bg-[#F8F9FF] px-2.5 h-8 border border-[#E1E4FC] w-full sm:w-44 min-w-0">
+              <Search className="h-3.5 w-3.5 text-[#8589B5] shrink-0" />
               <input
                 type="text"
                 value={dmgSearch}
                 onChange={(e) => setDmgSearch(e.target.value)}
                 placeholder="بحث في التالف..."
-                className="flex-1 bg-transparent text-[11.5px] outline-none"
+                className="flex-1 min-w-0 w-full bg-transparent text-[11.5px] outline-none"
               />
             </div>
           </div>
@@ -1054,7 +1056,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     });
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="تغيير الأسعار وهوامش الربح" onBack={onBackToSales} />
 
         {/* Bulk Price Adjustment Tool */}
@@ -1068,17 +1070,17 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             });
             setPriceEdits({});
           }}
-          className="bg-white rounded-[20px] p-3.5 border border-[#DED5FF] pos-card-shadow flex flex-col gap-2.5"
+          className="bg-white rounded-[20px] p-3.5 border border-[#DED5FF] pos-card-shadow flex flex-col gap-2.5 min-w-0"
         >
           <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#633BFA]">
-            <Percent className="h-4 w-4" />
+            <Percent className="h-4 w-4 shrink-0" />
             <span>تعديل جماعي لأسعار البيع</span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 min-w-0">
             <select
               value={bulkCat}
               onChange={(e) => setBulkCat(e.target.value)}
-              className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-[12px] font-bold outline-none"
+              className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-[12px] font-bold outline-none"
             >
               {productCategories.map((c) => (
                 <option key={c} value={c}>
@@ -1089,7 +1091,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             <select
               value={bulkMode}
               onChange={(e) => setBulkMode(e.target.value as BulkPriceMode)}
-              className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-[11.5px] font-bold outline-none"
+              className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2 text-[11.5px] font-bold outline-none"
             >
               <option value="increase_pct">زيادة %</option>
               <option value="decrease_pct">تخفيض %</option>
@@ -1102,7 +1104,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               value={bulkPercent}
               onChange={(e) => setBulkPercent(e.target.value)}
               placeholder="النسبة %"
-              className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-extrabold text-center tabular-nums outline-none"
+              className="col-span-2 sm:col-span-1 h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-2.5 text-[12.5px] font-extrabold text-center tabular-nums outline-none"
             />
           </div>
           <button
@@ -1114,14 +1116,14 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         </form>
 
         {/* Search & Category Filter */}
-        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow">
-          <Search className="h-4 w-4 text-[#8589B5]" />
+        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow min-w-0">
+          <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
             value={priceSearch}
             onChange={(e) => setPriceSearch(e.target.value)}
             placeholder="بحث في الأصناف بالاسم أو الكود..."
-            className="flex-1 bg-transparent text-[12.5px] outline-none"
+            className="flex-1 min-w-0 w-full bg-transparent text-[12.5px] outline-none"
           />
         </div>
 
@@ -1267,7 +1269,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const variance = actualVal - financialSummary.cashDrawerBalance;
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
         <SectionBar
           title="إنهاء الوردية وحساب آخر اليوم"
           onBack={onBackToSales}
@@ -1283,22 +1285,22 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           }
         />
 
-        <div className="pos-gradient-total rounded-[22px] p-4 text-white pos-purple-shadow mb-3">
-          <div className="flex items-center justify-between">
+        <div className="pos-gradient-total rounded-[22px] p-4 text-white pos-purple-shadow mb-3 min-w-0">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] text-[#DFDBFF]">صافي النقدية المتوقعة بالدرج</span>
-            <Wallet className="h-5 w-5 text-[#B4A7FF]" />
+            <Wallet className="h-5 w-5 text-[#B4A7FF] shrink-0" />
           </div>
           <div className="mt-1.5 text-[26px] font-extrabold tabular-nums">
             {formatMoney(financialSummary.cashDrawerBalance)} د.ل
           </div>
-          <div className="mt-2 pt-2 border-t border-white/15 grid grid-cols-2 gap-2 text-[11px]">
-            <div>
+          <div className="mt-2 pt-2 border-t border-white/15 grid grid-cols-2 gap-2 text-[11px] min-w-0">
+            <div className="min-w-0">
               <span className="text-[#DFDBFF]">ذمم العملاء: </span>
               <span className="font-bold tabular-nums">
                 {formatMoney(financialSummary.totalReceivables)} د.ل
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[#DFDBFF]">مستحقات الموردين: </span>
               <span className="font-bold tabular-nums">
                 {formatMoney(financialSummary.totalPayables)} د.ل
@@ -1307,50 +1309,50 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow divide-y divide-[#F1F2FF] text-[12.5px] mb-3.5">
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">الرصيد الافتتاحي</span>
-            <span className="font-bold tabular-nums">{formatMoney(settings.openingCash)} د.ل</span>
+        <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow divide-y divide-[#F1F2FF] text-[12px] sm:text-[12.5px] mb-3.5 min-w-0">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">الرصيد الافتتاحي</span>
+            <span className="font-bold tabular-nums shrink-0">{formatMoney(settings.openingCash)} د.ل</span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">المبيعات النقدية المحصلة</span>
-            <span className="font-bold text-[#159447] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">المبيعات النقدية المحصلة</span>
+            <span className="font-bold text-[#159447] tabular-nums shrink-0">
               +{formatMoney(financialSummary.cashSalesPaid)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">مبيعات البطاقة والمصرف</span>
-            <span className="font-bold text-[#3155F5] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">مبيعات البطاقة والمصرف</span>
+            <span className="font-bold text-[#3155F5] tabular-nums shrink-0">
               {formatMoney(financialSummary.bankCardSalesPaid)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">إيصالات القبض (تحصيل ذمم)</span>
-            <span className="font-bold text-[#159447] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">إيصالات القبض (تحصيل ذمم)</span>
+            <span className="font-bold text-[#159447] tabular-nums shrink-0">
               +{formatMoney(financialSummary.totalReceipts)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">المرتجعات النقدية</span>
-            <span className="font-bold text-[#ED4545] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">المرتجعات النقدية</span>
+            <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
               -{formatMoney(financialSummary.cashRefunds)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">مشتريات مسددة من الخزينة</span>
-            <span className="font-bold text-[#ED4545] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">مشتريات مسددة من الخزينة</span>
+            <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
               -{formatMoney(financialSummary.cashPurchasesPaid)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">المصاريف وإيصالات الدفع</span>
-            <span className="font-bold text-[#ED4545] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">المصاريف وإيصالات الدفع</span>
+            <span className="font-bold text-[#ED4545] tabular-nums shrink-0">
               -{formatMoney(financialSummary.totalExpenses + financialSummary.totalPaymentsOut)} د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="text-[#565A85]">المسحوبات والتحويل المصرفي</span>
-            <span className="font-bold text-[#F59A27] tabular-nums">
+          <div className="flex justify-between gap-2 py-2">
+            <span className="text-[#565A85] min-w-0">المسحوبات والتحويل المصرفي</span>
+            <span className="font-bold text-[#F59A27] tabular-nums shrink-0">
               -
               {formatMoney(
                 financialSummary.totalWithdrawals + financialSummary.totalBankWithdrawals
@@ -1358,10 +1360,10 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               د.ل
             </span>
           </div>
-          <div className="flex justify-between py-2">
-            <span className="font-bold text-[#17182D]">صافي الربح الفعلي للفترة</span>
+          <div className="flex justify-between gap-2 py-2">
+            <span className="font-bold text-[#17182D] min-w-0">صافي الربح الفعلي للفترة</span>
             <span
-              className={`font-extrabold tabular-nums ${
+              className={`font-extrabold tabular-nums shrink-0 ${
                 financialSummary.netProfit >= 0 ? 'text-[#159447]' : 'text-[#ED4545]'
               }`}
             >
@@ -1377,12 +1379,12 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             onCloseEod(actualVal, eodNotes);
             setEodNotes('');
           }}
-          className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 mb-3.5"
+          className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 mb-3.5 min-w-0"
         >
           <div className="text-[13.5px] font-bold text-[#17182D]">اعتماد إقفال الوردية (Z-Report)</div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#565A85] mb-1">
+          <div className="grid grid-cols-2 gap-2 min-w-0">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-[#565A85] mb-1 truncate">
                 النقدية الفعلية بالدرج
               </label>
               <input
@@ -1390,13 +1392,13 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                 step="0.01"
                 value={actualCashInput}
                 onChange={(e) => setActualCashInput(e.target.value)}
-                className="w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13.5px] font-bold tabular-nums outline-none"
+                className="w-full min-w-0 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13.5px] font-bold tabular-nums outline-none"
               />
             </div>
-            <div className="rounded-xl bg-[#F8F9FF] border border-[#ECEEFF] px-3 py-1.5 flex flex-col justify-center">
-              <span className="text-[10.5px] text-[#8589B5]">العجز / الزيادة</span>
+            <div className="min-w-0 rounded-xl bg-[#F8F9FF] border border-[#ECEEFF] px-3 py-1.5 flex flex-col justify-center">
+              <span className="text-[10.5px] text-[#8589B5] truncate">العجز / الزيادة</span>
               <span
-                className={`text-[13.5px] font-extrabold tabular-nums ${
+                className={`text-[13.5px] font-extrabold tabular-nums truncate ${
                   Math.abs(variance) < 0.01
                     ? 'text-[#159447]'
                     : variance < 0
@@ -1414,9 +1416,9 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             value={eodNotes}
             onChange={(e) => setEodNotes(e.target.value)}
             placeholder="ملاحظات الإقفال (اختياري)"
-            className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
+            className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
           />
-          <div className={`grid gap-2 ${onEndShiftAndLogout ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <div className={`grid gap-2 ${onEndShiftAndLogout ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
             <button
               type="submit"
               className="h-11 rounded-2xl pos-gradient-primary text-white text-[12.5px] font-bold px-3"
@@ -1642,7 +1644,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     ];
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar
           title="كشف الحساب العام الموحد"
           onBack={onBackToSales}
@@ -1668,23 +1670,23 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           }
         />
 
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-2xl bg-[#E9F7EE] p-2.5 border border-[#C6EDD3]">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center min-w-0">
+          <div className="min-w-0 rounded-2xl bg-[#E9F7EE] p-2 sm:p-2.5 border border-[#C6EDD3]">
             <div className="text-[10.5px] font-semibold text-[#159447]">الوارد</div>
-            <div className="mt-0.5 text-[13px] font-extrabold text-[#159447] tabular-nums">
+            <div className="mt-0.5 text-[12.5px] sm:text-[13px] font-extrabold text-[#159447] tabular-nums truncate">
               +{formatMoney(totalInflows)}
             </div>
           </div>
-          <div className="rounded-2xl bg-[#FFF5F5] p-2.5 border border-[#FEECEC]">
+          <div className="min-w-0 rounded-2xl bg-[#FFF5F5] p-2 sm:p-2.5 border border-[#FEECEC]">
             <div className="text-[10.5px] font-semibold text-[#ED4545]">الصادر</div>
-            <div className="mt-0.5 text-[13px] font-extrabold text-[#ED4545] tabular-nums">
+            <div className="mt-0.5 text-[12.5px] sm:text-[13px] font-extrabold text-[#ED4545] tabular-nums truncate">
               -{formatMoney(totalOutflows)}
             </div>
           </div>
-          <div className="rounded-2xl bg-white p-2.5 border border-[#E1E4FC] pos-card-shadow">
+          <div className="min-w-0 rounded-2xl bg-white p-2 sm:p-2.5 border border-[#E1E4FC] pos-card-shadow">
             <div className="text-[10.5px] font-semibold text-[#8589B5]">الصافي</div>
             <div
-              className={`mt-0.5 text-[13px] font-extrabold tabular-nums ${
+              className={`mt-0.5 text-[12.5px] sm:text-[13px] font-extrabold tabular-nums truncate ${
                 netLedger >= 0 ? 'text-[#3155F5]' : 'text-[#ED4545]'
               }`}
             >
@@ -1694,17 +1696,17 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
-          <div className="rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-3 py-2 flex items-center justify-between">
-            <span className="text-[#565A85] font-semibold">رصيد الخزينة الفعلي</span>
-            <span className="font-extrabold text-[#17182D] tabular-nums">
+        <div className="grid grid-cols-2 gap-2 text-[11px] min-w-0">
+          <div className="min-w-0 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-2.5 sm:px-3 py-2 flex items-center justify-between gap-1">
+            <span className="text-[#565A85] font-semibold truncate">رصيد الخزينة</span>
+            <span className="font-extrabold text-[#17182D] tabular-nums shrink-0">
               {formatMoney(financialSummary.cashDrawerBalance)} د.ل
             </span>
           </div>
-          <div className="rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-3 py-2 flex items-center justify-between">
-            <span className="text-[#565A85] font-semibold">صافي الربح</span>
+          <div className="min-w-0 rounded-xl bg-[#F8F9FF] border border-[#E1E4FC] px-2.5 sm:px-3 py-2 flex items-center justify-between gap-1">
+            <span className="text-[#565A85] font-semibold truncate">صافي الربح</span>
             <span
-              className={`font-extrabold tabular-nums ${
+              className={`font-extrabold tabular-nums shrink-0 ${
                 financialSummary.netProfit >= 0 ? 'text-[#159447]' : 'text-[#ED4545]'
               }`}
             >
@@ -1713,14 +1715,14 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow">
-          <Search className="h-4 w-4 text-[#8589B5]" />
+        <div className="flex items-center gap-2 rounded-2xl bg-white px-3.5 h-10 border border-[#E1E4FC] pos-card-shadow min-w-0">
+          <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
             value={ledgerSearch}
             onChange={(e) => setLedgerSearch(e.target.value)}
             placeholder="بحث برقم السند أو الفاتورة أو الطرف..."
-            className="flex-1 bg-transparent text-[12.5px] outline-none"
+            className="flex-1 min-w-0 w-full bg-transparent text-[12.5px] outline-none"
           />
         </div>
 
@@ -1860,7 +1862,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const totalVoucherAmount = filteredVouchers.reduce((s, v) => s + v.amount, 0);
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
         <SectionBar
           title={cfg.title}
           onBack={onBackToSales}
@@ -1876,11 +1878,11 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           }
         />
 
-        <div className="bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow mb-3 flex items-center justify-between">
+        <div className="bg-white rounded-[18px] p-3 border border-[#E1E4FC] pos-card-shadow mb-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
           <span className="text-[12px] font-semibold text-[#565A85]">
             إجمالي سندات هذا البند ({filteredVouchers.length})
           </span>
-          <span className={`text-[16px] font-extrabold tabular-nums ${cfg.accent}`}>
+          <span className={`text-[16px] font-extrabold tabular-nums shrink-0 ${cfg.accent}`}>
             {formatMoney(totalVoucherAmount)} د.ل
           </span>
         </div>
@@ -2146,26 +2148,26 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const presetKeys: RolePresetKey[] = ['admin', 'supervisor', 'cashier', 'storekeeper'];
 
     return (
-      <div className="px-3.5 pt-3.5 pb-6">
+      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
         <SectionBar title="إدارة المستخدمين والصلاحيات" onBack={onBackToSales} />
 
-        <div className="flex items-center gap-2 mb-3">
-          <div className="flex-1 flex items-center gap-2 rounded-2xl bg-white px-3.5 h-11 border border-[#E1E4FC] pos-card-shadow">
-            <Search className="h-4 w-4 text-[#8589B5]" />
+        <div className="flex items-center gap-2 mb-3 min-w-0">
+          <div className="flex-1 min-w-0 flex items-center gap-2 rounded-2xl bg-white px-3 h-11 border border-[#E1E4FC] pos-card-shadow">
+            <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
             <input
               type="text"
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
               placeholder="بحث باسم الموظف أو الدور..."
-              className="flex-1 bg-transparent text-[12.5px] outline-none"
+              className="flex-1 min-w-0 w-full bg-transparent text-[12.5px] outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => setShowAddUser((v) => !v)}
-            className="h-11 px-3.5 rounded-2xl pos-gradient-primary pos-purple-shadow text-white text-[12.5px] font-bold flex items-center gap-1.5 shrink-0"
+            className="h-11 px-3 sm:px-3.5 rounded-2xl pos-gradient-primary pos-purple-shadow text-white text-[12px] sm:text-[12.5px] font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
           >
-            <UserPlus className="h-4 w-4" />
+            <UserPlus className="h-4 w-4 shrink-0" />
             <span>إضافة موظف</span>
           </button>
         </div>
@@ -2189,10 +2191,10 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               setNewUserPerms(ROLE_PERMISSION_PRESETS.cashier.permissions);
               setShowAddUser(false);
             }}
-            className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 mb-3"
+            className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 mb-3 min-w-0"
           >
             <div className="text-[12.5px] font-bold text-[#211C50]">قالب الصلاحيات الجاهز:</div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 min-w-0">
               {presetKeys.map((key) => (
                 <button
                   key={key}
@@ -2202,7 +2204,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                     setNewUserRole(ROLE_PERMISSION_PRESETS[key].roleTitle);
                     setNewUserPerms({ ...ROLE_PERMISSION_PRESETS[key].permissions });
                   }}
-                  className={`h-8 rounded-xl text-[11px] font-bold border ${
+                  className={`h-8 min-w-0 px-2 rounded-xl text-[11px] font-bold border truncate ${
                     newUserPreset === key
                       ? 'bg-[#633BFA] border-[#633BFA] text-white'
                       : 'bg-[#F8F9FF] border-[#E1E4FC] text-[#565A85]'
@@ -2219,59 +2221,59 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
               value={newUserName}
               onChange={(e) => setNewUserName(e.target.value)}
               placeholder="اسم الموظف"
-              className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
+              className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 min-w-0">
               <input
                 type="text"
                 value={newUserRole}
                 onChange={(e) => setNewUserRole(e.target.value)}
                 placeholder="الدور الوظيفي"
-                className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
+                className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] outline-none"
               />
               <input
                 type="text"
                 value={newUserPin}
                 onChange={(e) => setNewUserPin(e.target.value)}
                 placeholder="رمز الدخول PIN"
-                className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] tabular-nums outline-none"
+                className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] tabular-nums outline-none"
               />
             </div>
 
-            <div className="rounded-xl bg-[#F5F3FF] border border-[#DED5FF] p-2.5 flex flex-col gap-1.5 text-[11px]">
+            <div className="rounded-xl bg-[#F5F3FF] border border-[#DED5FF] p-2.5 flex flex-col gap-1.5 text-[11px] min-w-0">
               <div className="font-bold text-[#633BFA]">تحديد ظهور الرئيسية والأرباح والخسائر:</div>
-              <div className="grid grid-cols-3 gap-1.5">
-                <label className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 cursor-pointer">
-                  <span>الرئيسية</span>
+              <div className="grid grid-cols-3 gap-1.5 min-w-0">
+                <label className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1.5 cursor-pointer min-w-0">
+                  <span className="truncate">الرئيسية</span>
                   <input
                     type="checkbox"
                     checked={newUserPerms.canViewHomeDashboard}
                     onChange={(e) =>
                       setNewUserPerms({ ...newUserPerms, canViewHomeDashboard: e.target.checked })
                     }
-                    className="accent-[#633BFA]"
+                    className="accent-[#633BFA] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 cursor-pointer">
-                  <span>الأرباح</span>
+                <label className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1.5 cursor-pointer min-w-0">
+                  <span className="truncate">الأرباح</span>
                   <input
                     type="checkbox"
                     checked={newUserPerms.canViewProfits}
                     onChange={(e) =>
                       setNewUserPerms({ ...newUserPerms, canViewProfits: e.target.checked })
                     }
-                    className="accent-[#633BFA]"
+                    className="accent-[#633BFA] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 cursor-pointer">
-                  <span>المالية</span>
+                <label className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1.5 cursor-pointer min-w-0">
+                  <span className="truncate">المالية</span>
                   <input
                     type="checkbox"
                     checked={newUserPerms.canViewFinancials}
                     onChange={(e) =>
                       setNewUserPerms({ ...newUserPerms, canViewFinancials: e.target.checked })
                     }
-                    className="accent-[#633BFA]"
+                    className="accent-[#633BFA] shrink-0"
                   />
                 </label>
               </div>
@@ -2286,7 +2288,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           </form>
         )}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 min-w-0">
           {filteredUsers.map((u) => {
             const activePermCount = [
               u.canOverridePrice,
@@ -2305,18 +2307,18 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             return (
               <div
                 key={u.id}
-                className={`bg-white rounded-[20px] p-3.5 border pos-card-shadow ${
+                className={`bg-white rounded-[20px] p-3 sm:p-3.5 border pos-card-shadow min-w-0 ${
                   u.active ? 'border-[#633BFA]' : 'border-[#E1E4FC]'
                 }`}
               >
                 {editingUserId === u.id ? (
-                  <div className="flex flex-col gap-2 mb-2.5">
-                    <div className="flex justify-between items-center">
+                  <div className="flex flex-col gap-2 mb-2.5 min-w-0">
+                    <div className="flex justify-between items-center gap-2">
                       <span className="text-[12.5px] font-bold text-[#633BFA]">تعديل الموظف</span>
                       <button
                         type="button"
                         onClick={() => setEditingUserId(null)}
-                        className="text-[#8589B5]"
+                        className="text-[#8589B5] shrink-0"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -2325,20 +2327,20 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                       type="text"
                       value={editUserName}
                       onChange={(e) => setEditUserName(e.target.value)}
-                      className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
+                      className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
                     />
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2 min-w-0">
                       <input
                         type="text"
                         value={editUserRole}
                         onChange={(e) => setEditUserRole(e.target.value)}
-                        className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
+                        className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
                       />
                       <input
                         type="text"
                         value={editUserPin}
                         onChange={(e) => setEditUserPin(e.target.value)}
-                        className="h-9 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] tabular-nums outline-none"
+                        className="h-9 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] tabular-nums outline-none"
                       />
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -2376,12 +2378,12 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between mb-2.5 gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between mb-2.5 gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-[#633BFA]">
                         <ShieldCheck className="h-5 w-5" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-[13.5px] font-bold text-[#17182D] truncate">
                           {u.name}
                         </div>
@@ -2392,14 +2394,14 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {u.active ? (
-                        <span className="inline-flex items-center gap-1 rounded-xl bg-[#E9F7EE] px-2.5 py-1 text-[11px] font-bold text-[#159447]">
-                          <Check className="h-3.5 w-3.5" /> نشط
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-[#E9F7EE] px-2.5 py-1 text-[11px] font-bold text-[#159447] whitespace-nowrap">
+                          <Check className="h-3.5 w-3.5 shrink-0" /> نشط
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => onSwitchUser(u.id)}
-                          className="rounded-xl bg-[#EEF0FF] px-2.5 py-1.5 text-[11px] font-bold text-[#3155F5]"
+                          className="rounded-xl bg-[#EEF0FF] px-2.5 py-1.5 text-[11px] font-bold text-[#3155F5] whitespace-nowrap"
                         >
                           تفعيل
                         </button>
@@ -2432,25 +2434,25 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                 )}
 
                 {/* Group 1: Visibility of Home Dashboard, Profits & Losses, Financials */}
-                <div className="rounded-2xl bg-[#F5F3FF] border border-[#E0D8FF] p-2.5 mb-2">
+                <div className="rounded-2xl bg-[#F5F3FF] border border-[#E0D8FF] p-2.5 mb-2 min-w-0">
                   <div className="text-[11px] font-extrabold text-[#633BFA] mb-1.5 flex items-center gap-1">
-                    <Eye className="h-3.5 w-3.5" />
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
                     <span>إظهار الرئيسية والأرباح والخسائر</span>
                   </div>
-                  <div className="grid grid-cols-1 gap-1.5 text-[11.5px]">
-                    <label className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 cursor-pointer">
-                      <span className="font-semibold text-[#17182D]">عرض الشاشة الرئيسية</span>
+                  <div className="grid grid-cols-1 gap-1.5 text-[11.5px] min-w-0">
+                    <label className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-1.5 cursor-pointer min-w-0">
+                      <span className="font-semibold text-[#17182D] truncate">عرض الشاشة الرئيسية</span>
                       <input
                         type="checkbox"
                         checked={u.canViewHomeDashboard}
                         onChange={(e) =>
                           onUpdateUserPermissions(u.id, { canViewHomeDashboard: e.target.checked })
                         }
-                        className="accent-[#633BFA]"
+                        className="accent-[#633BFA] shrink-0"
                       />
                     </label>
-                    <label className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 cursor-pointer">
-                      <span className="font-semibold text-[#17182D]">
+                    <label className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-1.5 cursor-pointer min-w-0">
+                      <span className="font-semibold text-[#17182D] truncate">
                         عرض الأرباح والخسائر وهوامش الربح
                       </span>
                       <input
@@ -2459,11 +2461,11 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                         onChange={(e) =>
                           onUpdateUserPermissions(u.id, { canViewProfits: e.target.checked })
                         }
-                        className="accent-[#633BFA]"
+                        className="accent-[#633BFA] shrink-0"
                       />
                     </label>
-                    <label className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 cursor-pointer">
-                      <span className="font-semibold text-[#17182D]">
+                    <label className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-1.5 cursor-pointer min-w-0">
+                      <span className="font-semibold text-[#17182D] truncate">
                         عرض الحسابات والصندوق والمالية
                       </span>
                       <input
@@ -2472,100 +2474,100 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
                         onChange={(e) =>
                           onUpdateUserPermissions(u.id, { canViewFinancials: e.target.checked })
                         }
-                        className="accent-[#633BFA]"
+                        className="accent-[#633BFA] shrink-0"
                       />
                     </label>
                   </div>
                 </div>
 
                 {/* Group 2 & 3: POS Cashier + Management Modules */}
-                <div className="grid grid-cols-2 gap-1.5 text-[11.5px]">
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>تعديل الأسعار</span>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] sm:text-[11.5px] min-w-0">
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">تعديل الأسعار</span>
                     <input
                       type="checkbox"
                       checked={u.canOverridePrice}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canOverridePrice: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>مخزون سالب</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">مخزون سالب</span>
                     <input
                       type="checkbox"
                       checked={u.canNegativeStock}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canNegativeStock: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>منح الخصومات</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">منح الخصومات</span>
                     <input
                       type="checkbox"
                       checked={u.canGiveDiscount}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canGiveDiscount: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>معالجة المرتجعات</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">معالجة المرتجعات</span>
                     <input
                       type="checkbox"
                       checked={u.canProcessReturns}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canProcessReturns: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>إدارة المخزون</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">إدارة المخزون</span>
                     <input
                       type="checkbox"
                       checked={u.canManageInventory}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canManageInventory: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>إدارة المشتريات</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">إدارة المشتريات</span>
                     <input
                       type="checkbox"
                       checked={u.canManagePurchases}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canManagePurchases: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>إدارة المستخدمين</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">إدارة المستخدمين</span>
                     <input
                       type="checkbox"
                       checked={u.canManageUsers}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canManageUsers: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
-                  <label className="flex items-center justify-between rounded-xl bg-[#F8F9FF] px-2.5 py-2 cursor-pointer">
-                    <span>إعدادات النظام</span>
+                  <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F8F9FF] px-2 sm:px-2.5 py-2 cursor-pointer min-w-0">
+                    <span className="truncate">إعدادات النظام</span>
                     <input
                       type="checkbox"
                       checked={u.canManageSettings}
                       onChange={(e) =>
                         onUpdateUserPermissions(u.id, { canManageSettings: e.target.checked })
                       }
-                      className="accent-[#633BFA]"
+                      className="accent-[#633BFA] shrink-0"
                     />
                   </label>
                 </div>
@@ -2606,11 +2608,11 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   };
 
   return (
-    <div className="px-3.5 pt-3.5 pb-6 flex flex-col gap-3">
+    <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
       <SectionBar title="إعدادات وخيارات النظام" onBack={onBackToSales} />
 
       {/* Hardware, Bluetooth Thermal Printer & Scanner Card (Dedicated Home in Settings) */}
-      <div className="bg-white rounded-[22px] p-3.5 border border-[#D5DCFF] pos-card-shadow flex flex-col gap-2.5">
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#D5DCFF] pos-card-shadow flex flex-col gap-2.5 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#171B46] text-[#A5B4FC]">
@@ -2864,20 +2866,20 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           placeholder="الوصف"
           className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
         />
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 min-w-0">
           <input
             type="text"
             value={storePhoneInput}
             onChange={(e) => setStorePhoneInput(e.target.value)}
             placeholder="هاتف المتجر"
-            className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] tabular-nums outline-none"
+            className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] tabular-nums outline-none"
           />
           <input
             type="text"
             value={storeAddressInput}
             onChange={(e) => setStoreAddressInput(e.target.value)}
             placeholder="عنوان الفرع"
-            className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
+            className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] outline-none"
           />
         </div>
         <input
@@ -2885,9 +2887,9 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           value={invoiceFooterNoteInput}
           onChange={(e) => setInvoiceFooterNoteInput(e.target.value)}
           placeholder="ملاحظة أسفل الفاتورة (الضمان / الاسترجاع)"
-          className="h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12px] outline-none"
+          className="h-10 min-w-0 w-full rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12px] outline-none"
         />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
           <span className="text-[12px] font-semibold text-[#565A85] shrink-0">نسبة الضريبة (%):</span>
           <input
             type="number"
@@ -2895,20 +2897,20 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             max="50"
             value={taxRatePctInput}
             onChange={(e) => setTaxRatePctInput(e.target.value)}
-            className="flex-1 h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold tabular-nums outline-none"
+            className="flex-1 min-w-[80px] w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13px] font-bold tabular-nums outline-none"
           />
           <button
             type="submit"
-            className="h-10 px-4 rounded-xl pos-gradient-primary text-white text-[12.5px] font-bold"
+            className="h-10 px-4 rounded-xl pos-gradient-primary text-white text-[12.5px] font-bold shrink-0 whitespace-nowrap"
           >
             حفظ
           </button>
         </div>
       </form>
 
-      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5">
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 min-w-0">
+        <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+          <div className="min-w-0">
             <div className="text-[13px] font-bold text-[#17182D]">تعديل أسعار البيع</div>
             <div className="text-[11px] text-[#8589B5]">السماح بتعديل السعر أثناء الفاتورة</div>
           </div>
@@ -2916,12 +2918,12 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             type="checkbox"
             checked={settings.allowPriceOverride}
             onChange={(e) => onUpdateSettings({ allowPriceOverride: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
+            className="h-5 w-5 accent-[#633BFA] shrink-0"
           />
         </label>
 
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
+        <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+          <div className="min-w-0">
             <div className="text-[13px] font-bold text-[#17182D]">السماح بالمخزون السالب</div>
             <div className="text-[11px] text-[#8589B5]">اعتماد الفاتورة عند نفاد الرصيد</div>
           </div>
@@ -2929,12 +2931,12 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             type="checkbox"
             checked={settings.allowNegativeStock}
             onChange={(e) => onUpdateSettings({ allowNegativeStock: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
+            className="h-5 w-5 accent-[#633BFA] shrink-0"
           />
         </label>
 
-        <label className="flex items-center justify-between rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
-          <div>
+        <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#ECEEFF] p-3 cursor-pointer">
+          <div className="min-w-0">
             <div className="text-[13px] font-bold text-[#17182D]">تفعيل الضريبة</div>
             <div className="text-[11px] text-[#8589B5]">تطبيق ضريبة القيمة المضافة على المبيعات</div>
           </div>
@@ -2942,22 +2944,22 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
             type="checkbox"
             checked={settings.taxEnabled}
             onChange={(e) => onUpdateSettings({ taxEnabled: e.target.checked })}
-            className="h-5 w-5 accent-[#633BFA]"
+            className="h-5 w-5 accent-[#633BFA] shrink-0"
           />
         </label>
       </div>
 
       {/* PWA App Status, Offline Sync & Notification Settings */}
-      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-[#633BFA]" />
-            <span className="text-[13.5px] font-bold text-[#17182D]">
+      <div className="bg-white rounded-[22px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Smartphone className="h-4 w-4 text-[#633BFA] shrink-0" />
+            <span className="text-[13px] sm:text-[13.5px] font-bold text-[#17182D] truncate">
               تطبيق الويب التقدمي (PWA) والإشعارات
             </span>
           </div>
           <span
-            className={`rounded-xl px-2 py-0.5 text-[10.5px] font-extrabold flex items-center gap-1 ${
+            className={`shrink-0 rounded-xl px-2 py-0.5 text-[10.5px] font-extrabold flex items-center gap-1 ${
               isOnline ? 'bg-[#E9F7EE] text-[#159447]' : 'bg-[#FFF5E8] text-[#D97706]'
             }`}
           >
@@ -3137,11 +3139,11 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
 
         <div className="pt-1 border-t border-[#F1F2FF]">
           {confirmReset ? (
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11.5px] font-bold text-[#565A85]">
                 تأكيد استعادة البيانات التجريبية؟
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -3177,12 +3179,12 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
       {/* Clean Slate Confirmation Modal */}
       {cleanSlateModalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-[2px] p-3"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-[2px] p-0 sm:p-4"
           onClick={() => setCleanSlateModalMode(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[410px] rounded-[26px] bg-white p-4 border border-[#F7C6C6] shadow-2xl flex flex-col gap-3"
+            className="w-full max-w-[410px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white p-4 border border-[#F7C6C6] shadow-2xl flex flex-col gap-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
