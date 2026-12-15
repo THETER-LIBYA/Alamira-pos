@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CloudOff,
@@ -69,10 +69,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={handleClick}
           title="تثبيت تطبيق الأميرة للهاتف النقال"
           aria-label="تثبيت التطبيق"
-          className={`flex h-9 items-center gap-1 rounded-xl bg-white/15 border border-white/20 px-2.5 text-[11px] font-bold text-white hover:bg-white/25 active:scale-95 transition-all ${className}`}
+          className={`flex h-9 items-center gap-1 rounded-xl bg-white/15 border border-white/20 px-2.5 text-[11px] font-bold text-white hover:bg-white/25 active:scale-95 transition-all shrink-0 ${className}`}
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
-          <span>تثبيت</span>
+          <span className="hidden sm:inline">تثبيت</span>
         </button>
       ) : (
         <button
@@ -220,14 +220,23 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
   const isOnline = useOnlineStatus();
   const { offlineReady, needRefresh, applyUpdate, dismissOfflineReady } = usePWAInstall();
 
+  // Auto-dismiss offline-ready toast banner after 3.5s so it doesn't crowd the POS viewport
+  useEffect(() => {
+    if (!offlineReady) return;
+    const timer = window.setTimeout(() => {
+      dismissOfflineReady();
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [offlineReady, dismissOfflineReady]);
+
   if (isOnline && !pendingOfflineSync && !needRefresh && !offlineReady) {
     return null;
   }
 
   return (
-    <div className="px-3 pt-2 flex flex-col gap-1.5 shrink-0 min-w-0 w-full">
+    <div className="px-3 sm:px-5 pt-2 flex flex-col gap-1.5 shrink-0 min-w-0 w-full max-w-[1360px] mx-auto">
       {!isOnline && (
-        <div className="rounded-2xl border border-[#FCD39D] bg-[#FFF6E8] px-3 py-2 flex items-center justify-between gap-2 text-[#9A5B13] min-w-0">
+        <div className="rounded-2xl border border-[#FCD39D] bg-[#FFF6E8] px-3 py-1.5 flex items-center justify-between gap-2 text-[#9A5B13] min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <CloudOff className="h-4 w-4 text-[#F59A27] shrink-0" />
             <span className="text-[11.5px] font-bold truncate">
@@ -244,15 +253,15 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
 
       {isOnline && pendingOfflineSync && (
         <div className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] px-3 py-1.5 flex items-center gap-2 text-[#3155F5] min-w-0">
-          <Wifi className="h-3.5 w-3.5 animate-pulse shrink-0" />
+          <Wifi className="h-3.5 w-3.5 shrink-0" />
           <span className="text-[11px] font-bold truncate">
-            جاري مزامنة العمليات المحفوظة محلياً مع الخادم...
+            جاري مزامنة العمليات المحفوظة محلياً مع السحابة...
           </span>
         </div>
       )}
 
       {needRefresh && (
-        <div className="rounded-2xl border border-[#D4CBFF] bg-[#211C50] px-3 py-2 flex items-center justify-between gap-2 text-white shadow-sm min-w-0">
+        <div className="rounded-2xl border border-[#D4CBFF] bg-[#211C50] px-3 py-1.5 flex items-center justify-between gap-2 text-white shadow-sm min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Sparkles className="h-4 w-4 text-[#A5B4FC] shrink-0" />
             <span className="text-[11.5px] font-bold truncate">
@@ -275,7 +284,7 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span className="text-[11px] font-bold truncate">
-              التطبيق جاهز الآن للعمل بدون اتصال بالإنترنت
+              التطبيق جاهز للعمل دون اتصال بالإنترنت
             </span>
           </div>
           <button

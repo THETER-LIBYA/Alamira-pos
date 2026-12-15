@@ -12,6 +12,7 @@ export type AppSection =
   | 'sales_proforma'
   | 'purchases_invoice'
   | 'inventory_cards'
+  | 'inventory_stocktaking'
   | 'inventory_initial'
   | 'inventory_damaged'
   | 'inventory_prices'

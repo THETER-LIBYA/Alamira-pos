@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -6,6 +7,7 @@ import {
   Bell,
   BellRing,
   Bluetooth,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -36,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { BarcodeSvg, InvoiceQrImage } from './BarcodeGraphic';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
 import type { ScanLogEntry } from '../hooks/useHardwareBridge';
 import { calculateInvoiceTotals, formatMoney } from '../hooks/usePosStore';
 import {
@@ -77,28 +80,38 @@ interface SheetProps {
 }
 
 const ModalSheet: React.FC<SheetProps> = ({ title, onClose, children }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/45 backdrop-blur-[2px] pt-2 px-0 sm:px-4"
+  <motion.div
+    initial={{ opacity: 0 }}
+    animate={{ opacity: 1 }}
+    exit={{ opacity: 0 }}
+    transition={{ duration: 0.16 }}
+    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/48 backdrop-blur-[3px] pt-2 px-0 sm:px-4"
     onClick={onClose}
   >
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 24, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-[430px] max-h-[calc(100dvh-10px)] min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] shadow-[0_18px_48px_rgba(23,27,70,0.22)] flex flex-col overflow-hidden"
+      className="w-full max-w-[460px] sm:max-w-[480px] max-h-[calc(100dvh-10px)] min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] shadow-[0_20px_54px_rgba(23,27,70,0.24)] flex flex-col overflow-hidden"
     >
+      <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden shrink-0" />
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ECEEFF] shrink-0 min-w-0">
         <h3 className="text-[15.5px] font-bold text-[#17182D] min-w-0 truncate">{title}</h3>
         <button
           type="button"
           onClick={onClose}
           aria-label="إغلاق"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC] transition-colors"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC] active:scale-95 transition-all"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="overflow-y-auto overflow-x-hidden min-w-0 p-4 pos-scroll overscroll-contain">{children}</div>
-    </div>
-  </div>
+      <div className="overflow-y-auto overflow-x-hidden min-w-0 p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 pos-scroll overscroll-y-contain">
+        {children}
+      </div>
+    </motion.div>
+  </motion.div>
 );
 
 /* 1. Customer Picker & Add Modal */
@@ -316,6 +329,7 @@ export const BarcodeModal: React.FC<{
   onClose: () => void;
 }> = ({ products, externalScannerName, onScanCode, onOpenHardware, onClose }) => {
   const [code, setCode] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const liveMatch = useMemo(() => {
     const q = code.trim().toLowerCase();
@@ -341,13 +355,21 @@ export const BarcodeModal: React.FC<{
   return (
     <ModalSheet title="ماسح الباركود السريع" onClose={onClose}>
       <div className="flex flex-col gap-3.5">
-        <div className="rounded-2xl bg-[#1D1B4B] p-4 text-white flex flex-col items-center text-center gap-2">
+        <div className="rounded-2xl bg-[#1D1B4B] p-4 text-white flex flex-col items-center text-center gap-2.5">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
             <ScanBarcode className="h-7 w-7 text-[#A5B4FC]" />
           </div>
           <p className="text-[12.5px] text-[#D7D9FA]">
-            قارئ الباركود الخارجي (HID / Bluetooth / USB) مفعّل تلقائياً، ويدعم الباركود الأساسي والإضافي ورمز SKU
+            امسح بكاميرا الهاتف مباشرة أو عبر قارئ الباركود الخارجي (HID / Bluetooth / USB)
           </p>
+          <button
+            type="button"
+            onClick={() => setCameraOpen(true)}
+            className="w-full h-11 rounded-2xl pos-gradient-primary pos-purple-shadow text-white text-[13px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+          >
+            <Camera className="h-4.5 w-4.5" />
+            <span>فتح الكاميرا وتصوير الباركود</span>
+          </button>
           <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
             <span className="rounded-xl bg-[#159447]/30 border border-[#4ADE80]/40 px-2.5 py-0.5 text-[10.5px] font-bold text-[#9AF5BD]">
               HID جاهز دائماً
@@ -382,6 +404,14 @@ export const BarcodeModal: React.FC<{
             placeholder="أدخل الباركود أو رمز SKU..."
             className="flex-1 min-w-0 h-11 rounded-2xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#633BFA]"
           />
+          <button
+            type="button"
+            onClick={() => setCameraOpen(true)}
+            aria-label="تصوير باركود بالكاميرا"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EEF0FF] text-[#633BFA] hover:bg-[#E2E6FF] active:scale-95 transition-all"
+          >
+            <Camera className="h-5 w-5" />
+          </button>
           <button
             type="submit"
             className="h-11 px-4 rounded-2xl pos-gradient-primary text-white text-[13px] font-bold shrink-0"
@@ -440,6 +470,19 @@ export const BarcodeModal: React.FC<{
           </div>
         </div>
       </div>
+
+      {cameraOpen && (
+        <CameraBarcodeModal
+          title="تصوير باركود المنتج للبيع"
+          onDetected={(scanned) => {
+            setCode(scanned);
+            if (onScanCode(scanned)) {
+              onClose();
+            }
+          }}
+          onClose={() => setCameraOpen(false)}
+        />
+      )}
     </ModalSheet>
   );
 };

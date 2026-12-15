@@ -8,7 +8,9 @@ import {
   Bell,
   BellRing,
   Bluetooth,
+  Camera,
   Check,
+  ClipboardCheck,
   Cloud,
   CloudOff,
   Database,
@@ -19,9 +21,11 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  Minus,
   PackageCheck,
   PackageX,
   Percent,
+  Plus,
   Printer,
   Receipt,
   RefreshCw,
@@ -44,6 +48,7 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallBanner';
 import { PurchaseInvoicePanel } from './PurchaseInvoicePanel';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
 import {
   BulkPriceMode,
@@ -311,6 +316,14 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   const [openingCashInput, setOpeningCashInput] = useState(String(settings.openingCash));
   const [initialStockSearch, setInitialStockSearch] = useState('');
   const [openingStockDrafts, setOpeningStockDrafts] = useState<Record<string, string>>({});
+
+  // Physical Stocktaking (الجرد الفعلي للمخزون) State
+  const [stocktakeSearch, setStocktakeSearch] = useState('');
+  const [stocktakeCameraOpen, setStocktakeCameraOpen] = useState(false);
+  const [stocktakeCategory, setStocktakeCategory] = useState('الكل');
+  const [stocktakeOnlyDiff, setStocktakeOnlyDiff] = useState(false);
+  const [stocktakeCounts, setStocktakeCounts] = useState<Record<string, string>>({});
+  const [stocktakeMessage, setStocktakeMessage] = useState<string | null>(null);
 
   // Damaged Form & Search State
   const [dmgProductId, setDmgProductId] = useState(products[0]?.id ?? '');
@@ -599,7 +612,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="الفواتير المبدئية (المسودات)" onBack={onBackToSales} />
 
         <div className="grid grid-cols-2 gap-2 min-w-0">
@@ -718,6 +731,347 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
   }
 
+  /* 3b. Inventory Physical Stocktaking (الجرد الفعلي للمخزون) */
+  if (section === 'inventory_stocktaking') {
+    const categories = ['الكل', ...Array.from(new Set(products.map((p) => p.category)))];
+    const q = stocktakeSearch.trim().toLowerCase();
+
+    const getCountValue = (p: Product) => {
+      const raw = stocktakeCounts[p.id];
+      if (raw === undefined) return p.stock;
+      const parsed = parseInt(raw, 10);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    };
+
+    let modifiedItems = 0;
+    let surplusUnits = 0;
+    let shortageUnits = 0;
+    let netDiffCost = 0;
+
+    for (const p of products) {
+      const actual = getCountValue(p);
+      const diff = actual - p.stock;
+      if (diff !== 0) {
+        modifiedItems += 1;
+        if (diff > 0) surplusUnits += diff;
+        else shortageUnits += Math.abs(diff);
+        netDiffCost += diff * p.costPrice;
+      }
+    }
+
+    const filteredProducts = products.filter((p) => {
+      if (stocktakeCategory !== 'الكل' && p.category !== stocktakeCategory) return false;
+      if (stocktakeOnlyDiff && getCountValue(p) === p.stock) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.location ?? '').toLowerCase().includes(q)
+      );
+    });
+
+    const handleResetToBook = () => {
+      const next: Record<string, string> = {};
+      for (const p of products) next[p.id] = String(p.stock);
+      setStocktakeCounts(next);
+      setStocktakeMessage(null);
+    };
+
+    const handleZeroFiltered = () => {
+      const next: Record<string, string> = { ...stocktakeCounts };
+      for (const p of filteredProducts) next[p.id] = '0';
+      setStocktakeCounts(next);
+      setStocktakeMessage(null);
+    };
+
+    const handleApplyAll = () => {
+      const parsed: Record<string, number> = {};
+      for (const p of products) {
+        parsed[p.id] = getCountValue(p);
+      }
+      onApplyStocktaking(parsed);
+      setStocktakeCounts({});
+      setStocktakeMessage(
+        modifiedItems > 0
+          ? `تم اعتماد الجرد وتحديث أرصدة ${modifiedItems} صنف بنجاح`
+          : 'تم اعتماد الجرد — جميع الكميات مطابقة للدفتري'
+      );
+    };
+
+    return (
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
+        <SectionBar
+          title="الجرد الفعلي للمخزون"
+          onBack={onBackToSales}
+          actions={
+            <button
+              type="button"
+              onClick={() => onNavigate('inventory_cards')}
+              className="rounded-xl bg-[#EEF0FF] border border-[#DCE0FA] px-2.5 sm:px-3 py-1.5 text-[11.5px] font-bold text-[#3155F5] whitespace-nowrap shrink-0"
+            >
+              بطاقة صنف
+            </button>
+          }
+        />
+
+        {/* KPI Summary Cards */}
+        <div className="grid grid-cols-3 gap-2 min-w-0">
+          <div className="bg-white rounded-2xl p-3 border border-[#E1E4FC] pos-card-shadow text-center">
+            <div className="text-[10.5px] sm:text-[11px] font-semibold text-[#8589B5]">
+              أصناف معدلة
+            </div>
+            <div className="mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#633BFA] tabular-nums">
+              {modifiedItems} <span className="text-[11px] font-semibold text-[#8589B5]">/ {products.length}</span>
+            </div>
+          </div>
+
+          <div className="bg-[#FFF5F5] rounded-2xl p-3 border border-[#F7C6C6] text-center">
+            <div className="text-[10.5px] sm:text-[11px] font-semibold text-[#ED4545]">
+              العجز (ناقص)
+            </div>
+            <div className="mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#ED4545] tabular-nums">
+              -{shortageUnits} قطعة
+            </div>
+          </div>
+
+          <div className="bg-[#E9F7EE] rounded-2xl p-3 border border-[#BFEAD0] text-center">
+            <div className="text-[10.5px] sm:text-[11px] font-semibold text-[#159447]">
+              الزيادة (فائض)
+            </div>
+            <div className="mt-0.5 text-[16px] sm:text-[18px] font-extrabold text-[#159447] tabular-nums">
+              +{surplusUnits} قطعة
+            </div>
+          </div>
+        </div>
+
+        {/* Search & Quick Helpers */}
+        <div className="bg-white rounded-[20px] p-3 border border-[#E1E4FC] pos-card-shadow flex flex-col gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-[200px] flex items-center gap-2 rounded-xl bg-[#F8F9FF] px-3 h-10 border border-[#E1E4FC]">
+              <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
+              <input
+                type="text"
+                value={stocktakeSearch}
+                onChange={(e) => setStocktakeSearch(e.target.value)}
+                placeholder="بحث بالاسم أو الباركود أو الموقع..."
+                className="w-full min-w-0 bg-transparent text-[12.5px] outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setStocktakeCameraOpen(true)}
+                aria-label="مسح باركود الصنف بالكاميرا للجرد"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FF] text-[#633BFA] hover:bg-[#E2E6FF]"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleResetToBook}
+                className="h-10 px-2.5 rounded-xl bg-[#EEF0FF] text-[#3155F5] text-[11.5px] font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>مطابقة الدفتري</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleZeroFiltered}
+                className="h-10 px-2.5 rounded-xl bg-[#FFF5E8] border border-[#FED7AA] text-[#D97706] text-[11.5px] font-bold whitespace-nowrap"
+              >
+                تصفير للجرد الأعمى
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pos-scroll pb-0.5">
+            <button
+              type="button"
+              onClick={() => setStocktakeOnlyDiff((v) => !v)}
+              className={`shrink-0 rounded-xl px-3 py-1.5 text-[11.5px] font-bold transition-colors ${
+                stocktakeOnlyDiff
+                  ? 'bg-[#ED4545] text-white'
+                  : 'bg-[#F8F9FF] border border-[#E1E4FC] text-[#565A85]'
+              }`}
+            >
+              فروقات فقط ({modifiedItems})
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setStocktakeCategory(cat)}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-[11.5px] font-bold transition-colors ${
+                  stocktakeCategory === cat
+                    ? 'bg-[#633BFA] text-white'
+                    : 'bg-[#F8F9FF] border border-[#E1E4FC] text-[#565A85]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {stocktakeMessage && (
+          <div className="rounded-2xl bg-[#E9F7EE] border border-[#BFEAD0] px-3.5 py-2.5 text-[12.5px] font-bold text-[#159447] flex items-center justify-between gap-2">
+            <span>{stocktakeMessage}</span>
+            <button
+              type="button"
+              onClick={() => setStocktakeMessage(null)}
+              className="text-[#159447]/70 hover:text-[#159447]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Product Stocktaking Grid */}
+        {filteredProducts.length === 0 ? (
+          <div className="bg-white rounded-[20px] p-6 border border-[#E1E4FC] text-center text-[12.5px] text-[#8589B5]">
+            لا توجد أصناف مطابقة لخيارات البحث أو الفلتر
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 min-w-0">
+            {filteredProducts.map((p) => {
+              const actual = getCountValue(p);
+              const diff = actual - p.stock;
+              const diffCost = diff * p.costPrice;
+              return (
+                <div
+                  key={p.id}
+                  className={`bg-white rounded-2xl p-3 border pos-card-shadow flex flex-col gap-2 min-w-0 ${
+                    diff !== 0 ? 'border-[#633BFA]/45 ring-1 ring-[#633BFA]/10' : 'border-[#E1E4FC]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-bold text-[#17182D] truncate">{p.name}</div>
+                      <div className="text-[11px] text-[#8589B5] tabular-nums truncate">
+                        {p.category} · {p.location ? `رف ${p.location} · ` : ''}باركود {p.barcode || p.sku}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-xl px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                        diff === 0
+                          ? 'bg-[#F4F5FF] text-[#8589B5]'
+                          : diff > 0
+                          ? 'bg-[#E9F7EE] text-[#159447]'
+                          : 'bg-[#FFF5F5] text-[#ED4545]'
+                      }`}
+                    >
+                      {diff === 0 ? 'مطابق' : diff > 0 ? `زيادة +${diff}` : `عجز ${diff}`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FF] px-2.5 py-2 border border-[#ECEEFF]">
+                    <div className="text-[11px] leading-tight">
+                      <div className="text-[#8589B5]">الرصيد الدفتري</div>
+                      <div className="font-extrabold text-[#17182D] tabular-nums text-[12.5px]">
+                        {p.stock} قطعة
+                      </div>
+                      {diff !== 0 && (
+                        <div
+                          className={`text-[10.5px] font-bold tabular-nums ${
+                            diff > 0 ? 'text-[#159447]' : 'text-[#ED4545]'
+                          }`}
+                        >
+                          أثر التكلفة: {diffCost > 0 ? '+' : ''}
+                          {formatMoney(diffCost)} د.ل
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStocktakeCounts((prev) => ({
+                            ...prev,
+                            [p.id]: String(Math.max(0, actual - 1)),
+                          }))
+                        }
+                        aria-label="إنقاص"
+                        className="h-9 w-9 rounded-xl bg-white border border-[#DCE0FA] text-[#211C50] flex items-center justify-center active:scale-95"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <input
+                        type="number"
+                        min="0"
+                        value={stocktakeCounts[p.id] ?? String(p.stock)}
+                        onChange={(e) =>
+                          setStocktakeCounts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        className="w-16 h-9 rounded-xl border border-[#DCE0FA] bg-white px-2 text-center text-[13px] font-extrabold text-[#17182D] tabular-nums outline-none focus:border-[#633BFA]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStocktakeCounts((prev) => ({
+                            ...prev,
+                            [p.id]: String(actual + 1),
+                          }))
+                        }
+                        aria-label="زيادة"
+                        className="h-9 w-9 rounded-xl bg-white border border-[#DCE0FA] text-[#211C50] flex items-center justify-center active:scale-95"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Apply Stocktaking Action Card */}
+        <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="text-[12px]">
+            <div className="font-bold text-[#17182D]">
+              صافي أثر الجرد على قيمة المخزون:
+              <span
+                className={`mr-1.5 tabular-nums font-extrabold ${
+                  netDiffCost === 0
+                    ? 'text-[#565A85]'
+                    : netDiffCost > 0
+                    ? 'text-[#159447]'
+                    : 'text-[#ED4545]'
+                }`}
+              >
+                {netDiffCost > 0 ? '+' : ''}
+                {formatMoney(netDiffCost)} د.ل
+              </span>
+            </div>
+            <div className="text-[11px] text-[#8589B5]">
+              سيتم تحديث كميات المخزون الفعلية ومزامنتها تلقائياً عند الاعتماد
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleApplyAll}
+            className="h-11 px-5 rounded-2xl pos-gradient-primary pos-purple-shadow text-white text-[13px] font-bold flex items-center justify-center gap-2 shrink-0"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            <span>اعتماد الجرد وتعديل المخزون</span>
+          </button>
+        </div>
+
+        {stocktakeCameraOpen && (
+          <CameraBarcodeModal
+            title="مسح باركود الصنف للجرد"
+            onDetected={(scanned) => setStocktakeSearch(scanned)}
+            onClose={() => setStocktakeCameraOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
   /* 4. Inventory Initial Data (Opening Cash + Bulk Opening Stock Balances + Category Valuation) */
   if (section === 'inventory_initial') {
     const categoriesMap = new Map<string, { count: number; value: number }>();
@@ -749,7 +1103,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     };
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="البيانات الأولية والأرصدة الافتتاحية" onBack={onBackToSales} />
 
         <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow min-w-0">
@@ -872,7 +1226,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar
           title="فاتورة تالف مخزني"
           onBack={onBackToSales}
@@ -1056,7 +1410,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     });
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar title="تغيير الأسعار وهوامش الربح" onBack={onBackToSales} />
 
         {/* Bulk Price Adjustment Tool */}
@@ -1269,7 +1623,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const variance = actualVal - financialSummary.cashDrawerBalance;
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
         <SectionBar
           title="إنهاء الوردية وحساب آخر اليوم"
           onBack={onBackToSales}
@@ -1644,7 +1998,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     ];
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
         <SectionBar
           title="كشف الحساب العام الموحد"
           onBack={onBackToSales}
@@ -1862,7 +2216,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const totalVoucherAmount = filteredVouchers.reduce((s, v) => s + v.amount, 0);
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
         <SectionBar
           title={cfg.title}
           onBack={onBackToSales}
@@ -2148,7 +2502,7 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     const presetKeys: RolePresetKey[] = ['admin', 'supervisor', 'cashier', 'storekeeper'];
 
     return (
-      <div className="px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+      <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
         <SectionBar title="إدارة المستخدمين والصلاحيات" onBack={onBackToSales} />
 
         <div className="flex items-center gap-2 mb-3 min-w-0">
@@ -2608,9 +2962,10 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   };
 
   return (
-    <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+    <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
       <SectionBar title="إعدادات وخيارات النظام" onBack={onBackToSales} />
 
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start min-w-0">
       {/* Hardware, Bluetooth Thermal Printer & Scanner Card (Dedicated Home in Settings) */}
       <div className="bg-white rounded-[22px] p-3.5 border border-[#D5DCFF] pos-card-shadow flex flex-col gap-2.5 min-w-0">
         <div className="flex items-center justify-between gap-2">
@@ -3175,17 +3530,19 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
           )}
         </div>
       </div>
+      </div>
 
       {/* Clean Slate Confirmation Modal */}
       {cleanSlateModalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-[2px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setCleanSlateModalMode(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[410px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white p-4 border border-[#F7C6C6] shadow-2xl flex flex-col gap-3"
+            className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 border border-[#F7C6C6] shadow-2xl flex flex-col gap-3 overscroll-y-contain"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#F2CACA] sm:hidden shrink-0" />
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FFF5F5] text-[#ED4545]">

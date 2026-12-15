@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Camera,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatCurrentDate, formatMoney } from '../hooks/usePosStore';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
 import {
   AccountVoucher,
   AppSection,
@@ -116,6 +118,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
 
   // Sub-modals
   const [showSuppliersMgr, setShowSuppliersMgr] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [newSupName, setNewSupName] = useState('');
   const [newSupPhone, setNewSupPhone] = useState('');
   const [showPrintModal, setShowPrintModal] = useState(false);
@@ -344,7 +347,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
   );
 
   return (
-    <div className="px-3 sm:px-3.5 pt-3.5 pb-6 flex flex-col gap-3 min-w-0 w-full">
+    <div className="px-3 sm:px-5 pt-3 sm:pt-4 pb-6 flex flex-col gap-3 min-w-0 w-full">
       {/* Header Bar */}
       <div className="flex items-center justify-between gap-2 min-w-0">
         <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
@@ -601,7 +604,7 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
                   <select
                     value={currentProd?.id ?? ''}
                     onChange={(e) => {
@@ -618,6 +621,15 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setCameraOpen(true)}
+                    aria-label="اختيار صنف بالباركود عبر الكاميرا"
+                    title="مسح باركود الصنف بالكاميرا"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] border border-[#D4DAFC] text-[#633BFA] hover:bg-[#E2E6FF] active:scale-95 transition-all"
+                  >
+                    <Camera className="h-4 w-4" />
+                  </button>
                   <div className="h-10 px-2.5 rounded-xl bg-white border border-[#ECEEFF] flex items-center text-[11.5px] font-bold text-[#159447] tabular-nums shrink-0 whitespace-nowrap">
                     المخزون: {currentProd?.stock ?? 0}
                   </div>
@@ -970,13 +982,14 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       {/* Printable Purchase Invoice Modal */}
       {showPrintModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setShowPrintModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3 overscroll-y-contain"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden shrink-0" />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 معاينة وطباعة فاتورة مشتريات #{orderNumber}
@@ -1041,13 +1054,14 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
       {/* Supplier Account Statement Modal (كشف حساب المورد) */}
       {showSupplierStatement && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setShowSupplierStatement(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[440px] max-h-[88dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3 overscroll-y-contain"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden shrink-0" />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 كشف حساب المورد: {supplierName || 'غير محدد'}
@@ -1143,6 +1157,27 @@ export const PurchaseInvoicePanel: React.FC<PurchaseInvoicePanelProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {cameraOpen && (
+        <CameraBarcodeModal
+          title="مسح باركود الصنف للمشتريات"
+          onDetected={(scanned) => {
+            const q = scanned.trim().toLowerCase();
+            const found = products.find(
+              (p) =>
+                p.barcode.toLowerCase() === q ||
+                p.sku.toLowerCase() === q ||
+                (p.extraBarcodes ?? []).some((b) => b.toLowerCase() === q)
+            );
+            if (found) {
+              setCategoryFilter('كل المجموعات');
+              setCompanyFilter('كل الشركات');
+              setSelectedProdId(found.id);
+              setItemCost(String(found.costPrice));
+            }
+          }}
+          onClose={() => setCameraOpen(false)}
+        />
       )}
     </div>
   );

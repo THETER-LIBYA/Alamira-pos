@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Cloud,
   CloudOff,
@@ -134,21 +135,29 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
   });
 
   return (
-    <div dir="rtl" className="min-h-dvh w-full overflow-x-hidden bg-[#E7E9FB] flex justify-center">
-      <div className="flex min-h-dvh w-full max-w-[460px] md:max-w-[520px] min-w-0 flex-col overflow-x-hidden bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.14)] sm:border-x sm:border-[#E1E4FC]">
-        {/* Brand Identity Header */}
-        <header className="pos-gradient-header relative overflow-hidden rounded-b-[28px] px-5 pt-[max(env(safe-area-inset-top),20px)] pb-5 text-white shrink-0">
+    <div
+      dir="rtl"
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[#ECEEFF] bg-[radial-gradient(circle_at_top_right,rgba(99,59,250,0.12),transparent_48%),radial-gradient(circle_at_bottom_left,rgba(49,85,245,0.1),transparent_46%)] flex items-stretch lg:items-center justify-center lg:p-6"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        className="flex min-h-[100dvh] lg:min-h-0 w-full max-w-[480px] md:max-w-[540px] lg:max-w-[920px] min-w-0 flex-col lg:grid lg:grid-cols-12 bg-[#F4F5FF] lg:bg-white lg:rounded-[32px] lg:border lg:border-[#E1E4FC] shadow-[0_18px_56px_rgba(33,28,80,0.14)] overflow-hidden"
+      >
+        {/* Left/Top Column on Desktop/Mobile: Brand Identity Header */}
+        <header className="pos-gradient-header relative overflow-hidden rounded-b-[28px] lg:rounded-b-none lg:rounded-r-[32px] lg:col-span-5 px-5 pt-[max(env(safe-area-inset-top),20px)] pb-5 lg:p-7 text-white shrink-0 flex flex-col justify-between">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-12 -right-12 h-44 w-44 rounded-full bg-[#633BFA]/20 blur-2xl"
+            className="pointer-events-none absolute -top-12 -right-12 h-44 w-44 rounded-full bg-[#633BFA]/25 blur-2xl"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-12 -left-10 h-40 w-40 rounded-full bg-[#3155F5]/20 blur-2xl"
+            className="pointer-events-none absolute -bottom-12 -left-10 h-44 w-44 rounded-full bg-[#3155F5]/25 blur-2xl"
           />
 
-          <div className="relative z-10 flex flex-col items-center text-center">
-            <div className="h-16 w-16 rounded-full bg-white shadow-[0_8px_24px_rgba(232,196,104,0.38)] ring-2 ring-[#E8C468]/85 overflow-hidden">
+          <div className="relative z-10 flex flex-col items-center lg:items-start text-center lg:text-right">
+            <div className="h-16 w-16 lg:h-20 lg:w-20 rounded-full bg-white shadow-[0_10px_28px_rgba(232,196,104,0.38)] ring-2 ring-[#E8C468]/85 overflow-hidden">
               <img
                 src="/logo.png"
                 alt={settings.storeName}
@@ -157,14 +166,14 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
               />
             </div>
 
-            <h1 className="mt-3 text-[20px] font-extrabold tracking-tight text-white">
+            <h1 className="mt-3 lg:mt-5 text-[20px] lg:text-[24px] font-extrabold tracking-tight text-white">
               {settings.storeName}
             </h1>
-            <p className="mt-0.5 text-[12px] font-medium text-[#C5CAF6]">
+            <p className="mt-0.5 text-[12px] lg:text-[13px] font-medium text-[#C5CAF6]">
               {settings.storeSubtitle}
             </p>
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-semibold text-[#D6DAFF]">
+            <div className="mt-3 flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1 text-[11px] font-semibold text-[#D6DAFF]">
               <Lock className="h-3.5 w-3.5 text-[#E8C468] shrink-0" />
               <span>بوابة تسجيل الدخول وإدارة الوردية</span>
               {supabaseConfigured && (
@@ -182,10 +191,17 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
               )}
             </div>
           </div>
+
+          <div className="relative z-10 hidden lg:flex flex-col gap-2 mt-8 rounded-2xl bg-white/8 border border-white/12 p-4 backdrop-blur-sm">
+            <div className="text-[12px] font-bold text-[#E8C468]">دخول سريع وآمن للوردية</div>
+            <div className="text-[11.5px] text-[#C5CAF6] leading-relaxed">
+              اختر حساب الموظف ثم أدخل رمز الـ PIN عبر الشاشة أو لوحة المفاتيح لفتح شاشة المبيعات والصندوق.
+            </div>
+          </div>
         </header>
 
         {/* Main Login & PIN Pad Card */}
-        <main className="flex-1 min-w-0 flex flex-col justify-between px-4 py-4 gap-3.5 overflow-y-auto overflow-x-hidden pos-scroll">
+        <main className="flex-1 lg:col-span-7 min-w-0 flex flex-col justify-between lg:justify-center px-3.5 sm:px-5 lg:px-7 py-4 lg:py-6 gap-3.5 overflow-y-auto overscroll-y-contain pos-scroll pb-[max(env(safe-area-inset-bottom),16px)] lg:pb-6">
           {/* Step 1: Employee Account Selector */}
           <section aria-label="اختيار الحساب" className="min-w-0">
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -342,7 +358,7 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
             </button>
           </section>
         </main>
-      </div>
+      </motion.div>
     </div>
   );
 };

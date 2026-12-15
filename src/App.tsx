@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowUp } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { ErpModulesView } from './components/ErpModulesView';
-import { ErpSidebarDrawer } from './components/ErpSidebarDrawer';
+import { ErpDesktopRail, ErpSidebarDrawer } from './components/ErpSidebarDrawer';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { PosHeader } from './components/PosHeader';
 import { PosLoginScreen } from './components/PosLoginScreen';
@@ -150,6 +152,7 @@ export default function App() {
       if (
         s === 'sales_invoice' ||
         s === 'inventory_cards' ||
+        s === 'inventory_stocktaking' ||
         s === 'reports' ||
         s === 'home' ||
         s === 'customers' ||
@@ -162,6 +165,8 @@ export default function App() {
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const { isKeyboardOpen } = useKeyboardAware();
   const isOnline = useOnlineStatus();
 
@@ -171,6 +176,14 @@ export default function App() {
       setActiveSection('sales_invoice');
     }
   }, [state.settings, activeSection]);
+
+  // Always reset scroll position cleanly to top when switching pages/sections
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
+      setShowScrollTop(false);
+    }
+  }, [activeSection]);
 
   const activeBottomTab: NavTab = useMemo(() => {
     if (activeSection === 'home') return 'home';
@@ -279,44 +292,86 @@ export default function App() {
     );
   }
 
+  const cartItemsCount = useMemo(
+    () => state.activeInvoice.items.reduce((sum, item) => sum + item.quantity, 0),
+    [state.activeInvoice.items]
+  );
+
   return (
-    <div dir="rtl" className="min-h-dvh w-full overflow-x-hidden bg-[#E7E9FB] flex justify-center">
-      {/* Mobile-first responsive POS App Frame */}
-      <div className="relative flex min-h-dvh w-full max-w-[460px] md:max-w-[520px] min-w-0 flex-col overflow-x-hidden bg-[#F1F2FF] shadow-[0_14px_50px_rgba(33,28,80,0.12)] sm:border-x sm:border-[#E1E4FC]">
-        <PosHeader
-          unreadCount={unreadNotificationsCount}
-          criticalAlertsCount={criticalAlertsCount}
-          isOnline={isOnline}
-          installSlot={<PWAInstallButton variant="header" />}
+    <div dir="rtl" className="h-[100dvh] w-full overflow-hidden bg-[#EEF0FC] flex justify-center">
+      {/* Adaptive Full-Viewport POS & ERP App Shell */}
+      <div className="relative flex h-full w-full max-w-[1440px] min-w-0 flex-row overflow-hidden bg-[#F3F4FE] lg:shadow-[0_14px_50px_rgba(23,27,70,0.1)] lg:border-x lg:border-[#E2E5F8]">
+        {/* Persistent Desktop ERP Navigation Rail */}
+        <ErpDesktopRail
+          activeSection={activeSection}
           settings={state.settings}
-          compact={isKeyboardOpen}
-          onOpenNotifications={() => setModal({ type: 'notifications' })}
-          onOpenMenu={() => setModal({ type: 'menu' })}
-          onOpenSidebar={() => setSidebarOpen(true)}
+          isOnline={isOnline}
+          pendingOfflineSync={pendingOfflineSync}
+          onSelectSection={handleSidebarSelect}
+          onEndShift={handleEndShiftAction}
+          onSwitchUserSession={() => logoutSession('اختر المستخدم الجديد وأدخل رمز الدخول')}
+          onLogoutSession={() => logoutSession()}
         />
 
-        <PWAUpdateAndOfflineBar pendingOfflineSync={pendingOfflineSync} />
+        {/* Workspace Column: Fixed Top Bar + Dedicated Scroll Viewport + Docked Mobile Nav */}
+        <div className="relative flex flex-1 min-w-0 flex-col h-full overflow-hidden">
+          <PosHeader
+            activeSection={activeSection}
+            unreadCount={unreadNotificationsCount}
+            criticalAlertsCount={criticalAlertsCount}
+            isOnline={isOnline}
+            installSlot={<PWAInstallButton variant="header" />}
+            settings={state.settings}
+            onOpenNotifications={() => setModal({ type: 'notifications' })}
+            onOpenMenu={() => setModal({ type: 'menu' })}
+            onOpenSidebar={() => setSidebarOpen(true)}
+          />
 
-        {/* Toast Feedback Banner */}
-        {toast && (
-          <div className="pointer-events-none fixed top-[74px] left-1/2 z-50 w-[92%] max-w-[410px] -translate-x-1/2">
-            <div
-              className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
-                toast.type === 'error'
-                  ? 'bg-[#ED4545]'
-                  : toast.type === 'success'
-                  ? 'bg-[#159447]'
-                  : 'bg-[#211C50]'
-              }`}
+          <PWAUpdateAndOfflineBar pendingOfflineSync={pendingOfflineSync} />
+
+          {/* Toast Feedback Banner */}
+          <AnimatePresence>
+            {toast && (
+              <motion.div
+                key="app-toast"
+                initial={{ opacity: 0, y: -10, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                transition={{ duration: 0.16 }}
+                className="pointer-events-none fixed top-[68px] left-1/2 z-50 w-[92%] max-w-[420px] -translate-x-1/2"
+              >
+                <div
+                  className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
+                    toast.type === 'error'
+                      ? 'bg-[#ED4545]'
+                      : toast.type === 'success'
+                      ? 'bg-[#159447]'
+                      : 'bg-[#211C50]'
+                  }`}
+                >
+                  {toast.message}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Main Scrollable Content Area */}
+          <main
+            ref={mainScrollRef}
+            onScroll={(e) => {
+              const st = e.currentTarget.scrollTop;
+              setShowScrollTop(st > 280);
+            }}
+            className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth pos-scroll"
+          >
+            <motion.div
+              key={activeSection}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="mx-auto w-full max-w-[1280px] pb-3"
             >
-              {toast.message}
-            </div>
-          </div>
-        )}
-
-        {/* Main Scrollable Content Area */}
-        <main className="flex-1 min-w-0 w-full overflow-x-hidden">
-          {activeSection === 'sales_invoice' && (
+              {activeSection === 'sales_invoice' && (
             <SalesScreen
               invoice={state.activeInvoice}
               totals={totals}
@@ -404,6 +459,7 @@ export default function App() {
               onPrintBarcodeThermal={(name, barcode, price) =>
                 void hardware.printBarcodeLabelThermal(name, barcode, price)
               }
+              onOpenStocktaking={() => navigateWithPermission('inventory_stocktaking')}
             />
           )}
 
@@ -487,11 +543,36 @@ export default function App() {
                 onEndShiftAndLogout={endShiftAndLogout}
               />
             )}
-        </main>
+            </motion.div>
+          </main>
 
-        {!isKeyboardOpen && (
-          <BottomNav activeTab={activeBottomTab} onChangeTab={handleBottomTabChange} />
-        )}
+          {/* Floating Scroll-to-Top Helper */}
+          <AnimatePresence>
+            {showScrollTop && (
+              <motion.button
+                key="scroll-top-btn"
+                type="button"
+                initial={{ opacity: 0, scale: 0.85, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.85, y: 10 }}
+                transition={{ duration: 0.15 }}
+                onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                aria-label="العودة لأعلى الصفحة"
+                className="absolute bottom-[74px] lg:bottom-6 left-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-[#211C50]/90 text-white shadow-lg backdrop-blur-xs hover:bg-[#633BFA] active:scale-95 transition-colors"
+              >
+                <ArrowUp className="h-4.5 w-4.5" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+
+          {!isKeyboardOpen && (
+            <BottomNav
+              activeTab={activeBottomTab}
+              cartCount={cartItemsCount}
+              onChangeTab={handleBottomTabChange}
+            />
+          )}
+        </div>
 
         {/* Hierarchical ERP Sidebar Drawer */}
         <ErpSidebarDrawer

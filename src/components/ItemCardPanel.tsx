@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Barcode,
   Bluetooth,
+  Camera,
   ClipboardCheck,
   Edit3,
   EyeOff,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { BarcodeSvg } from './BarcodeGraphic';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
 import { formatMoney } from '../hooks/usePosStore';
 import {
   DamagedRecord,
@@ -51,6 +53,7 @@ interface ItemCardPanelProps {
   onSelectForSale: (product: Product) => void;
   onGenerateMissingBarcodes?: () => number;
   onPrintBarcodeThermal?: (name: string, barcode: string, price: number) => void;
+  onOpenStocktaking?: () => void;
 }
 
 const ITEM_TYPE_LABELS: Record<ProductItemType, string> = {
@@ -74,6 +77,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   onSelectForSale,
   onGenerateMissingBarcodes,
   onPrintBarcodeThermal,
+  onOpenStocktaking,
 }) => {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('الكل');
@@ -93,6 +97,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   const [stockCounts, setStockCounts] = useState<Record<string, string>>({});
   const [showBarcodePreview, setShowBarcodePreview] = useState(false);
   const [showItemReport, setShowItemReport] = useState(false);
+  const [cameraTarget, setCameraTarget] = useState<'primary' | 'extra' | 'search' | null>(null);
 
   // Form fields matching Reference Photo 1 (بطاقة صنف)
   const [form, setForm] = useState({
@@ -303,6 +308,10 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   };
 
   const openStocktaking = () => {
+    if (onOpenStocktaking) {
+      onOpenStocktaking();
+      return;
+    }
     const initial: Record<string, string> = {};
     for (const p of products) {
       initial[p.id] = String(p.stock);
@@ -314,7 +323,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   /* Stocktaking View (قائمة الجرد) */
   if (showStocktaking) {
     return (
-      <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+      <div className="flex flex-col gap-3 px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
             قائمة الجرد الفعلي للمخزون
@@ -389,7 +398,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+    <div className="flex flex-col gap-3 px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
       {/* Top Search + New Item Card + Stocktaking Actions */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="flex-1 min-w-0 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
@@ -401,6 +410,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
             placeholder="بحث بالاسم أو الباركود أو الشركة..."
             className="w-full min-w-0 bg-transparent text-[13px] outline-none"
           />
+          <button
+            type="button"
+            onClick={() => setCameraTarget('search')}
+            aria-label="مسح باركود الصنف بالكاميرا"
+            title="مسح باركود بالكاميرا"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA] hover:bg-[#E2E6FF] active:scale-95 transition-all"
+          >
+            <Camera className="h-4 w-4" />
+          </button>
         </div>
         <button
           type="button"
@@ -526,8 +544,17 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                 value={form.barcode}
                 onChange={(e) => setForm({ ...form, barcode: e.target.value })}
                 placeholder="الباركود الرئيسي"
-                className="flex-1 min-w-[130px] w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] font-bold tabular-nums outline-none"
+                className="flex-1 min-w-[120px] w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] font-bold tabular-nums outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setCameraTarget('primary')}
+                className="h-10 px-2.5 rounded-xl bg-[#633BFA] text-white text-[11px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap active:scale-95 transition-all"
+                title="تصوير ومسح باركود المنتج بالكاميرا"
+              >
+                <Camera className="h-3.5 w-3.5 shrink-0" />
+                <span>مسح</span>
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -566,6 +593,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     placeholder="أدخل باركود إضافي..."
                     className="flex-1 min-w-0 w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setCameraTarget('extra')}
+                    aria-label="تصوير باركود إضافي بالكاميرا"
+                    className="h-9 px-2.5 rounded-lg bg-[#EEF0FF] text-[#633BFA] text-[11px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>مسح</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1152,13 +1188,14 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       {/* Printable Barcode Label Modal */}
       {showBarcodePreview && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setShowBarcodePreview(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[360px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[400px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3 overscroll-y-contain"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden shrink-0" />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">معاينة ملصق الباركود</h3>
               <button
@@ -1226,13 +1263,14 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       {/* Item Card Report Modal (تقرير بطاقة صنف) */}
       {showItemReport && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/50 backdrop-blur-[3px] p-0 sm:p-4"
           onClick={() => setShowItemReport(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3"
+            className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[24px] sm:rounded-[24px] bg-white p-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:pb-4 border border-[#E1E4FC] shadow-xl flex flex-col gap-3 overscroll-y-contain"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden shrink-0" />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14.5px] font-bold text-[#17182D] truncate">
                 تقرير بطاقة صنف: {form.name}
@@ -1285,6 +1323,34 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {cameraTarget && (
+        <CameraBarcodeModal
+          title={
+            cameraTarget === 'primary'
+              ? 'تصوير باركود المنتج الأساسي'
+              : cameraTarget === 'extra'
+              ? 'تصوير باركود إضافي للصنف'
+              : 'بحث بالباركود بالكاميرا'
+          }
+          onDetected={(scanned) => {
+            if (cameraTarget === 'primary') {
+              setForm((prev) => ({ ...prev, barcode: scanned }));
+            } else if (cameraTarget === 'extra') {
+              setForm((prev) => ({
+                ...prev,
+                extraBarcodes: prev.extraBarcodes.includes(scanned)
+                  ? prev.extraBarcodes
+                  : [...prev.extraBarcodes, scanned],
+              }));
+              setExtraBarcodeInput('');
+            } else {
+              setQuery(scanned);
+            }
+          }}
+          onClose={() => setCameraTarget(null)}
+        />
       )}
     </div>
   );

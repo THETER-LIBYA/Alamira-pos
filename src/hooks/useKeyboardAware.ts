@@ -21,8 +21,10 @@ export function useKeyboardAware() {
       const currentHeight = vv ? vv.height : window.innerHeight;
       updateBaselineIfExpanded();
 
-      // Detect virtual keyboard when viewport height drops significantly on mobile
+      // Detect actual soft keyboard shrinkage on mobile/tablet touch viewports
+      const isTouchViewport = window.innerWidth < 1024;
       const shrunk =
+        isTouchViewport &&
         baselineHeightRef.current > 450 &&
         currentHeight < baselineHeightRef.current * 0.76;
       setIsViewportShrunk(shrunk);
@@ -50,19 +52,21 @@ export function useKeyboardAware() {
       setIsInputFocused(true);
 
       const target = e.target;
-      // Wait for mobile keyboard animation & layout collapse, then ensure the field is visible
-      window.setTimeout(() => {
-        if (document.activeElement === target) {
-          const block = target.dataset.scrollBlock === 'start' ? 'start' : 'center';
-          const scrollTarget =
-            target.closest<HTMLElement>('[data-keyboard-anchor]') ?? target;
-          scrollTarget.scrollIntoView({
-            behavior: 'smooth',
-            block,
-            inline: 'nearest',
-          });
-        }
-      }, 160);
+      // Only auto-scroll gently on mobile when soft keyboard may obscure lower inputs
+      if (window.innerWidth < 1024) {
+        window.setTimeout(() => {
+          if (document.activeElement === target) {
+            const block = target.dataset.scrollBlock === 'start' ? 'nearest' : 'nearest';
+            const scrollTarget =
+              target.closest<HTMLElement>('[data-keyboard-anchor]') ?? target;
+            scrollTarget.scrollIntoView({
+              behavior: 'smooth',
+              block,
+              inline: 'nearest',
+            });
+          }
+        }, 180);
+      }
     };
 
     const handleFocusOut = () => {
@@ -93,7 +97,8 @@ export function useKeyboardAware() {
   }, []);
 
   return {
-    isKeyboardOpen: isInputFocused || isViewportShrunk,
+    // Only hide mobile bottom dock when a touch soft keyboard actually shrinks the viewport
+    isKeyboardOpen: isViewportShrunk,
     isInputFocused,
   };
 }

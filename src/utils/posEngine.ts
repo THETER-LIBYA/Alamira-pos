@@ -1650,6 +1650,7 @@ export function canAccessSection(settings: CashierSettings, section: AppSection)
   if (section === 'purchases_invoice') return settings.canManagePurchases !== false;
   if (
     section === 'inventory_cards' ||
+    section === 'inventory_stocktaking' ||
     section === 'inventory_initial' ||
     section === 'inventory_damaged' ||
     section === 'inventory_prices'

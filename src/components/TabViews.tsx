@@ -165,9 +165,9 @@ export const CustomersTabView: React.FC<{
   }, [statementCustomer, completedInvoices, vouchers, returns, taxEnabled]);
 
   return (
-    <div className="flex flex-col gap-3 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+    <div className="flex flex-col gap-3 px-3 sm:px-5 pt-3.5 pb-6 min-w-0 w-full">
       {/* Executive Customer Receivables Card */}
-      <div className="pos-gradient-total rounded-[22px] p-3.5 text-white pos-purple-shadow min-w-0">
+      <div className="pos-gradient-total rounded-2xl p-4 text-white pos-purple-shadow min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11.5px] text-[#DCD7FF] truncate">إجمالي ذمم العملاء (المستحق)</div>
@@ -284,9 +284,9 @@ export const CustomersTabView: React.FC<{
       )}
 
       {/* Customer Cards List */}
-      <div className="flex flex-col gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {filtered.length === 0 ? (
-          <div className="bg-white rounded-[20px] p-6 border border-[#E1E4FC] text-center text-[13px] text-[#8589B5]">
+          <div className="md:col-span-2 bg-white rounded-2xl p-6 border border-[#E2E5F8] text-center text-[13px] text-[#7C81AC]">
             {customers.length === 0
               ? 'لا يوجد عملاء مسجلون بعد — أضف عميلك الأول من زر "إضافة عميل"'
               : 'لا يوجد عملاء مطابقون للبحث'}
@@ -466,6 +466,7 @@ export const CustomersTabView: React.FC<{
             }}
             className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto overflow-x-hidden min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] p-4 flex flex-col gap-3 shadow-2xl"
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0] sm:hidden" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[15px] font-extrabold text-[#17182D] truncate min-w-0">
                 تحصيل دفعة نقدية — {collectTarget.name}
@@ -525,6 +526,9 @@ export const CustomersTabView: React.FC<{
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[430px] max-h-[88dvh] min-w-0 rounded-t-[26px] sm:rounded-[26px] bg-white border border-[#E1E4FC] flex flex-col overflow-hidden shadow-2xl"
           >
+            <div className="pt-2.5 sm:hidden" aria-hidden="true">
+              <div className="mx-auto h-1 w-10 rounded-full bg-[#D5D8F0]" />
+            </div>
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ECEEFF]">
               <div className="min-w-0 flex-1">
                 <h3 className="text-[15px] font-extrabold text-[#17182D] truncate">
@@ -678,6 +682,7 @@ export const InventoryTabView: React.FC<{
   onSelectForSale: (product: Product) => void;
   onGenerateMissingBarcodes?: () => number;
   onPrintBarcodeThermal?: (name: string, barcode: string, price: number) => void;
+  onOpenStocktaking?: () => void;
 }> = ({
   products,
   damagedRecords,
@@ -693,6 +698,7 @@ export const InventoryTabView: React.FC<{
   onSelectForSale,
   onGenerateMissingBarcodes,
   onPrintBarcodeThermal,
+  onOpenStocktaking,
 }) => {
   return (
     <ItemCardPanel
@@ -710,6 +716,7 @@ export const InventoryTabView: React.FC<{
       onSelectForSale={onSelectForSale}
       onGenerateMissingBarcodes={onGenerateMissingBarcodes}
       onPrintBarcodeThermal={onPrintBarcodeThermal}
+      onOpenStocktaking={onOpenStocktaking}
     />
   );
 };
@@ -803,9 +810,9 @@ export const ReportsTabView: React.FC<{
   const visibleTabsCount = 1 + (canViewProfits ? 1 : 0) + (canViewFinancials ? 1 : 0);
 
   return (
-    <div className="flex flex-col gap-3.5 px-3 sm:px-3.5 pt-3.5 pb-6 min-w-0 w-full">
+    <div className="flex flex-col gap-3.5 px-3 sm:px-5 pt-3.5 pb-6 min-w-0 w-full">
       {/* Executive Financial Summary Hero */}
-      <div className="pos-gradient-total rounded-[22px] p-4 text-white pos-purple-shadow min-w-0">
+      <div className="pos-gradient-total rounded-2xl p-4 text-white pos-purple-shadow min-w-0">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="text-[12px] text-[#DFDBFF]">صافي المبيعات المعتمدة</div>
@@ -894,9 +901,9 @@ export const ReportsTabView: React.FC<{
       {effectiveTab === 'sales' && (
         <>
           {/* Payment Method Breakdown */}
-          <div className="bg-white rounded-[20px] p-3.5 border border-[#E1E4FC] pos-card-shadow">
+          <div className="bg-white rounded-2xl p-3.5 border border-[#E2E5F8] pos-card-shadow">
             <h3 className="text-[14px] font-bold text-[#17182D] mb-2.5">توزيع طرق الدفع</h3>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
               {(Object.keys(PAYMENT_LABELS) as PaymentMethod[]).map((method) => (
                 <button
                   key={method}
@@ -1111,7 +1118,7 @@ export const ReportsTabView: React.FC<{
 
       {effectiveTab === 'purchases' && canViewFinancials && (
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div className="bg-white rounded-[20px] p-3 border border-[#E1E4FC] pos-card-shadow">
               <div className="text-[11px] text-[#8589B5] font-semibold">إجمالي المشتريات</div>
               <div className="mt-1 text-[17px] font-extrabold text-[#3155F5] tabular-nums">
