@@ -193,6 +193,11 @@ export default function App() {
     return 'reports';
   }, [activeSection]);
 
+  const cartItemsCount = useMemo(
+    () => state.activeInvoice.items.reduce((sum, item) => sum + item.quantity, 0),
+    [state.activeInvoice.items]
+  );
+
   const navigateWithPermission = (section: AppSection) => {
     if (!canAccessSection(state.settings, section)) {
       showToast('هذا القسم مقيد بصلاحيات الحساب الحالي', 'error');
@@ -291,11 +296,6 @@ export default function App() {
       </>
     );
   }
-
-  const cartItemsCount = useMemo(
-    () => state.activeInvoice.items.reduce((sum, item) => sum + item.quantity, 0),
-    [state.activeInvoice.items]
-  );
 
   return (
     <div dir="rtl" className="h-[100dvh] w-full overflow-hidden bg-[#EEF0FC] flex justify-center">
