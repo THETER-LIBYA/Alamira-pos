@@ -114,8 +114,14 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
   const [gateways, setGateways] = useState<ShopGatewayOption[]>(DEFAULT_GATEWAYS);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-  // Customer session (in-memory bearer + HttpOnly server cookie)
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  // Customer session (HttpOnly server cookie + sessionStorage tab fallback for MyPay redirects)
+  const [sessionToken, setSessionToken] = useState<string | null>(() => {
+    try {
+      return typeof window !== 'undefined' ? window.sessionStorage.getItem('alamira_shop_token') : null;
+    } catch {
+      return null;
+    }
+  });
   const [customer, setCustomer] = useState<ShopCustomerProfile | null>(null);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
@@ -273,13 +279,15 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
         const endpoint =
           kind === 'order' ? '/api/shop/orders/reconcile' : '/api/shop/wallet/reconcile';
         try {
+          const reconcileHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'AlamiraShop',
+          };
+          if (sessionToken) reconcileHeaders.Authorization = `Bearer ${sessionToken}`;
           const res = await fetch(endpoint, {
             method: 'POST',
             credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'AlamiraShop',
-            },
+            headers: reconcileHeaders,
             body: JSON.stringify({ custom, token }),
           });
           const result = (await res.json()) as { ok?: boolean; status?: string };
@@ -418,6 +426,11 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
     }
     setCustomer(null);
     setSessionToken(null);
+    try {
+      window.sessionStorage.removeItem('alamira_shop_token');
+    } catch {
+      // Ignore
+    }
     setWalletTransactions([]);
     setOrders([]);
     setWalletModalOpen(false);
@@ -1411,6 +1424,11 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
           initialMode={authModalOpen}
           onAuthenticated={({ sessionToken: tok, customer: c, walletTransactions: tx, orders: ord, isNew }) => {
             setSessionToken(tok);
+            try {
+              window.sessionStorage.setItem('alamira_shop_token', tok);
+            } catch {
+              // Ignore
+            }
             setCustomer(c);
             setWalletTransactions(tx);
             setOrders(ord);

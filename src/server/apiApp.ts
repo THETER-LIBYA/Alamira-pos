@@ -502,6 +502,18 @@ export function createPosExpressApp(): express.Express {
   const app = express();
 
   app.set('trust proxy', 1);
+  app.use((req, _res, next) => {
+    if (req.body !== undefined && req.readableEnded) {
+      (req as Request & { _body?: boolean })._body = true;
+      if (!(req as Request & { rawBody?: Buffer }).rawBody && typeof req.body === 'object') {
+        (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(
+          JSON.stringify(req.body),
+          'utf8'
+        );
+      }
+    }
+    next();
+  });
   app.use(
     express.json({
       limit: '5mb',

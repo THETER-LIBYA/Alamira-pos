@@ -11,6 +11,12 @@ try {
   console.error('Vercel API initialization failed:', initError);
 }
 
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
 export default function handler(req: Request, res: Response) {
   if (!app) {
     res.statusCode = 500;
