@@ -109,14 +109,20 @@ export const ShopAuthModal: React.FC<{
         },
         body: JSON.stringify({ phone: phone.trim() }),
       });
-      const data = (await res.json()) as {
+      const raw = await res.text();
+      let data: {
         ok?: boolean;
         message?: string;
         isExistingCustomer?: boolean;
         senderName?: string;
-      };
+      } = {};
+      try {
+        data = raw ? (JSON.parse(raw) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.ok) {
-        setError(data.message || 'تعذر إرسال رمز التحقق عبر رسالة نصية.');
+        setError(data.message || `تعذر إرسال رمز التحقق (${res.status}). يرجى المحاولة مرة أخرى.`);
         return;
       }
       setNeedsProfileInfo(mode === 'register' || !data.isExistingCustomer);
@@ -154,7 +160,8 @@ export const ShopAuthModal: React.FC<{
           isRegistration: needsProfileInfo,
         }),
       });
-      const data = (await res.json()) as {
+      const raw = await res.text();
+      let data: {
         ok?: boolean;
         message?: string;
         sessionToken?: string;
@@ -162,7 +169,12 @@ export const ShopAuthModal: React.FC<{
         walletTransactions?: WalletTransaction[];
         orders?: ShopOrder[];
         isNew?: boolean;
-      };
+      } = {};
+      try {
+        data = raw ? (JSON.parse(raw) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.ok || !data.customer || !data.sessionToken) {
         setError(data.message || 'رمز التحقق غير صحيح أو منتهي الصلاحية.');
         return;

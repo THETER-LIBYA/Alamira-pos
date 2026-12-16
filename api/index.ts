@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { createPosExpressApp } from '../server';
+import { createPosExpressApp } from '../src/server/apiApp';
 
 const app = createPosExpressApp();
 

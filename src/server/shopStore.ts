@@ -10,7 +10,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import type {
   CashierSettings,
   Customer,
@@ -30,9 +29,7 @@ import type {
 import { formatCurrentDate, formatCurrentTime, resolveProductPriceForQty, round2 } from '../utils/posEngine';
 import { formatLibyanLocalPhone, normalizeLibyanPhone } from './resalaClient';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '../..');
+const ROOT_DIR = process.cwd();
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DATA_DIR = IS_SERVERLESS
   ? path.join('/tmp', 'alamira-data')
