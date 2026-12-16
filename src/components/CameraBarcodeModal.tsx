@@ -55,6 +55,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const controlsRef = useRef<{ stop: () => void } | null>(null);
   const detectedOnceRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const [status, setStatus] = useState<'starting' | 'scanning' | 'error'>('starting');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -115,10 +116,14 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
       ) {
         setStatus('error');
         setErrorMsg(
-          'المتصفح الحالي لا يدعم البث المباشر للكاميرا هنا — يمكنك استخدام زر "التقاط صورة باركود" بالأسفل.'
+          'المتصفح لا يتيح البث المباشر هنا (قد يتطلب HTTPS أو فتح الرابط خارج نافذة المعاينة) — استخدم زر "التقاط صورة للباركود" بالأسفل.'
         );
         return;
       }
+
+      // Brief delay so Android releases any previously active camera track cleanly
+      await new Promise((r) => window.setTimeout(r, 120));
+      if (!mountedRef.current) return;
 
       try {
         const hints = new Map();
@@ -139,7 +144,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
           delayBetweenScanSuccess: 500,
         });
 
-        const constraints: MediaStreamConstraints = {
+        const primaryConstraints: MediaStreamConstraints = {
           audio: false,
           video: explicitDeviceId
             ? {
@@ -154,7 +159,31 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
               },
         };
 
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+        } catch (firstErr) {
+          const firstName = firstErr instanceof Error ? firstErr.name : '';
+          if (
+            firstName === 'OverconstrainedError' ||
+            firstName === 'NotFoundError' ||
+            firstName === 'ConstraintNotSatisfiedError'
+          ) {
+            // Fallback to basic rear/any camera constraints
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: explicitDeviceId ? { deviceId: explicitDeviceId } : true,
+            });
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (!mountedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
         streamRef.current = stream;
 
         const videoEl = videoRef.current;
@@ -165,13 +194,17 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
         videoEl.srcObject = stream;
         await videoEl.play().catch(() => {});
 
-        // Check torch capability
-        const [videoTrack] = stream.getVideoTracks();
-        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
-          const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
-            torch?: boolean;
-          };
-          setTorchSupported(Boolean(caps?.torch));
+        // Check torch capability safely
+        try {
+          const [videoTrack] = stream.getVideoTracks();
+          if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+            const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
+              torch?: boolean;
+            };
+            setTorchSupported(Boolean(caps?.torch));
+          }
+        } catch {
+          setTorchSupported(false);
         }
 
         // List available cameras for optional switch button
@@ -183,6 +216,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
           // Ignore enumerate failure
         }
 
+        if (!mountedRef.current) return;
         setStatus('scanning');
 
         const controls = await reader.decodeFromStream(
@@ -197,15 +231,35 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
         controlsRef.current = controls;
       } catch (err) {
         stopCamera();
+        if (!mountedRef.current) return;
         setStatus('error');
-        const msg = err instanceof Error ? err.message : '';
-        if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('notallowed')) {
+
+        const errName = err instanceof Error ? err.name : '';
+        const errMsg = (err instanceof Error ? err.message : '').toLowerCase();
+        const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+        if (
+          errName === 'NotAllowedError' ||
+          errName === 'PermissionDeniedError' ||
+          errMsg.includes('permission') ||
+          errMsg.includes('notallowed')
+        ) {
+          if (inIframe) {
+            setErrorMsg(
+              'نافذة المعاينة الحالية تمنع البث المباشر للكاميرا — افتح التطبيق في متصفح مستقل أو استخدم زر "التقاط صورة للباركود" بالأسفل.'
+            );
+          } else {
+            setErrorMsg(
+              'المتصفح حظر إذن الكاميرا لهذا الموقع: اضغط على علامة القفل 🔒 أو الإعدادات بجانب عنوان الموقع ثم اختر (السماح للكاميرا)، أو استخدم زر "التقاط صورة للباركود" بالأسفل.'
+            );
+          }
+        } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
           setErrorMsg(
-            'تم رفض إذن الكاميرا — اسمح للكاميرا من إعدادات المتصفح أو اضغط "التقاط صورة باركود" بالأسفل.'
+            'الكاميرا قيد الاستخدام حالياً من تطبيق آخر — أغلقه واضغط إعادة المحاولة، أو استخدم زر "التقاط صورة للباركود" بالأسفل.'
           );
         } else {
           setErrorMsg(
-            'تعذر تشغيل بث الكاميرا المباشر — جرب زر "التقاط صورة باركود" بالأسفل.'
+            'تعذر تشغيل بث الكاميرا المباشر — يمكنك التقاط صورة للباركود مباشرة عبر الزر بالأسفل.'
           );
         }
       }
@@ -214,8 +268,10 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
   );
 
   useEffect(() => {
+    mountedRef.current = true;
     void startScanner(selectedDeviceId);
     return () => {
+      mountedRef.current = false;
       stopCamera();
     };
   }, [selectedDeviceId, startScanner, stopCamera]);
@@ -357,15 +413,15 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
             )}
 
             {status === 'error' && (
-              <div className="p-5 text-center flex flex-col items-center gap-2 text-white">
+              <div className="p-5 text-center flex flex-col items-center gap-2.5 text-white">
                 <Camera className="h-9 w-9 text-[#F59A27]" />
-                <p className="text-[12px] text-[#D7D9FA] leading-relaxed">
+                <p className="text-[11.5px] sm:text-[12px] text-[#D7D9FA] leading-relaxed">
                   {errorMsg || 'تعذر فتح البث المباشر للكاميرا'}
                 </p>
                 <button
                   type="button"
                   onClick={() => void startScanner(selectedDeviceId)}
-                  className="mt-1 h-9 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11.5px] font-bold flex items-center gap-1.5"
+                  className="mt-0.5 h-9 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11.5px] font-bold flex items-center gap-1.5"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>إعادة المحاولة</span>
@@ -426,7 +482,11 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
               type="button"
               disabled={photoBusy}
               onClick={() => fileInputRef.current?.click()}
-              className="flex-1 h-11 rounded-2xl bg-[#EEF0FF] border border-[#D4DAFC] text-[#3155F5] text-[12.5px] font-bold flex items-center justify-center gap-2 hover:bg-[#E4E8FF] disabled:opacity-60"
+              className={`flex-1 h-11 rounded-2xl text-[12.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-all ${
+                status === 'error'
+                  ? 'pos-gradient-primary pos-purple-shadow text-white'
+                  : 'bg-[#EEF0FF] border border-[#D4DAFC] text-[#3155F5] hover:bg-[#E4E8FF]'
+              }`}
             >
               <ImagePlus className="h-4 w-4" />
               <span>{photoBusy ? 'جاري قراءة الصورة...' : 'التقاط صورة للباركود / اختيار صورة'}</span>

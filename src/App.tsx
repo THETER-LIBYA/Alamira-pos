@@ -57,6 +57,7 @@ export default function App() {
     state,
     selectedProduct,
     selectedQty,
+    stagedPrice,
     setSelectedQty,
     totals,
     financialSummary,
@@ -76,6 +77,7 @@ export default function App() {
     toast,
     showToast,
     selectProduct,
+    clearSelectedProduct,
     addProductToInvoice,
     handleBarcodeMatch,
     updateInvoiceItemQuantity,
@@ -378,9 +380,11 @@ export default function App() {
               products={state.products}
               selectedProduct={selectedProduct}
               selectedQty={selectedQty}
+              stagedPrice={stagedPrice}
               settings={state.settings}
               onChangeSelectedQty={setSelectedQty}
               onSelectProduct={selectProduct}
+              onClearSelectedProduct={clearSelectedProduct}
               onAddProductToInvoice={addProductToInvoice}
               onBarcodeScan={handleBarcodeMatch}
               onUpdateRowQty={updateInvoiceItemQuantity}
@@ -496,7 +500,6 @@ export default function App() {
                 onNavigate={handleSidebarSelect}
                 onToggleShortcut={toggleProductShortcut}
                 onAddShortcutToInvoice={(product) => {
-                  selectProduct(product);
                   addProductToInvoice(product, 1);
                   setActiveSection('sales_invoice');
                 }}
@@ -604,6 +607,7 @@ export default function App() {
             products={state.products}
             externalScannerName={hardware.externalScannerName}
             onScanCode={handleBarcodeMatch}
+            onStageProduct={selectProduct}
             onOpenHardware={() => setModal({ type: 'hardware' })}
             onClose={() => setModal(null)}
           />

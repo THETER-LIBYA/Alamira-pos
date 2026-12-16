@@ -4,6 +4,7 @@ import {
   BadgePercent,
   Banknote,
   Calendar,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatMoney } from '../hooks/usePosStore';
+import { resolveProductPriceForQty } from '../utils/posEngine';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
 import {
   CashierSettings,
   Invoice,
@@ -42,11 +45,13 @@ interface SalesScreenProps {
   invoice: Invoice;
   totals: InvoiceTotals;
   products: Product[];
-  selectedProduct: Product;
+  selectedProduct: Product | null;
   selectedQty: number;
+  stagedPrice?: number | null;
   settings: CashierSettings;
   onChangeSelectedQty: (qty: number) => void;
   onSelectProduct: (product: Product) => void;
+  onClearSelectedProduct: () => void;
   onAddProductToInvoice: (product: Product, qty: number) => void;
   onBarcodeScan?: (code: string) => boolean;
   onUpdateRowQty: (rowId: string, qty: number) => void;
@@ -78,9 +83,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   products,
   selectedProduct,
   selectedQty,
+  stagedPrice = null,
   settings,
   onChangeSelectedQty,
   onSelectProduct,
+  onClearSelectedProduct,
   onAddProductToInvoice,
   onUpdateRowQty,
   onRemoveRow,
@@ -99,6 +106,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [cameraSearchOpen, setCameraSearchOpen] = useState(false);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [paymentMenuOpen, setPaymentMenuOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -139,20 +147,19 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       const q = searchQuery.trim().toLowerCase();
       const exactBarcode = products.find(
         (p) =>
-          p.barcode.toLowerCase() === q ||
-          p.sku.toLowerCase() === q ||
-          (p.extraBarcodes ?? []).some((b) => b.toLowerCase() === q)
+          !p.hidden &&
+          (p.barcode.toLowerCase() === q ||
+            p.sku.toLowerCase() === q ||
+            (p.extraBarcodes ?? []).some((b) => b.toLowerCase() === q))
       );
       if (exactBarcode) {
         onSelectProduct(exactBarcode);
-        onAddProductToInvoice(exactBarcode, 1);
         setSearchQuery('');
         setSearchFocused(false);
         return;
       }
       if (searchResults.length === 1) {
         onSelectProduct(searchResults[0]);
-        onAddProductToInvoice(searchResults[0], 1);
         setSearchQuery('');
         setSearchFocused(false);
       }
@@ -160,7 +167,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   };
 
   const stockTone =
-    selectedProduct.stock <= 0
+    !selectedProduct || selectedProduct.stock <= 0
       ? {
           bg: 'bg-[#FEECEC]',
           text: 'text-[#ED4545]',
@@ -182,6 +189,13 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         };
 
   const StockIcon = stockTone.icon;
+  const effectiveStagedPrice = selectedProduct
+    ? stagedPrice ?? resolveProductPriceForQty(selectedProduct, selectedQty)
+    : 0;
+  const isCustomStagedPrice =
+    Boolean(selectedProduct) &&
+    stagedPrice !== null &&
+    Math.abs(stagedPrice - (selectedProduct?.price ?? 0)) > 0.001;
   const totalUnits = invoice.items.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
@@ -340,12 +354,22 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                     </button>
                   )
                 )}
+                <button
+                  type="button"
+                  onClick={() => setCameraSearchOpen(true)}
+                  aria-label="البحث بتصوير الباركود بالكاميرا"
+                  title="تصوير باركود المنتج"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#633BFA] hover:bg-[#E2E6FF] active:scale-95 transition-all"
+                >
+                  <Camera className="h-4 w-4 stroke-[2.1]" />
+                </button>
               </div>
 
               <button
                 type="button"
                 onClick={onOpenBarcodeModal}
-                aria-label="مسح الباركود"
+                aria-label="ماسح الباركود السريع"
+                title="ماسح الباركود السريع"
                 className="pos-gradient-invoice pos-purple-shadow flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white active:scale-95 transition-transform"
               >
                 <ScanBarcode className="h-5.5 w-5.5 stroke-[2]" />
@@ -409,7 +433,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            onSelectProduct(item);
                             onAddProductToInvoice(item, 1);
                             setSearchQuery('');
                             setSearchFocused(false);
@@ -438,10 +461,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   <button
                     key={sp.id}
                     type="button"
-                    onClick={() => {
-                      onSelectProduct(sp);
-                      onAddProductToInvoice(sp, 1);
-                    }}
+                    onClick={() => onAddProductToInvoice(sp, 1)}
                     className="shrink-0 h-8 rounded-xl bg-white border border-[#E2E5F8] px-2.5 text-[11.5px] font-bold text-[#17182D] hover:border-[#633BFA] hover:text-[#633BFA] active:scale-95 transition-all flex items-center gap-1.5"
                   >
                     <span className="max-w-[130px] truncate">{sp.name}</span>
@@ -454,115 +474,140 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             </section>
           )}
 
-          {/* 4. Selected Item Card (Uncluttered layout giving product title full readability) */}
-          <section aria-label="الصنف المحدد">
-            <div className="bg-white rounded-2xl p-2.5 border border-[#E2E5F8] pos-card-shadow flex flex-col gap-2 min-w-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-12 w-12 shrink-0 rounded-xl bg-[#F4F5FF] border border-[#E6E8FC] overflow-hidden flex items-center justify-center">
-                  {selectedProduct.image ? (
-                    <img
-                      src={selectedProduct.image}
-                      alt={selectedProduct.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+          {/* 4. Selected Item Staging Card (Appears ONLY when a product is picked from search/barcode) */}
+          {selectedProduct && (
+            <section aria-label="الصنف المحدد">
+              <div className="bg-white rounded-2xl p-2.5 border border-[#C9C4FA] pos-card-shadow flex flex-col gap-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="h-12 w-12 shrink-0 rounded-xl bg-[#F4F5FF] border border-[#E6E8FC] overflow-hidden flex items-center justify-center">
+                    {selectedProduct.image ? (
+                      <img
+                        src={selectedProduct.image}
+                        alt={selectedProduct.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Package className="h-6 w-6 text-[#633BFA]" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <h2 className="text-[13.5px] font-extrabold text-[#17182D] leading-snug line-clamp-1">
+                      {selectedProduct.name}
+                    </h2>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#7C81AC] truncate">
+                      <span>{selectedProduct.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{selectedProduct.sku}</span>
+                    </div>
+                  </div>
+
+                  {/* Stock Status Badge */}
+                  <div
+                    className={`${stockTone.bg} rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 shrink-0`}
+                  >
+                    <StockIcon className={`h-3.5 w-3.5 ${stockTone.text} shrink-0`} />
+                    <div className="text-right">
+                      <div className={`text-[10px] font-bold leading-none ${stockTone.text}`}>
+                        {stockTone.label}
+                      </div>
+                      <div className="text-[12.5px] font-extrabold text-[#17182D] tabular-nums leading-tight mt-0.5">
+                        {selectedProduct.stock}{' '}
+                        <span className="text-[9.5px] font-medium text-[#5A6275]">متاح</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onClearSelectedProduct}
+                    aria-label="إلغاء تحديد الصنف"
+                    title="إلغاء التحديد"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5F6FF] text-[#7C81AC] hover:bg-[#FEECEC] hover:text-[#ED4545] transition-colors"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Price & Quick Qty/Add Bar */}
+                <div className="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1fr)_minmax(0,1.05fr)] gap-1.5 items-center pt-1.5 border-t border-[#F2F3FB]">
+                  {/* Price Trigger */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenPriceModal({
+                        type: 'product',
+                        product: { ...selectedProduct, price: effectiveStagedPrice },
+                      })
+                    }
+                    disabled={!settings.allowPriceOverride}
+                    title={settings.allowPriceOverride ? 'اضغط لتعديل السعر لهذه الفاتورة' : 'السعر'}
+                    className={`h-10 rounded-xl border px-2 flex flex-col items-center justify-center group disabled:opacity-60 min-w-0 transition-colors ${
+                      isCustomStagedPrice
+                        ? 'bg-[#EEF9F1] border-[#9ADBB1]'
+                        : 'bg-[#F6F7FF] border-[#E2E5F8]'
+                    }`}
+                  >
+                    <span className="text-[9.5px] font-semibold text-[#7C81AC] leading-none flex items-center gap-1">
+                      <Tag className={`h-2.5 w-2.5 ${isCustomStagedPrice ? 'text-[#159447]' : 'text-[#3155F5]'}`} />
+                      <span>{isCustomStagedPrice ? 'سعر خاص' : 'السعر'}</span>
+                    </span>
+                    <span
+                      className={`text-[12.5px] font-extrabold tabular-nums leading-tight mt-0.5 truncate max-w-full group-hover:underline ${
+                        isCustomStagedPrice ? 'text-[#159447]' : 'text-[#3155F5]'
+                      }`}
+                    >
+                      {formatMoney(effectiveStagedPrice)} د.ل
+                    </span>
+                  </button>
+
+                  {/* Quantity Stepper */}
+                  <div className="bg-[#F6F7FF] h-10 rounded-xl px-1.5 border border-[#E2E5F8] flex items-center justify-between gap-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onChangeSelectedQty(selectedQty + 1)}
+                      aria-label="زيادة الكمية"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#3155F5] shadow-xs hover:bg-[#ECEEFF] active:scale-95 transition-all"
+                    >
+                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </button>
+
+                    <input
+                      type="number"
+                      min={1}
+                      value={selectedQty}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        onChangeSelectedQty(Number.isNaN(val) || val < 1 ? 1 : val);
+                      }}
+                      aria-label="الكمية المراد إضافتها"
+                      className="w-9 min-w-0 bg-transparent text-center text-[14.5px] font-extrabold text-[#17182D] tabular-nums outline-none"
                     />
-                  ) : (
-                    <Package className="h-6 w-6 text-[#633BFA]" />
-                  )}
-                </div>
 
-                <div className="flex-1 min-w-0">
-                  <h2 className="text-[13.5px] font-extrabold text-[#17182D] leading-snug line-clamp-1">
-                    {selectedProduct.name}
-                  </h2>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#7C81AC] truncate">
-                    <span>{selectedProduct.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">{selectedProduct.sku}</span>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSelectedQty(Math.max(1, selectedQty - 1))}
+                      aria-label="إنقاص الكمية"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#3155F5] shadow-xs hover:bg-[#ECEEFF] active:scale-95 transition-all"
+                    >
+                      <Minus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </button>
                   </div>
-                </div>
 
-                {/* Stock Status Badge */}
-                <div
-                  className={`${stockTone.bg} rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 shrink-0`}
-                >
-                  <StockIcon className={`h-3.5 w-3.5 ${stockTone.text} shrink-0`} />
-                  <div className="text-right">
-                    <div className={`text-[10px] font-bold leading-none ${stockTone.text}`}>
-                      {stockTone.label}
-                    </div>
-                    <div className="text-[12.5px] font-extrabold text-[#17182D] tabular-nums leading-tight mt-0.5">
-                      {selectedProduct.stock} <span className="text-[9.5px] font-medium text-[#5A6275]">متاح</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Price & Quick Qty/Add Bar */}
-              <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.05fr)] gap-1.5 items-center pt-1.5 border-t border-[#F2F3FB]">
-                {/* Price Trigger */}
-                <button
-                  type="button"
-                  onClick={() => onOpenPriceModal({ type: 'product', product: selectedProduct })}
-                  disabled={!settings.allowPriceOverride || selectedProduct.id === 'empty'}
-                  title={settings.allowPriceOverride ? 'اضغط لتعديل السعر' : 'السعر'}
-                  className="h-10 rounded-xl bg-[#F6F7FF] border border-[#E2E5F8] px-2 flex flex-col items-center justify-center group disabled:opacity-60 min-w-0"
-                >
-                  <span className="text-[9.5px] font-semibold text-[#7C81AC] leading-none flex items-center gap-1">
-                    <Tag className="h-2.5 w-2.5 text-[#3155F5]" />
-                    <span>السعر</span>
-                  </span>
-                  <span className="text-[12.5px] font-extrabold text-[#3155F5] tabular-nums leading-tight mt-0.5 truncate max-w-full group-hover:underline">
-                    {formatMoney(selectedProduct.price)} د.ل
-                  </span>
-                </button>
-
-                {/* Quantity Stepper */}
-                <div className="bg-[#F6F7FF] h-10 rounded-xl px-1.5 border border-[#E2E5F8] flex items-center justify-between gap-1 min-w-0">
+                  {/* Add Button */}
                   <button
                     type="button"
-                    onClick={() => onChangeSelectedQty(selectedQty + 1)}
-                    aria-label="زيادة الكمية"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#3155F5] shadow-xs hover:bg-[#ECEEFF] active:scale-95 transition-all"
+                    onClick={() => onAddProductToInvoice(selectedProduct, selectedQty)}
+                    className="pos-gradient-primary pos-purple-shadow h-10 rounded-xl px-3 text-white flex items-center justify-center gap-1.5 font-bold text-[13.5px] active:scale-[0.98] transition-transform min-w-0"
                   >
-                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                  </button>
-
-                  <input
-                    type="number"
-                    min={1}
-                    value={selectedQty}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      onChangeSelectedQty(Number.isNaN(val) || val < 1 ? 1 : val);
-                    }}
-                    aria-label="الكمية المراد إضافتها"
-                    className="w-9 min-w-0 bg-transparent text-center text-[14.5px] font-extrabold text-[#17182D] tabular-nums outline-none"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => onChangeSelectedQty(Math.max(1, selectedQty - 1))}
-                    aria-label="إنقاص الكمية"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#3155F5] shadow-xs hover:bg-[#ECEEFF] active:scale-95 transition-all"
-                  >
-                    <Minus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    <ShoppingCart className="h-4 w-4 stroke-[2.2] shrink-0" />
+                    <span className="truncate">إضافة</span>
                   </button>
                 </div>
-
-                {/* Add Button */}
-                <button
-                  type="button"
-                  disabled={selectedProduct.id === 'empty'}
-                  onClick={() => onAddProductToInvoice(selectedProduct, selectedQty)}
-                  className="pos-gradient-primary pos-purple-shadow h-10 rounded-xl px-3 text-white flex items-center justify-center gap-1.5 font-bold text-[13.5px] active:scale-[0.98] transition-transform disabled:opacity-50 min-w-0"
-                >
-                  <ShoppingCart className="h-4 w-4 stroke-[2.2] shrink-0" />
-                  <span className="truncate">إضافة</span>
-                </button>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
         </div>
 
         {/* LEFT COLUMN (Live Invoice Table, Totals, Payment Strip, 5 Actions) */}
@@ -613,16 +658,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                               {idx + 1}
                             </td>
                             <td className="py-2.5 px-2 text-[12.5px] font-bold text-[#17182D]">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const found = products.find((p) => p.id === row.productId);
-                                  if (found) onSelectProduct(found);
-                                }}
-                                className="text-right hover:text-[#633BFA] transition-colors line-clamp-1"
-                              >
-                                {row.name}
-                              </button>
+                              <span className="line-clamp-1">{row.name}</span>
                             </td>
                             <td className="py-1.5 px-1 text-center">
                               {isEditingQty ? (
@@ -907,6 +943,18 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           </section>
         </div>
       </div>
+
+      {cameraSearchOpen && (
+        <CameraBarcodeModal
+          title="البحث بالباركود لتجهيز الصنف"
+          onDetected={(scanned) => {
+            setSearchQuery(scanned);
+            setSearchFocused(true);
+            setCameraSearchOpen(false);
+          }}
+          onClose={() => setCameraSearchOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -140,10 +140,9 @@ function loadInitialState(): PersistedState {
 
 export function usePosStore() {
   const [state, setState] = useState<PersistedState>(loadInitialState);
-  const [selectedProductId, setSelectedProductId] = useState<string>(
-    () => state.products[0]?.id ?? 'prod-1'
-  );
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedQty, setSelectedQty] = useState<number>(1);
+  const [stagedPrice, setStagedPrice] = useState<number | null>(null);
   const [toast, setToast] = useState<{
     id: number;
     message: string;
@@ -405,17 +404,9 @@ export function usePosStore() {
 
   const selectedProduct = useMemo(
     () =>
-      state.products.find((p) => p.id === selectedProductId) ??
-      state.products[0] ?? {
-        id: 'empty',
-        name: 'لا توجد أصناف',
-        category: 'عام',
-        sku: '-',
-        barcode: '-',
-        price: 0,
-        costPrice: 0,
-        stock: 0,
-      },
+      selectedProductId
+        ? state.products.find((p) => p.id === selectedProductId) ?? null
+        : null,
     [state.products, selectedProductId]
   );
 
@@ -440,18 +431,36 @@ export function usePosStore() {
   const financialSummary = useMemo(() => calculateFinancialSummary(state), [state]);
 
   const selectProduct = useCallback((product: Product) => {
+    if (!product || product.id === 'empty') return;
     setSelectedProductId(product.id);
     setSelectedQty(1);
+    setStagedPrice(null);
+  }, []);
+
+  const clearSelectedProduct = useCallback(() => {
+    setSelectedProductId('');
+    setSelectedQty(1);
+    setStagedPrice(null);
   }, []);
 
   const addProductToInvoice = useCallback(
-    (product: Product, qtyToAdd: number) => {
+    (product: Product, qtyToAdd: number, customUnitPrice?: number) => {
       if (qtyToAdd <= 0 || product.id === 'empty') return;
-      setState((prev) => engineAddProductToInvoice(prev, product, qtyToAdd));
+      const effectiveCustomPrice =
+        customUnitPrice !== undefined
+          ? customUnitPrice
+          : selectedProductId === product.id && stagedPrice !== null
+          ? stagedPrice
+          : undefined;
+      setState((prev) =>
+        engineAddProductToInvoice(prev, product, qtyToAdd, effectiveCustomPrice)
+      );
+      setSelectedProductId('');
       setSelectedQty(1);
+      setStagedPrice(null);
       showToast(`تمت إضافة "${product.name}" إلى الفاتورة`, 'success');
     },
-    [showToast]
+    [selectedProductId, stagedPrice, showToast]
   );
 
   const handleBarcodeMatch = useCallback(
@@ -465,14 +474,17 @@ export function usePosStore() {
           (p.extraBarcodes ?? []).some((eb) => eb.toLowerCase() === cleaned)
       );
       if (found) {
-        setSelectedProductId(found.id);
-        addProductToInvoice(found, 1);
+        setState((prev) => engineAddProductToInvoice(prev, found, 1));
+        setSelectedProductId('');
+        setSelectedQty(1);
+        setStagedPrice(null);
+        showToast(`تمت إضافة "${found.name}" إلى الفاتورة`, 'success');
         return true;
       }
       showToast(`لم يتم العثور على صنف بالباركود: ${code}`, 'error');
       return false;
     },
-    [state.products, addProductToInvoice, showToast]
+    [state.products, showToast]
   );
 
   const updateInvoiceItemQuantity = useCallback((rowId: string, newQty: number) => {
@@ -545,13 +557,8 @@ export function usePosStore() {
         showToast(`أقل سعر مسموح لهذا الصنف هو ${formatMoney(prod.minPrice)} د.ل`, 'error');
         return;
       }
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === productId ? { ...p, price: Number(newPrice.toFixed(2)) } : p
-        ),
-      }));
-      showToast('تم تحديث سعر الصنف', 'success');
+      setStagedPrice(Number(newPrice.toFixed(2)));
+      showToast('تم تعديل سعر الصنف لهذه الفاتورة — اضغط إضافة لإنزاله للجدول', 'success');
     },
     [state.settings.allowPriceOverride, state.products, showToast]
   );
@@ -569,7 +576,9 @@ export function usePosStore() {
       setState((prev) => {
         const next = engineDeleteProduct(prev, productId);
         if (selectedProductId === productId) {
-          setSelectedProductId(next.products[0]?.id ?? '');
+          setSelectedProductId('');
+          setSelectedQty(1);
+          setStagedPrice(null);
         }
         return next;
       });
@@ -773,6 +782,9 @@ export function usePosStore() {
         nextInvoiceSeq: seq + 1,
       };
     });
+    setSelectedProductId('');
+    setSelectedQty(1);
+    setStagedPrice(null);
     showToast('تم فتح فاتورة مبيعات جديدة', 'info');
   }, [showToast]);
 
@@ -786,6 +798,9 @@ export function usePosStore() {
       const latest = engineCompleteSale(prev);
       return latest.ok ? latest.nextState : prev;
     });
+    setSelectedProductId('');
+    setSelectedQty(1);
+    setStagedPrice(null);
     showToast(`تم إتمام البيع واعتماد الفاتورة ${res.finalizedInvoice.number}`, 'success');
     return res.finalizedInvoice;
   }, [state, showToast]);
@@ -1331,6 +1346,9 @@ export function usePosStore() {
         paidAmount: 0,
       },
     }));
+    setSelectedProductId('');
+    setSelectedQty(1);
+    setStagedPrice(null);
     showToast('تم تفريغ بنود الفاتورة الحالية', 'info');
   }, [showToast]);
 
@@ -1396,8 +1414,9 @@ export function usePosStore() {
       const clean = engineStartFromZero(latestStateRef.current, options);
       skipNextSyncRef.current = true;
       lastNotifIdRef.current = clean.notifications[0]?.id ?? null;
-      setSelectedProductId(clean.products[0]?.id ?? '');
+      setSelectedProductId('');
       setSelectedQty(1);
+      setStagedPrice(null);
       setState(clean);
 
       if (isSupabaseConfigured) {
@@ -1439,8 +1458,9 @@ export function usePosStore() {
     const fresh = getDefaultSeedState();
     skipNextSyncRef.current = true;
     lastNotifIdRef.current = fresh.notifications[0]?.id ?? null;
-    setSelectedProductId(fresh.products[0]?.id ?? '');
+    setSelectedProductId('');
     setSelectedQty(1);
+    setStagedPrice(null);
     setState(fresh);
     if (isSupabaseConfigured) {
       setCloudStatus('syncing');
@@ -1463,6 +1483,7 @@ export function usePosStore() {
     state,
     selectedProduct,
     selectedQty,
+    stagedPrice,
     setSelectedQty,
     totals,
     financialSummary,
@@ -1482,6 +1503,7 @@ export function usePosStore() {
     toast,
     showToast,
     selectProduct,
+    clearSelectedProduct,
     addProductToInvoice,
     handleBarcodeMatch,
     updateInvoiceItemQuantity,

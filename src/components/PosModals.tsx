@@ -325,9 +325,10 @@ export const BarcodeModal: React.FC<{
   products: Product[];
   externalScannerName?: string | null;
   onScanCode: (code: string) => boolean;
+  onStageProduct?: (product: Product) => void;
   onOpenHardware?: () => void;
   onClose: () => void;
-}> = ({ products, externalScannerName, onScanCode, onOpenHardware, onClose }) => {
+}> = ({ products, externalScannerName, onScanCode, onStageProduct, onOpenHardware, onClose }) => {
   const [code, setCode] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
 
@@ -428,16 +429,30 @@ export const BarcodeModal: React.FC<{
                 متاح: {liveMatch.stock} · السعر: {formatMoney(liveMatch.price)} د.ل
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onScanCode(code);
-                onClose();
-              }}
-              className="rounded-xl bg-[#159447] px-3 py-1.5 text-[12px] font-bold text-white shrink-0"
-            >
-              إدراج الآن
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onStageProduct && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStageProduct(liveMatch);
+                    onClose();
+                  }}
+                  className="rounded-xl bg-white border border-[#159447]/35 px-2.5 py-1.5 text-[11.5px] font-bold text-[#159447]"
+                >
+                  تجهيز
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onScanCode(code);
+                  onClose();
+                }}
+                className="rounded-xl bg-[#159447] px-3 py-1.5 text-[12px] font-bold text-white"
+              >
+                إدراج الآن
+              </button>
+            </div>
           </div>
         )}
 
@@ -476,7 +491,22 @@ export const BarcodeModal: React.FC<{
           title="تصوير باركود المنتج للبيع"
           onDetected={(scanned) => {
             setCode(scanned);
+            const cleaned = scanned.trim().toLowerCase();
+            const matched = products.find(
+              (p) =>
+                !p.hidden &&
+                (p.barcode.toLowerCase() === cleaned ||
+                  p.sku.toLowerCase() === cleaned ||
+                  (p.extraBarcodes ?? []).some((eb) => eb.toLowerCase() === cleaned))
+            );
+            if (matched && onStageProduct) {
+              onStageProduct(matched);
+              setCameraOpen(false);
+              onClose();
+              return;
+            }
             if (onScanCode(scanned)) {
+              setCameraOpen(false);
               onClose();
             }
           }}
@@ -835,6 +865,12 @@ export const PriceEditModal: React.FC<{
             </div>
           </div>
         </div>
+
+        {target.type === 'product' && (
+          <div className="rounded-xl bg-[#F4F5FF] border border-[#E2E5F8] px-3 py-2 text-[11px] font-medium text-[#565A85]">
+            يُطبَّق هذا السعر على الفاتورة الحالية فقط دون تغيير سعر الصنف الأساسي في المخزون.
+          </div>
+        )}
 
         <div>
           <label className="block text-[12px] font-semibold text-[#565A85] mb-1">

@@ -361,9 +361,14 @@ export function createBlankInvoice(seq: number, taxRate: number): Invoice {
 export function engineAddProductToInvoice(
   state: PersistedState,
   product: Product,
-  qtyToAdd: number
+  qtyToAdd: number,
+  customUnitPrice?: number
 ): PersistedState {
   if (qtyToAdd <= 0 || product.id === 'empty') return state;
+
+  const hasCustomPrice =
+    typeof customUnitPrice === 'number' && Number.isFinite(customUnitPrice) && customUnitPrice >= 0;
+  const resolvedCustomPrice = hasCustomPrice ? round2(customUnitPrice) : undefined;
 
   const existingIdx = state.activeInvoice.items.findIndex(
     (item) => item.productId === product.id
@@ -377,7 +382,9 @@ export function engineAddProductToInvoice(
       ...updatedItems[existingIdx],
       quantity: nextQty,
       unitPrice:
-        product.priceTiers && product.priceTiers.length > 0
+        resolvedCustomPrice !== undefined
+          ? resolvedCustomPrice
+          : product.priceTiers && product.priceTiers.length > 0
           ? tierPrice
           : updatedItems[existingIdx].unitPrice,
     };
@@ -388,7 +395,7 @@ export function engineAddProductToInvoice(
       name: product.name,
       category: product.category,
       sku: product.sku,
-      unitPrice: resolveProductPriceForQty(product, qtyToAdd),
+      unitPrice: resolvedCustomPrice ?? resolveProductPriceForQty(product, qtyToAdd),
       costPrice: product.costPrice,
       quantity: qtyToAdd,
     });
