@@ -47,6 +47,7 @@ import {
   X,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallBanner';
+import { OnlineOrdersPanel } from './OnlineOrdersPanel';
 import { PurchaseInvoicePanel } from './PurchaseInvoicePanel';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
@@ -174,6 +175,8 @@ interface ErpModulesViewProps {
   onSignUpCloud?: (email: string, password: string) => Promise<boolean>;
   onSignOutCloud?: () => Promise<void>;
   onEndShiftAndLogout?: () => void;
+  onOpenShop?: () => void;
+  onReloadFromServerState?: () => Promise<void>;
 }
 
 const SectionBar: React.FC<{
@@ -301,6 +304,8 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
   onSignUpCloud,
   onSignOutCloud,
   onEndShiftAndLogout,
+  onOpenShop,
+  onReloadFromServerState,
 }) => {
   const isOnline = useOnlineStatus();
   const [notifPerm, setNotifPerm] = useState(() => getBrowserNotificationPermission());
@@ -727,6 +732,17 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
         onDeletePurchase={onDeletePurchase}
         onAddSupplier={onAddSupplier}
         onDeleteSupplier={onDeleteSupplier}
+      />
+    );
+  }
+
+  /* 3a. Online Storefront Orders & Resala SMS Panel */
+  if (section === 'online_orders') {
+    return (
+      <OnlineOrdersPanel
+        onBackToSales={onBackToSales}
+        onOpenShop={onOpenShop}
+        onReloadFromServerState={onReloadFromServerState}
       />
     );
   }

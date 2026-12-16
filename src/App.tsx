@@ -26,6 +26,7 @@ import {
   StoreMenuModal,
 } from './components/PosModals';
 import { SalesScreen } from './components/SalesScreen';
+import { ShopStorefront } from './components/ShopStorefront';
 import {
   CustomersTabView,
   InventoryTabView,
@@ -52,7 +53,38 @@ type ActiveModal =
   | { type: 'receipt'; invoice: Invoice }
   | { type: 'price'; target: { type: 'product'; product: Product } | { type: 'row'; row: InvoiceItem } };
 
+function normalizePathname(raw: string): string {
+  const cleaned = (raw || '/').replace(/\/+$/, '').toLowerCase();
+  return cleaned || '/';
+}
+
 export default function App() {
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/'
+  );
+
+  useEffect(() => {
+    const handlePop = () => setPathname(normalizePathname(window.location.pathname));
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
+
+  const navigatePath = (nextPath: string) => {
+    const normalizedNext = normalizePathname(nextPath);
+    if (typeof window !== 'undefined' && normalizePathname(window.location.pathname) !== normalizedNext) {
+      window.history.pushState({}, '', normalizedNext);
+      setPathname(normalizedNext);
+    }
+  };
+
+  if (pathname === '/shop' || pathname.startsWith('/shop/')) {
+    return <ShopStorefront onNavigatePos={() => navigatePath('/')} />;
+  }
+
+  return <PosWorkspace onOpenShop={() => navigatePath('/shop')} />;
+}
+
+function PosWorkspace({ onOpenShop }: { onOpenShop: () => void }) {
   const {
     state,
     selectedProduct,
@@ -70,6 +102,7 @@ export default function App() {
     cloudError,
     isSupabaseConfigured,
     supabaseUser,
+    reloadFromServerState,
     syncNow,
     signInCloud,
     signUpCloud,
@@ -155,6 +188,7 @@ export default function App() {
         s === 'sales_invoice' ||
         s === 'inventory_cards' ||
         s === 'inventory_stocktaking' ||
+        s === 'online_orders' ||
         s === 'reports' ||
         s === 'home' ||
         s === 'customers' ||
@@ -310,6 +344,7 @@ export default function App() {
           isOnline={isOnline}
           pendingOfflineSync={pendingOfflineSync}
           onSelectSection={handleSidebarSelect}
+          onOpenShop={onOpenShop}
           onEndShift={handleEndShiftAction}
           onSwitchUserSession={() => logoutSession('اختر المستخدم الجديد وأدخل رمز الدخول')}
           onLogoutSession={() => logoutSession()}
@@ -544,6 +579,8 @@ export default function App() {
                 onSignUpCloud={signUpCloud}
                 onSignOutCloud={signOutCloud}
                 onEndShiftAndLogout={endShiftAndLogout}
+                onOpenShop={onOpenShop}
+                onReloadFromServerState={reloadFromServerState}
               />
             )}
             </motion.div>
@@ -585,6 +622,7 @@ export default function App() {
           isOnline={isOnline}
           pendingOfflineSync={pendingOfflineSync}
           onSelectSection={handleSidebarSelect}
+          onOpenShop={onOpenShop}
           onEndShift={handleEndShiftAction}
           onSwitchUserSession={() => logoutSession('اختر المستخدم الجديد وأدخل رمز الدخول')}
           onLogoutSession={() => logoutSession()}

@@ -26,6 +26,7 @@ export type AppSection =
   | 'accounts_bank'
   | 'users'
   | 'reports'
+  | 'online_orders'
   | 'settings';
 
 export type DiscountType = 'fixed' | 'percent';
@@ -297,3 +298,119 @@ export interface InvoiceTotals {
   paidAmount: number;
   remainingAmount: number;
 }
+
+export type MyPayGatewayAlias =
+  | 'moamalat'
+  | 'masrafi-pay'
+  | 'yasr-pay'
+  | 'sahary-pay'
+  | 'edfali'
+  | 'sadad'
+  | 'mobicash';
+
+export type ShopOrderPaymentMethod = 'wallet' | 'mypay' | 'cod';
+export type ShopOrderPaymentStatus = 'paid' | 'unpaid' | 'awaiting_payment' | 'refunded';
+export type ShopOrderFulfillmentStatus =
+  | 'awaiting_payment'
+  | 'pending'
+  | 'preparing'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+
+export interface ShopProductDTO {
+  id: string;
+  name: string;
+  category: string;
+  company?: string;
+  itemType?: ProductItemType;
+  sku: string;
+  barcode: string;
+  price: number;
+  stock: number;
+  image?: string;
+  isShortcut?: boolean;
+  priceTiers?: PriceTier[];
+}
+
+export interface ShopStoreMeta {
+  storeName: string;
+  storeSubtitle: string;
+  storePhone: string;
+  storeAddress: string;
+  taxEnabled: boolean;
+  taxRate: number;
+}
+
+export interface ShopCustomerProfile {
+  id: string;
+  phone: string;
+  fullName: string;
+  city: string;
+  walletBalance: number;
+  createdAt: number;
+  lastLoginAt: number;
+}
+
+export interface WalletTransaction {
+  id: string;
+  customerId: string;
+  type: 'topup' | 'order_payment' | 'order_refund';
+  amount: number;
+  balanceAfter: number;
+  reference: string;
+  gateway?: MyPayGatewayAlias | 'wallet';
+  note: string;
+  createdAt: number;
+}
+
+export interface ShopOrderItem {
+  productId: string;
+  name: string;
+  category: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  image?: string;
+}
+
+export interface ShopOrder {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  city: string;
+  shippingAddress: string;
+  notes?: string;
+  items: ShopOrderItem[];
+  subtotal: number;
+  taxAmount: number;
+  grandTotal: number;
+  paymentMethod: ShopOrderPaymentMethod;
+  paymentStatus: ShopOrderPaymentStatus;
+  fulfillmentStatus: ShopOrderFulfillmentStatus;
+  gateway?: MyPayGatewayAlias;
+  mypayToken?: string;
+  mypayCustom?: string;
+  posInvoiceId?: string;
+  stockDeducted: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ResalaSentRecord {
+  id: string;
+  code: string;
+  region: string;
+  number: string;
+  content: string;
+  source: 'message' | 'pin' | string;
+  status: 'accepted' | 'sent' | 'delivered' | 'undelivered' | 'pending' | 'failed' | string;
+  pages: number;
+  env: string;
+  created_at: string;
+  updated_at: string;
+}
+

@@ -16,6 +16,7 @@ import {
   Database,
   FileCheck2,
   FilePlus2,
+  Globe,
   Home,
   Landmark,
   LayoutGrid,
@@ -27,6 +28,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Store,
   Tag,
   Undo2,
   UserCog,
@@ -45,6 +47,7 @@ interface ErpSidebarProps {
   isOnline?: boolean;
   pendingOfflineSync?: boolean;
   onSelectSection: (section: AppSection) => void;
+  onOpenShop?: () => void;
   onEndShift?: () => void;
   onSwitchUserSession?: () => void;
   onLogoutSession?: () => void;
@@ -93,6 +96,14 @@ const MENU_GROUPS: MenuGroup[] = [
       { id: 'sales_returns', label: 'فاتورة إرجاع مبيعات', icon: Undo2, iconColor: 'text-[#F59A27]' },
       { id: 'sales_proforma', label: 'فاتورة مبدئية', icon: ClipboardList, iconColor: 'text-[#633BFA]' },
     ],
+  },
+  {
+    id: 'online_orders',
+    label: 'طلبات المتجر الإلكتروني',
+    icon: Globe,
+    iconBg: 'bg-[#E9F7EE]',
+    iconColor: 'text-[#159447]',
+    directSection: 'online_orders',
   },
   {
     id: 'purchases',
@@ -176,6 +187,7 @@ const SidebarContent: React.FC<
   isOnline = true,
   pendingOfflineSync = false,
   onSelectSection,
+  onOpenShop,
   onEndShift,
   onSwitchUserSession,
   onLogoutSession,
@@ -446,6 +458,20 @@ const SidebarContent: React.FC<
         )}
 
         <PWAInstallButton variant="card" />
+
+        {onOpenShop && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose?.();
+              onOpenShop();
+            }}
+            className="w-full h-10 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12.5px] font-extrabold flex items-center justify-center gap-2 hover:bg-[#DCF4E5] transition-colors"
+          >
+            <Store className="h-4 w-4 shrink-0" />
+            <span className="truncate">فتح المتجر الإلكتروني (/shop)</span>
+          </button>
+        )}
 
         {activeSection !== 'sales_invoice' && (
           <button

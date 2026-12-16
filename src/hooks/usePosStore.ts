@@ -209,6 +209,11 @@ export function usePosStore() {
           setLastSyncedAt(Date.now());
           setCloudStatus('connected');
           setCloudError(null);
+          fetch('/api/pos/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(remoteState),
+          }).catch(() => {});
         })
         .catch((err) => {
           if (!active) return;
@@ -241,6 +246,11 @@ export function usePosStore() {
           });
           setLastSyncedAt(Date.now());
           setCloudStatus('connected');
+          fetch('/api/pos/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(remoteState),
+          }).catch(() => {});
         },
         () => latestStateRef.current
       );
@@ -309,6 +319,11 @@ export function usePosStore() {
             setLastSyncedAt(Date.now());
             setCloudStatus('connected');
             setCloudError(null);
+            fetch('/api/pos/state', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(state),
+            }).catch(() => {});
           })
           .catch((err) => {
             setPendingOfflineSync(true);
@@ -1352,6 +1367,31 @@ export function usePosStore() {
     showToast('تم تفريغ بنود الفاتورة الحالية', 'info');
   }, [showToast]);
 
+  const reloadFromServerState = useCallback(async () => {
+    if (isSupabaseConfigured) {
+      await hydrateFromSupabase(latestStateRef.current)
+        .then(({ state: remoteState }) => {
+          skipNextSyncRef.current = true;
+          prevSyncedStateRef.current = remoteState;
+          setState(remoteState);
+          setLastSyncedAt(Date.now());
+        })
+        .catch(() => {});
+      return;
+    }
+    try {
+      const res = await fetch('/api/pos/state');
+      if (!res.ok) return;
+      const serverData = (await res.json()) as Partial<PersistedState> | null;
+      if (!serverData || !Array.isArray(serverData.products)) return;
+      skipNextSyncRef.current = true;
+      setState((prev) => hydratePersistedState(prev, serverData));
+      setLastSyncedAt(Date.now());
+    } catch {
+      // Ignore network errors while offline
+    }
+  }, []);
+
   const syncNow = useCallback(async () => {
     if (!isSupabaseConfigured) {
       showToast('قم بإضافة مفاتيح Supabase في إعدادات البيئة (Vercel / .env) لتفعيل المزامنة السحابية', 'info');
@@ -1496,6 +1536,7 @@ export function usePosStore() {
     cloudError,
     isSupabaseConfigured,
     supabaseUser,
+    reloadFromServerState,
     syncNow,
     signInCloud,
     signUpCloud,

@@ -9,6 +9,7 @@ import {
   CreditCard,
   FilePlus2,
   FileText,
+  Globe,
   Lock,
   PackageX,
   Printer,
@@ -104,6 +105,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       label: 'فاتورة مبيعات',
       icon: ShoppingCart,
       color: 'text-[#633BFA] bg-[#F3EFFF]',
+    },
+    {
+      id: 'online_orders' as AppSection,
+      label: 'طلبات المتجر',
+      icon: Globe,
+      color: 'text-[#159447] bg-[#E9F7EE]',
     },
     {
       id: 'inventory_stocktaking' as AppSection,

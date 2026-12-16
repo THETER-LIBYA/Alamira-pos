@@ -342,3 +342,85 @@ BEGIN
     END;
   END LOOP;
 END $$;
+
+-- ============================================================================
+-- جداول المتجر الإلكتروني (/shop) ومحفظة الزبائن وبوابة MyPay
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.shop_customers (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  id TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT 'طرابلس',
+  wallet_balance NUMERIC NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  last_login_at BIGINT NOT NULL,
+  PRIMARY KEY (store_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.shop_wallet_transactions (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  amount NUMERIC NOT NULL,
+  balance_after NUMERIC NOT NULL,
+  reference TEXT NOT NULL,
+  gateway TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (store_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.shop_orders (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  id TEXT NOT NULL,
+  order_number TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  city TEXT NOT NULL,
+  shipping_address TEXT NOT NULL,
+  notes TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal NUMERIC NOT NULL DEFAULT 0,
+  tax_amount NUMERIC NOT NULL DEFAULT 0,
+  grand_total NUMERIC NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL,
+  payment_status TEXT NOT NULL,
+  fulfillment_status TEXT NOT NULL,
+  gateway TEXT,
+  mypay_token TEXT,
+  mypay_custom TEXT,
+  pos_invoice_id TEXT,
+  stock_deducted BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY (store_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_shop_customers_phone ON public.shop_customers (store_id, phone);
+CREATE INDEX IF NOT EXISTS idx_shop_wallet_tx_customer ON public.shop_wallet_transactions (store_id, customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shop_orders_customer ON public.shop_orders (store_id, customer_id, created_at DESC);
+
+ALTER TABLE public.shop_customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_wallet_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_orders ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'shop_customers',
+    'shop_wallet_transactions',
+    'shop_orders'
+  ] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS "allow_store_access_%I" ON public.%I', tbl, tbl);
+    EXECUTE format(
+      'CREATE POLICY "allow_store_access_%I" ON public.%I FOR ALL USING (store_id IS NOT NULL AND length(store_id) > 0) WITH CHECK (store_id IS NOT NULL AND length(store_id) > 0)',
+      tbl,
+      tbl
+    );
+  END LOOP;
+END $$;

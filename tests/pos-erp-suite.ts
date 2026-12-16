@@ -50,10 +50,28 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from '../src/utils/supabaseClient';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   mapStateToSupabaseRows,
   mapSupabaseRowsToState,
 } from '../src/utils/supabaseSync';
+import {
+  mapResalaErrorToArabic,
+  normalizeLibyanPhone,
+} from '../src/server/resalaClient';
+import { verifyMyPayWebhookSignature } from '../src/server/mypayClient';
+import {
+  buildPublicShopCatalog,
+  createPendingTopup,
+  placeShopOrder,
+  saveOtpChallenge,
+  settleWalletTopupIdempotent,
+  updateShopOrderStatusByPos,
+  upsertShopCustomerAndLinkPos,
+  verifyOtpChallenge,
+} from '../src/server/shopStore';
 
 interface TestResult {
   name: string;
@@ -1492,6 +1510,138 @@ async function main() {
     assertClose(finalSum.inventoryValuation, 1500, 'clean lifecycle inventoryValuation');
     // Net Profit: 2000 sales - 1200 cogs - 100 expense - 300 damaged = 400
     assertClose(finalSum.netProfit, 400, 'clean lifecycle netProfit');
+  });
+
+  /* ============================================================================
+   * 20. Resala Libyan Phone Validation & Error Mapping
+   * ============================================================================ */
+  await runTest('20. التحقق من أرقام الهاتف الليبية (Resala) وتصنيف الأخطاء عبر type', () => {
+    assert.equal(normalizeLibyanPhone('0912345678'), '218912345678');
+    assert.equal(normalizeLibyanPhone('092-765-4321'), '218927654321');
+    assert.equal(normalizeLibyanPhone('218931112233'), '218931112233');
+    assert.equal(normalizeLibyanPhone('00218940001122'), '218940001122');
+    assert.equal(normalizeLibyanPhone('0951234567'), null);
+    assert.equal(normalizeLibyanPhone('091123'), null);
+
+    const errMsg = mapResalaErrorToArabic({
+      status: 400,
+      type: 'InsufficientCredit',
+      message: 'English fallback text must not be depended upon',
+    });
+    assert.ok(errMsg.includes('رصيد'));
+
+    const valErr = mapResalaErrorToArabic({
+      status: 422,
+      type: 'InputValidation',
+      message: 'Validation failed',
+      errors: { phone: ['رقم الهاتف غير مدعوم'] },
+    });
+    assert.equal(valErr, 'رقم الهاتف غير مدعوم');
+  });
+
+  /* ============================================================================
+   * 21. MyPay HMAC-SHA256 Webhook Signature Verification
+   * ============================================================================ */
+  await runTest('21. التحقق التشفيري من توقيع Webhook لبوابة MyPay (X-MyPay-Signature)', () => {
+    const secret = 'test_webhook_secret_key_2026';
+    const rawBody = Buffer.from(
+      JSON.stringify({ event: 'payment.success', status: 'success', custom: 'TOPUP-1', token: 'tok_1' }),
+      'utf8'
+    );
+    const validSig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+
+    assert.equal(verifyMyPayWebhookSignature(rawBody, validSig, secret), true);
+    assert.equal(verifyMyPayWebhookSignature(rawBody, 'deadbeef'.repeat(8), secret), false);
+    assert.equal(
+      verifyMyPayWebhookSignature(Buffer.from('tampered', 'utf8'), validSig, secret),
+      false
+    );
+  });
+
+  /* ============================================================================
+   * 22. Storefront Catalog, OTP, Wallet Idempotency & POS Inventory Sync
+   * ============================================================================ */
+  await runTest('22. تكامل المتجر الإلكتروني والمحفظة وخصم المخزون الفوري في المنظومة', () => {
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadExisting = fs.existsSync(shopDbPath);
+    const backupContent = hadExisting ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    try {
+      const posBridge = { ...cloneSeed(), updatedAt: Date.now() };
+      const catalog = buildPublicShopCatalog(posBridge);
+      assert.ok(catalog.products.length > 0);
+      // Ensure sensitive internal cost fields are stripped from public storefront DTO
+      const firstDto = catalog.products[0] as unknown as Record<string, unknown>;
+      assert.equal(firstDto.costPrice, undefined);
+      assert.equal(firstDto.wholesalePrice, undefined);
+      assert.equal(firstDto.minPrice, undefined);
+
+      // OTP challenge + verification
+      const phone = '218915556677';
+      saveOtpChallenge(phone, '482913', 'pin-test-1');
+      assert.equal(verifyOtpChallenge(phone, '000000').ok, false);
+      assert.equal(verifyOtpChallenge(phone, '482913').ok, true);
+
+      // Customer upsert + POS customer linking
+      const upserted = upsertShopCustomerAndLinkPos(phone, posBridge, {
+        fullName: 'زبون اختبار متجر',
+        city: 'طرابلس',
+        isRegistration: true,
+      });
+      assert.equal(upserted.ok, true);
+      if (!upserted.ok) return;
+      assert.ok(posBridge.customers.some((c) => c.phone === '0915556677'));
+
+      // Wallet top-up + idempotent settlement (must not double-credit on repeat)
+      const topup = createPendingTopup(upserted.customer, 500, 'moamalat', 'sandbox');
+      const settle1 = settleWalletTopupIdempotent({ custom: topup.custom }, 'success', {
+        trxRef: 'TRX-1',
+      });
+      assert.equal(settle1.newlyCredited, true);
+      assertClose(settle1.balanceAfter ?? 0, 500, 'wallet balance after first settle');
+
+      const settle2 = settleWalletTopupIdempotent({ custom: topup.custom }, 'success', {
+        trxRef: 'TRX-1',
+      });
+      assert.equal(settle2.newlyCredited, false);
+      assertClose(settle2.balanceAfter ?? 0, 500, 'wallet balance idempotent repeat');
+
+      // Place wallet order -> deducts POS stock, creates POS invoice & notification
+      const targetProd = posBridge.products[0];
+      const stockBefore = targetProd.stock;
+      const invoicesBefore = posBridge.completedInvoices.length;
+
+      const orderRes = placeShopOrder(
+        upserted.customer.id,
+        {
+          items: [{ productId: targetProd.id, quantity: 2 }],
+          paymentMethod: 'wallet',
+          city: 'طرابلس',
+          shippingAddress: 'حي الأندلس',
+        },
+        posBridge
+      );
+      assert.equal(orderRes.ok, true);
+      if (!orderRes.ok) return;
+
+      assert.equal(posBridge.products[0].stock, stockBefore - 2);
+      assert.equal(posBridge.completedInvoices.length, invoicesBefore + 1);
+      assert.equal(orderRes.order.paymentStatus, 'paid');
+
+      // Cancel order from POS -> restores stock and refunds wallet
+      const cancelRes = updateShopOrderStatusByPos(orderRes.order.id, 'cancelled', posBridge);
+      assert.equal(cancelRes.ok, true);
+      assert.equal(posBridge.products[0].stock, stockBefore);
+      if (cancelRes.ok) {
+        assert.equal(cancelRes.order.paymentStatus, 'refunded');
+      }
+    } finally {
+      if (hadExisting && backupContent !== null) {
+        fs.writeFileSync(shopDbPath, backupContent, 'utf-8');
+      } else if (!hadExisting && fs.existsSync(shopDbPath)) {
+        fs.unlinkSync(shopDbPath);
+      }
+    }
   });
 
   const passedCount = results.filter((r) => r.passed).length;

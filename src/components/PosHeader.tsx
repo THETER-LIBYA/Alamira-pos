@@ -24,6 +24,7 @@ const SECTION_TITLES: Record<AppSection, string> = {
   accounts_bank: 'الحساب المصرفي',
   users: 'المستخدمين والصلاحيات',
   reports: 'التقارير والتحليلات',
+  online_orders: 'طلبات المتجر الإلكتروني',
   settings: 'الإعدادات والمزامنة',
 };
 

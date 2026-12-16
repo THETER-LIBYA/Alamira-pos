@@ -1667,6 +1667,7 @@ export function canAccessSection(settings: CashierSettings, section: AppSection)
   if (section.startsWith('accounts_')) {
     return settings.canViewFinancials !== false;
   }
+  if (section === 'online_orders') return true;
   if (section === 'users') return settings.canManageUsers !== false;
   if (section === 'settings') return settings.canManageSettings !== false;
   if (section === 'sales_returns') return settings.allowReturns !== false;
