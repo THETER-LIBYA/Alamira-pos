@@ -280,13 +280,23 @@ export function mergeShopDbFromRemote(remote: {
     }
   }
 
-  const mergedListingsMap = new Map<string, ShopProductListing>();
-  for (const l of remote.listings || []) mergedListingsMap.set(l.id, l);
-  for (const l of local.listings) {
-    const existing = mergedListingsMap.get(l.id);
-    if (!existing || l.updatedAt >= existing.updatedAt) {
-      mergedListingsMap.set(l.id, l);
+  const mergedByProductId = new Map<string, ShopProductListing>();
+  for (const l of remote.listings || []) {
+    const prev = mergedByProductId.get(l.productId);
+    if (!prev || l.updatedAt >= prev.updatedAt) {
+      mergedByProductId.set(l.productId, l);
     }
+  }
+  for (const l of local.listings) {
+    const existing = mergedByProductId.get(l.productId);
+    if (!existing || l.updatedAt >= existing.updatedAt) {
+      mergedByProductId.set(l.productId, l);
+    }
+  }
+
+  const mergedListingsMap = new Map<string, ShopProductListing>();
+  for (const l of mergedByProductId.values()) {
+    mergedListingsMap.set(l.id, l);
   }
 
   const mergedOtpChallenges: Record<string, OtpChallengeRecord> = {
@@ -357,6 +367,52 @@ export function getAdminShopListings(posDb: PosDatabaseBridge): ShopAdminListing
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
     .map((listing) => toAdminListingView(listing, posDb.products || []));
+}
+
+export function publishAllMissingPosListings(posDb: PosDatabaseBridge): {
+  createdCount: number;
+  listings: ShopAdminListingView[];
+} {
+  const shopDb = ensureStarterListings(posDb);
+  const byProductId = new Map(shopDb.listings.map((l) => [l.productId, l]));
+  const now = Date.now();
+  let maxOrder = shopDb.listings.reduce((m, l) => Math.max(m, l.sortOrder || 0), 0);
+  let createdCount = 0;
+
+  for (const prod of posDb.products || []) {
+    if (prod.hidden) continue;
+    if (byProductId.has(prod.id)) continue;
+
+    maxOrder += 1;
+    const starterMeta = STARTER_LISTING_DEFAULTS[prod.id];
+    const created: ShopProductListing = {
+      id: `lst-${prod.id}`,
+      productId: prod.id,
+      description: starterMeta?.description || '',
+      categoryOverride: undefined,
+      images: prod.image ? [prod.image] : [],
+      status: 'published',
+      sortOrder: maxOrder,
+      createdAt: now,
+      updatedAt: now,
+    };
+    shopDb.listings.push(created);
+    byProductId.set(prod.id, created);
+    createdCount += 1;
+  }
+
+  shopDb.listingsInitialized = true;
+  if (createdCount > 0) {
+    writeShopDb(shopDb);
+  }
+
+  return {
+    createdCount,
+    listings: shopDb.listings
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
+      .map((listing) => toAdminListingView(listing, posDb.products || [])),
+  };
 }
 
 export function searchPosProductsForShop(

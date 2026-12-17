@@ -2357,13 +2357,22 @@ function mergeShopDbFromRemote(remote) {
       orderMap.set(o.id, o);
     }
   }
-  const mergedListingsMap = /* @__PURE__ */ new Map();
-  for (const l of remote.listings || []) mergedListingsMap.set(l.id, l);
-  for (const l of local.listings) {
-    const existing = mergedListingsMap.get(l.id);
-    if (!existing || l.updatedAt >= existing.updatedAt) {
-      mergedListingsMap.set(l.id, l);
+  const mergedByProductId = /* @__PURE__ */ new Map();
+  for (const l of remote.listings || []) {
+    const prev = mergedByProductId.get(l.productId);
+    if (!prev || l.updatedAt >= prev.updatedAt) {
+      mergedByProductId.set(l.productId, l);
     }
+  }
+  for (const l of local.listings) {
+    const existing = mergedByProductId.get(l.productId);
+    if (!existing || l.updatedAt >= existing.updatedAt) {
+      mergedByProductId.set(l.productId, l);
+    }
+  }
+  const mergedListingsMap = /* @__PURE__ */ new Map();
+  for (const l of mergedByProductId.values()) {
+    mergedListingsMap.set(l.id, l);
   }
   const mergedOtpChallenges = {
     ...remote.otpChallenges || {},
@@ -2417,6 +2426,41 @@ function toAdminListingView(listing, posProducts) {
 function getAdminShopListings(posDb) {
   const shopDb = ensureStarterListings(posDb);
   return shopDb.listings.slice().sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt).map((listing) => toAdminListingView(listing, posDb.products || []));
+}
+function publishAllMissingPosListings(posDb) {
+  const shopDb = ensureStarterListings(posDb);
+  const byProductId = new Map(shopDb.listings.map((l) => [l.productId, l]));
+  const now = Date.now();
+  let maxOrder = shopDb.listings.reduce((m, l) => Math.max(m, l.sortOrder || 0), 0);
+  let createdCount = 0;
+  for (const prod of posDb.products || []) {
+    if (prod.hidden) continue;
+    if (byProductId.has(prod.id)) continue;
+    maxOrder += 1;
+    const starterMeta = STARTER_LISTING_DEFAULTS[prod.id];
+    const created = {
+      id: `lst-${prod.id}`,
+      productId: prod.id,
+      description: starterMeta?.description || "",
+      categoryOverride: void 0,
+      images: prod.image ? [prod.image] : [],
+      status: "published",
+      sortOrder: maxOrder,
+      createdAt: now,
+      updatedAt: now
+    };
+    shopDb.listings.push(created);
+    byProductId.set(prod.id, created);
+    createdCount += 1;
+  }
+  shopDb.listingsInitialized = true;
+  if (createdCount > 0) {
+    writeShopDb(shopDb);
+  }
+  return {
+    createdCount,
+    listings: shopDb.listings.slice().sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt).map((listing) => toAdminListingView(listing, posDb.products || []))
+  };
 }
 function searchPosProductsForShop(posDb, query = "") {
   const shopDb = ensureStarterListings(posDb);
@@ -3572,8 +3616,15 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
       );
     }
     if (shopDb.listings.length > 0) {
-      await client.from("shop_listings").upsert(
-        shopDb.listings.map((l) => ({
+      const dedupedByProduct = /* @__PURE__ */ new Map();
+      for (const l of shopDb.listings) {
+        const prev = dedupedByProduct.get(l.productId);
+        if (!prev || l.updatedAt >= prev.updatedAt) {
+          dedupedByProduct.set(l.productId, l);
+        }
+      }
+      const { error: listUpErr } = await client.from("shop_listings").upsert(
+        Array.from(dedupedByProduct.values()).map((l) => ({
           store_id: storeId,
           id: l.id,
           product_id: l.productId,
@@ -3585,8 +3636,11 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
           created_at: l.createdAt,
           updated_at: l.updatedAt
         })),
-        { onConflict: "store_id,id" }
+        { onConflict: "store_id,product_id" }
       );
+      if (listUpErr) {
+        console.warn("Supabase shop_listings upsert error:", listUpErr.message);
+      }
     }
     const challengeRows = Object.values(shopDb.otpChallenges || {}).map((ch) => ({
       store_id: storeId,
@@ -3908,6 +3962,21 @@ function createPosExpressApp() {
     await pullShopDbWithSupabase(true);
     const listings = getAdminShopListings(db);
     res.json({ ok: true, listings });
+  });
+  app2.post("/api/pos/shop-listings/publish-all", async (_req, res) => {
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const prevDbSnapshot = structuredClone(db);
+      const out = publishAllMissingPosListings(db);
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return out;
+    });
+    res.json({
+      ok: true,
+      createdCount: result.createdCount,
+      listings: result.listings
+    });
   });
   app2.post("/api/pos/shop-listings", async (req, res) => {
     const body = req.body || {};

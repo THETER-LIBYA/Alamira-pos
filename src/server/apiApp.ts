@@ -83,6 +83,7 @@ import {
   mergeShopDbFromRemote,
   OtpChallengeRecord,
   placeShopOrder,
+  publishAllMissingPosListings,
   readShopDb,
   saveOtpChallenge,
   searchPosProductsForShop,
@@ -505,8 +506,15 @@ async function mirrorPosAndShopToSupabase(
     }
 
     if (shopDb.listings.length > 0) {
-      await client.from('shop_listings').upsert(
-        shopDb.listings.map((l) => ({
+      const dedupedByProduct = new Map<string, ShopProductListing>();
+      for (const l of shopDb.listings) {
+        const prev = dedupedByProduct.get(l.productId);
+        if (!prev || l.updatedAt >= prev.updatedAt) {
+          dedupedByProduct.set(l.productId, l);
+        }
+      }
+      const { error: listUpErr } = await client.from('shop_listings').upsert(
+        Array.from(dedupedByProduct.values()).map((l) => ({
           store_id: storeId,
           id: l.id,
           product_id: l.productId,
@@ -518,8 +526,11 @@ async function mirrorPosAndShopToSupabase(
           created_at: l.createdAt,
           updated_at: l.updatedAt,
         })),
-        { onConflict: 'store_id,id' }
+        { onConflict: 'store_id,product_id' }
       );
+      if (listUpErr) {
+        console.warn('Supabase shop_listings upsert error:', listUpErr.message);
+      }
     }
 
     const challengeRows = Object.values(shopDb.otpChallenges || {}).map((ch) => ({
@@ -919,6 +930,22 @@ export function createPosExpressApp(): express.Express {
     await pullShopDbWithSupabase(true);
     const listings = getAdminShopListings(db);
     res.json({ ok: true, listings });
+  });
+
+  app.post('/api/pos/shop-listings/publish-all', async (_req, res) => {
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const prevDbSnapshot = structuredClone(db);
+      const out = publishAllMissingPosListings(db);
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return out;
+    });
+    res.json({
+      ok: true,
+      createdCount: result.createdCount,
+      listings: result.listings,
+    });
   });
 
   app.post('/api/pos/shop-listings', async (req, res) => {

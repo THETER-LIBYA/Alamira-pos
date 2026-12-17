@@ -204,7 +204,7 @@ export const ShopAuthModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl overflow-hidden"
       >
-        <div className="bg-[#11131A] px-5 pt-4 pb-5 text-white">
+        <div className="bg-gradient-to-l from-[#072B15] to-[#0D5C2E] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-full bg-white p-1 shrink-0">
@@ -517,7 +517,7 @@ export const ShopWalletModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl pos-scroll"
       >
-        <div className="bg-[#11131A] px-5 pt-4 pb-5 text-white">
+        <div className="bg-gradient-to-l from-[#072B15] to-[#0D5C2E] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[12.5px] text-white/85 font-semibold">
@@ -900,7 +900,7 @@ export const ShopProductModal: React.FC<{
                     onAddToCart(product, qty);
                     onClose();
                   }}
-                  className="flex-1 h-11 rounded-xl bg-[#0F7A43] hover:bg-[#0C6537] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                  className="flex-1 h-11 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
                 >
                   <ShoppingBag className="h-4 w-4" />
                   <span>{outOfStock ? 'نفذت الكمية' : 'أضف إلى السلة'}</span>

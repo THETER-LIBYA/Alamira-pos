@@ -2,12 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Banknote,
+  Bell,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
+  Flame,
+  Headphones,
   Heart,
   Home,
-  LogIn,
+  LayoutGrid,
   MapPin,
   Minus,
   PackageCheck,
@@ -18,10 +23,13 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Tag,
   Trash2,
+  Truck,
   User,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import shopManifestHeroImg from '../assets/images/shop_manifest_hero_1797500138206.jpg';
 import shopEditorialAudioImg from '../assets/images/shop_editorial_audio_1797500136215.jpg';
@@ -79,6 +87,45 @@ const DEFAULT_GATEWAYS: ShopGatewayOption[] = [
 const WISHLIST_STORAGE_KEY = 'alamira_shop_wishlist_v1';
 const CART_STORAGE_KEY = 'alamira_shop_cart_v1';
 
+interface HeroSlideItem {
+  badge: string;
+  titleTop: string;
+  titleHighlight: string;
+  subtitle: string;
+  ctaLabel: string;
+  image: string;
+  filterKeyword?: string;
+}
+
+const HERO_SLIDES: HeroSlideItem[] = [
+  {
+    badge: 'تشكيلة المتجر الجديدة',
+    titleTop: 'أحدث الهواتف الذكية',
+    titleHighlight: 'والملحقات الأصلية',
+    subtitle: 'جودة مضمونة وأسعار منافسة مع شحن سريع لجميع مناطق ليبيا.',
+    ctaLabel: 'تسوق التشكيلة',
+    image: shopManifestHeroImg,
+  },
+  {
+    badge: 'صوتيات عالية النقاء',
+    titleTop: 'سماعات لاسلكية',
+    titleHighlight: 'بأداء احترافي يدوم',
+    subtitle: 'عزل متطور للضوضاء وبطارية تدوم طوال اليوم مع ضمان المحل.',
+    ctaLabel: 'تصفح الصوتيات',
+    image: shopEditorialAudioImg,
+    filterKeyword: 'إلكترون',
+  },
+  {
+    badge: 'تقنيات وشواحن سريعة',
+    titleTop: 'ساعات ذكية وشواحن',
+    titleHighlight: 'بأعلى معايير الأمان',
+    subtitle: 'ملحقات يومية أصلية تمنحك شحناً سريعاً ومتابعة ذكية لنشاطك.',
+    ctaLabel: 'استعرض الملحقات',
+    image: shopEditorialWearablesImg,
+    filterKeyword: 'هواتف',
+  },
+];
+
 function resolveShopUnitPrice(product: ShopProductDTO, qty: number): number {
   if (!product.priceTiers || product.priceTiers.length === 0) return product.price;
   const sorted = [...product.priceTiers].sort((a, b) => b.minQty - a.minQty);
@@ -89,7 +136,7 @@ function resolveShopUnitPrice(product: ShopProductDTO, qty: number): number {
 export const ShopStorefront: React.FC = () => {
   const [storeMeta, setStoreMeta] = useState<ShopStoreMeta>({
     storeName: 'الأميرة للهاتف النقال',
-    storeSubtitle: 'أحدث الهواتف والإكسسوارات الأصلية',
+    storeSubtitle: 'هواتف وإكسسوارات أصلية · جودة وثقة في كل طلب',
     storePhone: '091-0000000',
     storeAddress: 'ليبيا',
     taxEnabled: false,
@@ -100,6 +147,7 @@ export const ShopStorefront: React.FC = () => {
   const [gateways, setGateways] = useState<ShopGatewayOption[]>(DEFAULT_GATEWAYS);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [brokenImgIds, setBrokenImgIds] = useState<Record<string, boolean>>({});
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
 
   // Customer session (HttpOnly server cookie + in-memory React state — never stored in Web Storage)
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -151,7 +199,9 @@ export const ShopStorefront: React.FC = () => {
     null
   );
 
+  const categoriesRef = useRef<HTMLElement | null>(null);
   const catalogGridRef = useRef<HTMLElement | null>(null);
+  const dealsGridRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const showBanner = useCallback(
@@ -179,6 +229,14 @@ export const ShopStorefront: React.FC = () => {
       // Ignore
     }
   }, [cart]);
+
+  // Auto-advance hero campaign carousel gently
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadCatalogAndConfig = useCallback(async () => {
     try {
@@ -356,6 +414,33 @@ export const ShopStorefront: React.FC = () => {
     };
   }, [resolvedCart, storeMeta.taxEnabled, storeMeta.taxRate]);
 
+  // Build visual category cards with representative real thumbnails
+  const categoryTiles = useMemo(() => {
+    const tiles: { name: string; image: string; count: number }[] = [
+      {
+        name: 'الكل',
+        image: products[0]?.image || shopManifestHeroImg,
+        count: products.length,
+      },
+    ];
+    for (const cat of categories) {
+      const catProds = products.filter((p) => p.category === cat);
+      const repImg =
+        catProds.find((p) => p.image && !brokenImgIds[p.id])?.image ||
+        shopEditorialWearablesImg;
+      tiles.push({
+        name: cat,
+        image: repImg,
+        count: catProds.length,
+      });
+    }
+    return tiles;
+  }, [categories, products, brokenImgIds]);
+
+  const hasActiveFilter = Boolean(
+    wishlistOnly || selectedCategory !== 'الكل' || searchQuery.trim() || sortMode !== 'featured'
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
@@ -383,6 +468,19 @@ export const ShopStorefront: React.FC = () => {
     }
     return list;
   }, [products, wishlistOnly, wishlistIds, selectedCategory, searchQuery, sortMode]);
+
+  // Split home catalog cleanly into "الأكثر مبيعاً" (top featured row) & "عروض والكل" below mid-banner
+  const featuredProducts = useMemo(() => {
+    if (hasActiveFilter) return filteredProducts;
+    return filteredProducts.slice(0, 4);
+  }, [filteredProducts, hasActiveFilter]);
+
+  const secondaryDealsProducts = useMemo(() => {
+    if (hasActiveFilter) return [];
+    const remaining = filteredProducts.slice(4);
+    if (remaining.length > 0) return remaining;
+    return filteredProducts.filter((p) => p.priceTiers && p.priceTiers.length > 0);
+  }, [filteredProducts, hasActiveFilter]);
 
   const toggleWishlist = (productId: string) => {
     setWishlistIds((prev) =>
@@ -552,143 +650,275 @@ export const ShopStorefront: React.FC = () => {
     catalogGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const focusCatalogSearch = () => {
-    catalogGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    window.setTimeout(() => searchInputRef.current?.focus(), 250);
+  const activeSlide = HERO_SLIDES[heroSlideIdx] || HERO_SLIDES[0];
+  const customerInitial = customer?.fullName?.trim()?.slice(0, 1) || '';
+
+  const renderProductCard = (product: ShopProductDTO) => {
+    const isWished = wishlistIds.includes(product.id);
+    const outOfStock = product.stock <= 0;
+    const inCartQty = cartQtyById.get(product.id) ?? 0;
+    const wasJustAdded = justAddedId === product.id;
+    const hasValidImg = Boolean(product.image) && !brokenImgIds[product.id];
+    const hasTierDeal = Boolean(product.priceTiers && product.priceTiers.length > 0);
+    const firstTier = hasTierDeal ? product.priceTiers![0] : null;
+    const discountPct =
+      firstTier && product.price > firstTier.price
+        ? Math.round(((product.price - firstTier.price) / product.price) * 100)
+        : 0;
+
+    return (
+      <article
+        key={product.id}
+        className="group bg-white rounded-2xl border border-[#E6E9EF] shadow-[0_2px_10px_rgba(17,24,39,0.03)] overflow-hidden flex flex-col justify-between p-2.5 sm:p-3 transition-all duration-200 hover:border-[#A7F3D0] hover:shadow-[0_8px_22px_rgba(13,92,46,0.08)]"
+      >
+        <div>
+          {/* Top Studio Box */}
+          <div
+            onClick={() => setQuickViewProduct(product)}
+            className="relative aspect-square rounded-xl bg-[#F6F7F9] overflow-hidden cursor-pointer flex items-center justify-center p-2.5"
+          >
+            {/* Wishlist Heart Circle (top-left in RTL) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleWishlist(product.id);
+              }}
+              aria-label={isWished ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+              className="absolute top-2 left-2 z-10 h-8 w-8 rounded-full bg-white shadow-xs border border-[#EEF0F4] flex items-center justify-center text-[#374151] hover:text-[#DC2626] transition-colors"
+            >
+              <Heart
+                className={`h-4 w-4 ${isWished ? 'fill-[#DC2626] text-[#DC2626]' : ''}`}
+              />
+            </button>
+
+            {/* Real stock / tier badge (top-right in RTL) */}
+            {outOfStock ? (
+              <span className="absolute top-2 right-2 z-10 rounded-full bg-[#111827]/90 px-2.5 py-0.5 text-[10.5px] font-extrabold text-white">
+                نفذت الكمية
+              </span>
+            ) : discountPct > 0 ? (
+              <span className="absolute top-2 right-2 z-10 rounded-full bg-[#65D01E] px-2 py-0.5 text-[10.5px] font-extrabold text-[#052E16] tabular-nums">
+                -{discountPct}% جملة
+              </span>
+            ) : null}
+
+            {hasValidImg ? (
+              <img
+                src={product.image}
+                alt={product.name}
+                referrerPolicy="no-referrer"
+                onError={() =>
+                  setBrokenImgIds((prev) => ({ ...prev, [product.id]: true }))
+                }
+                className="h-full w-full object-contain group-hover:scale-[1.04] transition-transform duration-200"
+              />
+            ) : (
+              <div className="h-full w-full flex flex-col items-center justify-center gap-1.5 text-[#6B7280] bg-[#EEF1F5] rounded-xl px-3 text-center">
+                <ShoppingBag className="h-8 w-8 text-[#9CA3AF]" />
+                <span className="text-[11px] font-bold text-[#4B5563] line-clamp-2">
+                  {product.name}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Centered Title, Availability, Price */}
+          <div className="pt-2.5 pb-2 px-1 flex flex-col items-center text-center gap-1">
+            <button
+              type="button"
+              onClick={() => setQuickViewProduct(product)}
+              className="w-full text-center text-[13.5px] sm:text-[14.5px] font-extrabold text-[#111827] truncate hover:text-[#0D5C2E] transition-colors"
+            >
+              {product.name}
+            </button>
+
+            <div className="text-[11px] font-semibold text-[#6B7280] tabular-nums truncate max-w-full">
+              {product.category}{' '}
+              <span aria-hidden="true">·</span>{' '}
+              {outOfStock ? (
+                <span className="text-[#DC2626]">غير متوفر</span>
+              ) : (
+                <span className="text-[#15803D]">متوفر ({product.stock})</span>
+              )}
+            </div>
+
+            <div className="mt-0.5 flex items-baseline justify-center gap-1.5 tabular-nums">
+              <span className="text-[15.5px] sm:text-[16.5px] font-extrabold text-[#15803D]">
+                {formatMoney(product.price)} د.ل
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Full-Width Dark Forest Green CTA Button */}
+        <button
+          type="button"
+          disabled={outOfStock}
+          onClick={() => addToCart(product, 1)}
+          aria-label={`أضف ${product.name} للسلة`}
+          className={`mt-1 w-full h-9 sm:h-10 rounded-xl text-[12px] sm:text-[12.5px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] ${
+            wasJustAdded
+              ? 'bg-[#16A34A] text-white'
+              : 'bg-[#0D5C2E] hover:bg-[#0A4824] text-white'
+          }`}
+        >
+          {wasJustAdded ? (
+            <>
+              <Check className="h-4 w-4 shrink-0" />
+              <span>تمت الإضافة</span>
+            </>
+          ) : (
+            <>
+              <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {inCartQty > 0 ? `أضف للسلة (${inCartQty})` : 'أضف إلى السلة'}
+              </span>
+            </>
+          )}
+        </button>
+      </article>
+    );
   };
 
   return (
-    <div dir="rtl" className="min-h-[100dvh] bg-[#FAFAFA] text-[#11131A] flex flex-col pb-16 lg:pb-0">
+    <div dir="rtl" className="min-h-[100dvh] bg-[#F7F8FA] text-[#111827] flex flex-col pb-[74px] lg:pb-0">
       {/* ========================================================================
-       * Zone 1 / Zone 2 / Zone 3 Strict Three-Zone Top Bar (<= 64px)
+       * Compact Reference-Inspired Top Header (<= 64px sticky)
        * ======================================================================== */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E6E8EC]">
-        <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 lg:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EEF0F4]">
+        <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          {/* Right (Start in RTL): Customer Profile Avatar + Quick Wallet */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => (customer ? setWalletModalOpen(true) : setAuthModalOpen('login'))}
+              aria-label={customer ? 'حسابي والمحفظة' : 'تسجيل الدخول'}
+              className="relative h-10 w-10 rounded-full bg-[#EAF8EE] border border-[#BBF7D0] text-[#0D5C2E] font-extrabold text-[15px] flex items-center justify-center hover:bg-[#DCF4E3] transition-colors shrink-0"
+            >
+              {customer ? (
+                <span>{customerInitial || 'ع'}</span>
+              ) : (
+                <User className="h-4.5 w-4.5" />
+              )}
+              {customer && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -left-0.5 h-4 w-4 rounded-full bg-[#22C55E] border-2 border-white flex items-center justify-center text-white"
+                >
+                  <Check className="h-2.5 w-2.5 stroke-[3]" />
+                </span>
+              )}
+            </button>
+
+            {customer && (
+              <button
+                type="button"
+                onClick={() => setWalletModalOpen(true)}
+                className="hidden md:flex flex-col items-start text-right leading-tight"
+              >
+                <span className="text-[12px] font-extrabold text-[#111827] truncate max-w-[110px]">
+                  {customer.fullName}
+                </span>
+                <span className="text-[11px] font-bold text-[#15803D] tabular-nums">
+                  {formatMoney(customer.walletBalance)} د.ل
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Center: Clean Store Logo + Wordmark + Tagline */}
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setSelectedCategory('الكل');
               setWishlistOnly(false);
+              setSearchQuery('');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F7A43] rounded-lg"
+            className="flex flex-col items-center justify-center min-w-0 text-center focus-visible:outline-none"
           >
-            <img
-              src="/logo.png"
-              alt={storeMeta.storeName}
-              referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-full object-contain border border-[#E6E8EC] bg-white shrink-0"
-            />
-            <span className="font-[Tajawal] text-[16px] sm:text-[17px] font-extrabold tracking-tight text-[#11131A] whitespace-nowrap shrink-0">
-              {storeMeta.storeName}
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-[#072B15] p-1 border border-[#0D5C2E] flex items-center justify-center shrink-0">
+                <img
+                  src="/logo.png"
+                  alt={storeMeta.storeName}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full rounded-lg object-contain bg-white"
+                />
+              </div>
+              <span className="font-[Tajawal] text-[16px] sm:text-[18px] font-extrabold tracking-tight text-[#111827] whitespace-nowrap">
+                {storeMeta.storeName.split(' ')[0]}{' '}
+                <span className="text-[#16A34A]">Store</span>
+              </span>
+            </div>
+            <span className="text-[10px] sm:text-[11px] font-semibold text-[#6B7280] truncate max-w-[210px] sm:max-w-[340px]">
+              {storeMeta.storeSubtitle || 'أحدث الهواتف والإكسسوارات الأصلية'}
             </span>
           </a>
 
-          {/* Zone 2: Clean Single-Line Text Navigation */}
-          <nav
-            aria-label="التنقل الرئيسي"
-            className="hidden lg:flex items-center gap-7 text-[13.5px] font-semibold text-[#4B5563]"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory('الكل');
-                setWishlistOnly(false);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                !wishlistOnly && selectedCategory === 'الكل'
-                  ? 'border-[#11131A] text-[#11131A]'
-                  : 'border-transparent hover:text-[#11131A]'
-              }`}
-            >
-              المتجر
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToCatalog()}
-              className="py-1 border-b-2 border-transparent hover:text-[#11131A] transition-colors whitespace-nowrap shrink-0"
-            >
-              المجموعات
-            </button>
+          {/* Left (End in RTL): Wishlist Heart + Orders Bell + Desktop Cart */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setWishlistOnly((v) => !v);
                 catalogGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+              aria-label="المفضلة"
+              className={`relative h-10 w-10 rounded-full flex items-center justify-center transition-colors ${
                 wishlistOnly
-                  ? 'border-[#11131A] text-[#11131A]'
-                  : 'border-transparent hover:text-[#11131A]'
+                  ? 'bg-[#FEF2F2] text-[#DC2626]'
+                  : 'text-[#111827] hover:bg-[#F3F4F6]'
               }`}
             >
-              المفضلة {wishlistIds.length > 0 ? `(${wishlistIds.length})` : ''}
+              <Heart className={`h-5 w-5 ${wishlistOnly ? 'fill-[#DC2626]' : ''}`} />
+              {wishlistIds.length > 0 && (
+                <span className="absolute top-1 right-1 h-4 min-w-4 px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {wishlistIds.length}
+                </span>
+              )}
             </button>
+
             <button
               type="button"
               onClick={() => (customer ? setOrdersModalOpen(true) : setAuthModalOpen('login'))}
-              className="py-1 border-b-2 border-transparent hover:text-[#11131A] transition-colors whitespace-nowrap shrink-0 tabular-nums"
+              aria-label="طلباتي والإشعارات"
+              className="relative h-10 w-10 rounded-full text-[#111827] hover:bg-[#F3F4F6] flex items-center justify-center transition-colors"
             >
-              طلباتي {orders.length > 0 ? `(${orders.length})` : ''}
+              <Bell className="h-5 w-5" />
+              {orders.length > 0 && (
+                <span className="absolute top-1 right-1 h-4 min-w-4 px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {orders.length}
+                </span>
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => (customer ? setWalletModalOpen(true) : setAuthModalOpen('login'))}
-              className="py-1 border-b-2 border-transparent hover:text-[#0F7A43] transition-colors whitespace-nowrap shrink-0 tabular-nums"
-            >
-              {customer ? `المحفظة · ${formatMoney(customer.walletBalance)} د.ل` : 'حسابي'}
-            </button>
-          </nav>
-
-          {/* Zone 3: Single Primary Action Cluster */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={focusCatalogSearch}
-              aria-label="بحث في المنتجات"
-              className="h-10 w-10 rounded-xl border border-[#E6E8EC] bg-white hover:bg-[#F4F5F7] text-[#11131A] flex items-center justify-center transition-colors shrink-0"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-
-            {!customer && (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen('login')}
-                className="hidden sm:inline-flex h-10 px-3.5 rounded-xl border border-[#E6E8EC] bg-white hover:bg-[#F4F5F7] text-[#11131A] text-[12.5px] font-bold items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>دخول</span>
-              </button>
-            )}
 
             <button
               type="button"
               onClick={() => setCartOpen(true)}
               aria-label="سلة التسوق"
-              className="h-10 px-4 rounded-xl bg-[#11131A] hover:bg-[#0F7A43] text-white text-[13px] font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+              className="hidden lg:flex h-10 px-4 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[13px] font-extrabold items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
             >
               <ShoppingCart className="h-4 w-4 shrink-0" />
               <span>السلة</span>
-              <span className="tabular-nums text-white/85">({cartCount})</span>
+              <span className="tabular-nums text-[#BBF7D0]">({cartCount})</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Feedback Banner */}
+      {/* Feedback Toast Banner */}
       {bannerMsg && (
-        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-[440px]">
+        <div className="fixed top-[68px] left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-[440px]">
           <div
             className={`rounded-2xl px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-lg ${
               bannerMsg.type === 'success'
-                ? 'bg-[#0F7A43]'
+                ? 'bg-[#0D5C2E]'
                 : bannerMsg.type === 'error'
                 ? 'bg-[#DC2626]'
-                : 'bg-[#11131A]'
+                : 'bg-[#111827]'
             }`}
           >
             {bannerMsg.text}
@@ -697,209 +927,306 @@ export const ShopStorefront: React.FC = () => {
       )}
 
       {/* ========================================================================
-       * Main Storefront Content (4 Intentional Sections: Hero -> Catalog -> Dual Highlights -> Footer)
+       * Main Content
        * ======================================================================== */}
-      <main id="top" className="max-w-[1240px] w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-14 flex flex-col gap-12 sm:gap-16">
-        {/* Section 1: Editorial Campaign Hero */}
-        <section className="overflow-hidden rounded-[24px] bg-[#11131A] text-white border border-[#1E2230]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="lg:col-span-5 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-6">
-              <div className="flex flex-col items-start gap-4">
-                <div className="text-[12.5px] font-semibold text-[#6EE7B7]">
-                  {storeMeta.storeName} <span aria-hidden="true">·</span> التوصيل لجميع المدن الليبية
-                </div>
-                <h1 className="font-[Tajawal] text-[clamp(1.75rem,3vw,2.65rem)] font-extrabold leading-[1.2] text-white">
-                  أجهزة أصلية مختارة بعناية لأداء يدوم
-                </h1>
-                <p className="text-[14px] sm:text-[15px] text-white/75 leading-relaxed max-w-[400px]">
-                  تشكيلة مختارة من الهواتف الذكية، الصوتيات والإكسسوارات المعتمدة مع إتاحة الشراء المباشر والدفع بالمحفظة، MyPay أو عند الاستلام.
-                </p>
-              </div>
+      <main id="top" className="max-w-[1240px] w-full mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-10 flex flex-col gap-5 sm:gap-7">
+        {/* 1. Full-Width Search & Barcode Bar */}
+        <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-[0_2px_10px_rgba(17,24,39,0.03)] h-12 px-3 flex items-center gap-2.5">
+          <Search className="h-4.5 w-4.5 text-[#6B7280] shrink-0" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث عن منتج، ماركة، أو باركود..."
+            className="flex-1 min-w-0 h-full bg-transparent text-[13px] sm:text-[13.5px] font-medium text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="مسح البحث"
+              className="h-7 w-7 rounded-full bg-[#F3F4F6] text-[#4B5563] flex items-center justify-center shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            title="مسح الباركود بالكاميرا"
+            aria-label="مسح الباركود بالكاميرا"
+            className="h-9 w-9 rounded-xl bg-[#EAF8EE] hover:bg-[#D8F3E0] text-[#15803D] flex items-center justify-center shrink-0 transition-colors"
+          >
+            <ScanBarcode className="h-4.5 w-4.5" />
+          </button>
+        </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToCatalog()}
-                  className="h-11 px-6 rounded-xl bg-[#0F7A43] hover:bg-[#0C6537] text-white text-[13.5px] font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <span>تصفح المنتجات</span>
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-                {!customer ? (
-                  <button
-                    type="button"
-                    onClick={() => setAuthModalOpen('register')}
-                    className="h-11 px-5 rounded-xl border border-white/20 hover:bg-white/10 text-white text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    حساب جديد بالهاتف
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setWalletModalOpen(true)}
-                    className="h-11 px-5 rounded-xl border border-white/20 hover:bg-white/10 text-white text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums"
-                  >
-                    محفظتي: {formatMoney(customer.walletBalance)} د.ل
-                  </button>
-                )}
-              </div>
+        {/* 2. Dark Emerald Hero Campaign Slider */}
+        <section
+          aria-label="عروض المتجر الرئيسية"
+          className="relative overflow-hidden rounded-[22px] bg-[#072B15] text-white min-h-[210px] sm:min-h-[270px] lg:min-h-[320px] shadow-[0_12px_28px_rgba(7,43,21,0.18)]"
+        >
+          {/* Background Product Visual */}
+          <img
+            src={activeSlide.image}
+            alt={activeSlide.titleTop}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-cover object-left opacity-80 transition-opacity duration-300"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-l from-[#062411] via-[#083219]/88 to-[#062411]/35"
+          />
+
+          {/* Slide Content Overlay */}
+          <div className="relative z-10 h-full p-5 sm:p-8 lg:p-11 flex flex-col justify-between gap-4 max-w-[580px]">
+            <div className="flex flex-col items-start gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#65D01E] px-3 py-1 text-[11px] sm:text-[11.5px] font-extrabold text-[#052E16]">
+                <Flame className="h-3.5 w-3.5 fill-[#EA580C] text-[#EA580C]" />
+                <span>{activeSlide.badge}</span>
+              </span>
+
+              <h1 className="font-[Tajawal] text-[22px] sm:text-[30px] lg:text-[36px] font-extrabold leading-[1.2] text-white">
+                {activeSlide.titleTop}{' '}
+                <span className="text-[#7CE833] block sm:inline">
+                  {activeSlide.titleHighlight}
+                </span>
+              </h1>
+
+              <p className="text-[12px] sm:text-[14px] text-white/85 leading-relaxed max-w-[440px]">
+                {activeSlide.subtitle}
+              </p>
             </div>
 
-            <div className="lg:col-span-7 relative min-h-[220px] sm:min-h-[320px] lg:h-full overflow-hidden">
-              <img
-                src={shopManifestHeroImg}
-                alt="تشكيلة الهواتف الذكية والسماعات"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-center"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-l from-transparent via-transparent to-[#11131A]/75"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Section 2: Curated Collection Showcase Grid */}
-        <section ref={catalogGridRef} id="shop-catalog-grid" className="flex flex-col gap-6">
-          {/* Header + Search & Sort Controls */}
-          <div className="flex flex-col gap-4 border-b border-[#E6E8EC] pb-5">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <h2 className="font-[Tajawal] text-[22px] sm:text-[26px] font-extrabold text-[#11131A]">
-                  {wishlistOnly
-                    ? 'المنتجات المحفوظة بالمفضلة'
-                    : selectedCategory === 'الكل'
-                    ? 'المجموعة المختارة'
-                    : selectedCategory}
-                </h2>
-                <div className="mt-1 text-[13px] text-[#6B7280] tabular-nums flex items-center gap-2">
-                  <span>{filteredProducts.length} منتج</span>
-                  <span aria-hidden="true">·</span>
-                  <span>أسعار محدثة وتوفر فوري</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
-                <div className="relative flex-1 sm:w-[280px]">
-                  <Search className="h-4 w-4 text-[#9CA3AF] absolute right-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ابحث بالاسم أو الباركود..."
-                    className="w-full h-10 rounded-xl bg-white border border-[#D1D5DB] pr-10 pl-9 text-[13px] text-[#11131A] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#11131A]"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="مسح البحث"
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#11131A]"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setScannerOpen(true)}
-                    title="مسح الباركود بالكاميرا"
-                    className="h-10 px-3.5 rounded-xl bg-white border border-[#D1D5DB] hover:border-[#11131A] text-[#11131A] text-[12.5px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <ScanBarcode className="h-4 w-4 text-[#0F7A43]" />
-                    <span>مسح باركود</span>
-                  </button>
-
-                  <select
-                    value={sortMode}
-                    onChange={(e) => setSortMode(e.target.value as CatalogSortMode)}
-                    aria-label="ترتيب المنتجات"
-                    className="h-10 rounded-xl bg-white border border-[#D1D5DB] px-3 text-[12.5px] font-semibold text-[#11131A] focus:outline-none focus:border-[#11131A]"
-                  >
-                    <option value="featured">الترتيب: المختارة</option>
-                    <option value="price_asc">السعر: الأقل أولاً</option>
-                    <option value="price_desc">السعر: الأعلى أولاً</option>
-                    <option value="in_stock">الأكثر توفراً</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Interactive Segmented Category Tabs */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 pos-scroll">
+            <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategory('الكل');
-                  setWishlistOnly(false);
+                  if (activeSlide.filterKeyword) {
+                    const matchedCat = categories.find((c) =>
+                      c.includes(activeSlide.filterKeyword!)
+                    );
+                    scrollToCatalog(matchedCat || 'الكل');
+                  } else {
+                    scrollToCatalog('الكل');
+                  }
                 }}
-                className={`h-9 px-4 rounded-xl text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0 ${
-                  selectedCategory === 'الكل' && !wishlistOnly
-                    ? 'bg-[#11131A] text-white'
-                    : 'bg-[#F3F4F6] text-[#4B5563] hover:text-[#11131A]'
-                }`}
+                className="h-10 sm:h-11 px-5 sm:px-6 rounded-full bg-[#65D01E] hover:bg-[#57BA16] text-[#052E16] text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shadow-md"
               >
-                الكل
+                <span>{activeSlide.ctaLabel}</span>
+                <ChevronLeft className="h-4 w-4" />
               </button>
+            </div>
+          </div>
 
-              {categories.map((cat) => {
-                const active = selectedCategory === cat && !wishlistOnly;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat);
-                      setWishlistOnly(false);
-                    }}
-                    className={`h-9 px-4 rounded-xl text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-[#11131A] text-white'
-                        : 'bg-[#F3F4F6] text-[#4B5563] hover:text-[#11131A]'
+          {/* Left / Right Glass Arrow Controls */}
+          <button
+            type="button"
+            aria-label="الشريحة السابقة"
+            onClick={() =>
+              setHeroSlideIdx((idx) => (idx - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
+            }
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 text-white items-center justify-center transition-colors"
+          >
+            <ChevronRight className="h-4.5 w-4.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="الشريحة التالية"
+            onClick={() => setHeroSlideIdx((idx) => (idx + 1) % HERO_SLIDES.length)}
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 text-white items-center justify-center transition-colors"
+          >
+            <ChevronLeft className="h-4.5 w-4.5" />
+          </button>
+
+          {/* Bottom Indicator Pills */}
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
+            {HERO_SLIDES.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                aria-label={`الشريحة ${idx + 1}`}
+                onClick={() => setHeroSlideIdx(idx)}
+                className={`h-2 rounded-full transition-all ${
+                  idx === heroSlideIdx ? 'w-6 bg-[#65D01E]' : 'w-2 bg-white/45 hover:bg-white/75'
+                }`}
+              />
+            ))}
+          </div>
+        </section>
+
+        {/* 3. 4-Column White Trust Bar */}
+        <section
+          aria-label="مميزات المتجر"
+          className="bg-white rounded-2xl border border-[#E6E9EF] shadow-[0_2px_10px_rgba(17,24,39,0.03)] py-3.5 px-2 sm:px-6 grid grid-cols-4 gap-2"
+        >
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <ShieldCheck className="h-5 w-5 sm:h-6 sm:w-6 text-[#16A34A]" />
+            <span className="text-[10.5px] sm:text-[12px] font-bold text-[#1F2937] leading-tight">
+              متجر موثوق 100%
+            </span>
+          </div>
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <Zap className="h-5 w-5 sm:h-6 sm:w-6 text-[#16A34A]" />
+            <span className="text-[10.5px] sm:text-[12px] font-bold text-[#1F2937] leading-tight">
+              دفع سريع وآمن
+            </span>
+          </div>
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <Truck className="h-5 w-5 sm:h-6 sm:w-6 text-[#16A34A]" />
+            <span className="text-[10.5px] sm:text-[12px] font-bold text-[#1F2937] leading-tight">
+              شحن لجميع مناطق ليبيا
+            </span>
+          </div>
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <Headphones className="h-5 w-5 sm:h-6 sm:w-6 text-[#16A34A]" />
+            <span className="text-[10.5px] sm:text-[12px] font-bold text-[#1F2937] leading-tight">
+              دعم فني 24/7
+            </span>
+          </div>
+        </section>
+
+        {/* 4. Visual Square Categories Strip («الأقسام») */}
+        <section ref={categoriesRef} id="shop-categories" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-5 rounded-full bg-[#16A34A] shrink-0" />
+              <h2 className="font-[Tajawal] text-[17px] sm:text-[20px] font-extrabold text-[#111827]">
+                الأقسام
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('الكل');
+                setWishlistOnly(false);
+                catalogGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="h-8 px-3 rounded-full bg-[#EAF1EC] hover:bg-[#D9E8DE] text-[#0D5C2E] text-[11.5px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+            >
+              <span>عرض الكل</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-stretch gap-2.5 sm:gap-3.5 overflow-x-auto pb-1.5 pos-scroll">
+            {categoryTiles.map((tile) => {
+              const isSelected = selectedCategory === tile.name && !wishlistOnly;
+              return (
+                <button
+                  key={tile.name}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(tile.name);
+                    setWishlistOnly(false);
+                  }}
+                  className="w-[86px] sm:w-[106px] shrink-0 flex flex-col items-center gap-1.5 group focus-visible:outline-none"
+                >
+                  <div
+                    className={`w-[86px] h-[86px] sm:w-[106px] sm:h-[106px] rounded-2xl bg-white p-2 overflow-hidden flex items-center justify-center border transition-all ${
+                      isSelected
+                        ? 'border-[#16A34A] ring-2 ring-[#16A34A]/20 shadow-sm'
+                        : 'border-[#E6E9EF] group-hover:border-[#A7F3D0]'
                     }`}
                   >
-                    {cat}
-                  </button>
-                );
-              })}
+                    <img
+                      src={tile.image}
+                      alt={tile.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-contain rounded-xl group-hover:scale-105 transition-transform duration-200"
+                    />
+                  </div>
+                  <span
+                    className={`text-[11.5px] sm:text-[12.5px] font-extrabold text-center line-clamp-2 leading-tight ${
+                      isSelected ? 'text-[#0D5C2E]' : 'text-[#1F2937]'
+                    }`}
+                  >
+                    {tile.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-              {(selectedCategory !== 'الكل' || wishlistOnly || searchQuery) && (
+        {/* 5. Primary Catalog Section («الأكثر مبيعاً» / Filtered Grid) */}
+        <section ref={catalogGridRef} id="shop-catalog-grid" className="flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-5 rounded-full bg-[#16A34A] shrink-0" />
+              <h2 className="font-[Tajawal] text-[17px] sm:text-[20px] font-extrabold text-[#111827] flex items-center gap-1.5">
+                {!hasActiveFilter && <Flame className="h-4.5 w-4.5 text-[#F97316] fill-[#F97316]" />}
+                <span>
+                  {wishlistOnly
+                    ? 'المنتجات المحفوظة بالمفضلة'
+                    : selectedCategory === 'الكل'
+                    ? searchQuery.trim()
+                      ? `نتائج البحث (${filteredProducts.length})`
+                      : 'الأكثر مبيعاً'
+                    : selectedCategory}
+                </span>
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as CatalogSortMode)}
+                aria-label="ترتيب المنتجات"
+                className="h-8 rounded-full bg-white border border-[#E5E7EB] px-3 text-[11.5px] font-bold text-[#1F2937] focus:outline-none focus:border-[#0D5C2E]"
+              >
+                <option value="featured">الترتيب: المختارة</option>
+                <option value="price_asc">الأقل سعراً</option>
+                <option value="price_desc">الأعلى سعراً</option>
+                <option value="in_stock">الأكثر توفراً</option>
+              </select>
+
+              {hasActiveFilter ? (
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCategory('الكل');
                     setWishlistOnly(false);
                     setSearchQuery('');
+                    setSortMode('featured');
                   }}
-                  className="h-9 px-3 text-[12px] font-semibold text-[#0F7A43] hover:underline whitespace-nowrap shrink-0"
+                  className="h-8 px-3 rounded-full bg-[#EAF1EC] hover:bg-[#D9E8DE] text-[#0D5C2E] text-[11.5px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap"
                 >
-                  إعادة ضبط
+                  <span>عرض الكل</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dealsGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#EAF1EC] hover:bg-[#D9E8DE] text-[#0D5C2E] text-[11.5px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span>عرض الكل</span>
+                  <ArrowLeft className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
           </div>
 
-          {/* 3-Column Uniform Product Grid */}
           {loadingCatalog ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-              {[1, 2, 3, 4, 5, 6].map((idx) => (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              {[1, 2, 3, 4].map((idx) => (
                 <div
                   key={idx}
-                  className="h-[360px] rounded-2xl bg-white border border-[#E6E8EC]"
+                  className="h-[290px] sm:h-[320px] rounded-2xl bg-white border border-[#E6E9EF]"
                 />
               ))}
             </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="rounded-2xl bg-white border border-[#E6E8EC] py-16 px-6 text-center flex flex-col items-center gap-3">
+          ) : featuredProducts.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-[#E6E9EF] py-14 px-6 text-center flex flex-col items-center gap-2.5">
               <ShoppingBag className="h-10 w-10 text-[#9CA3AF]" />
-              <div className="text-[16px] font-bold text-[#11131A]">
+              <div className="text-[15px] font-extrabold text-[#111827]">
                 لا توجد منتجات مطابقة لخيارات العرض الحالية
               </div>
-              <p className="text-[13px] text-[#6B7280] max-w-[360px]">
+              <p className="text-[12.5px] text-[#6B7280] max-w-[360px]">
                 يمكنك مسح كلمات البحث أو العودة إلى جميع الأقسام لاستعراض كل المنتجات المتوفرة.
               </p>
               <button
@@ -908,250 +1235,111 @@ export const ShopStorefront: React.FC = () => {
                   setSelectedCategory('الكل');
                   setWishlistOnly(false);
                   setSearchQuery('');
+                  setSortMode('featured');
                 }}
-                className="mt-1 h-10 px-5 rounded-xl bg-[#11131A] text-white text-[13px] font-bold"
+                className="mt-1 h-10 px-5 rounded-xl bg-[#0D5C2E] text-white text-[12.5px] font-bold"
               >
                 عرض جميع المنتجات
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-              {filteredProducts.map((product) => {
-                const isWished = wishlistIds.includes(product.id);
-                const outOfStock = product.stock <= 0;
-                const inCartQty = cartQtyById.get(product.id) ?? 0;
-                const wasJustAdded = justAddedId === product.id;
-                const hasValidImg = Boolean(product.image) && !brokenImgIds[product.id];
-
-                return (
-                  <article
-                    key={product.id}
-                    className="group bg-white rounded-2xl border border-[#E6E8EC] overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
-                  >
-                    <div>
-                      {/* Studio Image Canvas (~68% top visual lead) */}
-                      <div
-                        onClick={() => setQuickViewProduct(product)}
-                        className="relative aspect-[4/3] bg-[#F4F5F7] overflow-hidden cursor-pointer flex items-center justify-center p-5"
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleWishlist(product.id);
-                          }}
-                          aria-label={isWished ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
-                          className="absolute top-3 right-3 z-10 h-9 w-9 rounded-full bg-white/95 border border-[#E6E8EC] flex items-center justify-center text-[#4B5563] hover:text-[#DC2626] transition-colors"
-                        >
-                          <Heart
-                            className={`h-4 w-4 ${
-                              isWished ? 'fill-[#DC2626] text-[#DC2626]' : ''
-                            }`}
-                          />
-                        </button>
-
-                        {outOfStock && (
-                          <span className="absolute top-3 left-3 z-10 rounded-lg bg-[#11131A]/85 px-2.5 py-1 text-[11px] font-semibold text-white">
-                            نفذت الكمية
-                          </span>
-                        )}
-
-                        {hasValidImg ? (
-                          <img
-                            src={product.image}
-                            alt={product.name}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenImgIds((prev) => ({ ...prev, [product.id]: true }))
-                            }
-                            className="h-full w-full object-contain group-hover:scale-[1.03] transition-transform duration-200"
-                          />
-                        ) : (
-                          <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-[#6B7280] bg-gradient-to-br from-[#F4F5F7] to-[#EAECEF] rounded-xl px-4 text-center">
-                            <ShoppingBag className="h-9 w-9 text-[#9CA3AF]" />
-                            <span className="text-[12px] font-semibold text-[#4B5563] line-clamp-2">
-                              {product.name}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Clean Unboxed Metadata + Title + Excerpt */}
-                      <div className="p-4 sm:p-5 pb-3 flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[12px] text-[#6B7280] tabular-nums">
-                          <span className="truncate">
-                            {product.category}{' '}
-                            <span aria-hidden="true">·</span>{' '}
-                            {outOfStock ? (
-                              <span className="text-[#DC2626] font-semibold">غير متوفر</span>
-                            ) : (
-                              <span className="text-[#0F7A43] font-semibold">
-                                متوفر ({product.stock})
-                              </span>
-                            )}
-                          </span>
-                          {product.images && product.images.length > 1 && (
-                            <span className="shrink-0 text-[11.5px]">
-                              {product.images.length} صور
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setQuickViewProduct(product)}
-                          className="text-right text-[16px] font-bold text-[#11131A] line-clamp-2 leading-snug hover:text-[#0F7A43] transition-colors"
-                        >
-                          {product.name}
-                        </button>
-
-                        {product.description && (
-                          <p className="text-[12.5px] text-[#6B7280] line-clamp-1 leading-relaxed">
-                            {product.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Baseline Price + Primary Action */}
-                    <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t border-[#F0F1F4] flex items-center justify-between gap-3">
-                      <div className="text-[17px] font-extrabold text-[#11131A] tabular-nums whitespace-nowrap">
-                        {formatMoney(product.price)}{' '}
-                        <span className="text-[12px] font-semibold text-[#6B7280]">د.ل</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={outOfStock}
-                        onClick={() => addToCart(product, 1)}
-                        aria-label={`أضف ${product.name} للسلة`}
-                        className={`h-10 px-4 rounded-xl text-[12.5px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] ${
-                          wasJustAdded
-                            ? 'bg-[#0F7A43] text-white'
-                            : 'bg-[#11131A] hover:bg-[#0F7A43] text-white'
-                        }`}
-                      >
-                        {wasJustAdded ? (
-                          <>
-                            <Check className="h-3.5 w-3.5" />
-                            <span>تمت الإضافة</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShoppingCart className="h-3.5 w-3.5" />
-                            <span>
-                              {inCartQty > 0 ? `أضف (${inCartQty})` : 'أضف للسلة'}
-                            </span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              {featuredProducts.map((product) => renderProductCard(product))}
             </div>
           )}
         </section>
 
-        {/* Section 3: Dual Editorial Collection Highlights */}
-        <section aria-label="اختيارات المتجر" className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-          <div className="overflow-hidden rounded-[22px] bg-white border border-[#E6E8EC] grid grid-cols-12 items-stretch">
-            <div className="col-span-7 p-5 sm:p-7 flex flex-col justify-between gap-4">
-              <div>
-                <div className="text-[12px] font-semibold text-[#0F7A43]">صوتيات مختارة</div>
-                <h3 className="font-[Tajawal] mt-1.5 text-[18px] sm:text-[20px] font-extrabold text-[#11131A] leading-snug">
-                  سماعات وشواحن أصلية بتجربة نقية
-                </h3>
-                <p className="mt-1.5 text-[12.5px] text-[#6B7280] leading-relaxed">
-                  ملحقات أصلية معتمدة تمنحك أداءً ثابتاً طوال اليوم.
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const found = categories.find(
-                      (c) => c.includes('إلكترون') || c.includes('سماع') || c.includes('ملحق')
-                    );
-                    scrollToCatalog(found || 'الكل');
-                  }}
-                  className="h-10 px-4 rounded-xl bg-[#11131A] hover:bg-[#0F7A43] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <span>استعرض القسم</span>
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="col-span-5 min-h-[160px] bg-[#F4F5F7] overflow-hidden">
-              <img
-                src={shopEditorialAudioImg}
-                alt="سماعات لاسلكية بتصميم استوديو"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-            </div>
-          </div>
+        {/* 6. Mid-Page Dark-Emerald Promo Banner */}
+        <section
+          aria-label="عروض مميزة"
+          className="relative overflow-hidden rounded-[22px] bg-[#072B15] text-white min-h-[156px] sm:min-h-[190px] shadow-[0_10px_24px_rgba(7,43,21,0.16)]"
+        >
+          <img
+            src={shopEditorialAudioImg}
+            alt="عروض الصوتيات والإكسسوارات"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-cover object-left opacity-75"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-l from-[#062411] via-[#072B15]/88 to-[#072B15]/25"
+          />
 
-          <div className="overflow-hidden rounded-[22px] bg-white border border-[#E6E8EC] grid grid-cols-12 items-stretch">
-            <div className="col-span-7 p-5 sm:p-7 flex flex-col justify-between gap-4">
-              <div>
-                <div className="text-[12px] font-semibold text-[#0F7A43]">تقنيات يومية</div>
-                <h3 className="font-[Tajawal] mt-1.5 text-[18px] sm:text-[20px] font-extrabold text-[#11131A] leading-snug">
-                  هواتف وساعات ذكية بأعلى معايير الجودة
-                </h3>
-                <p className="mt-1.5 text-[12.5px] text-[#6B7280] leading-relaxed">
-                  شحن موثوق ومتابعة فورية لحالة طلبك خطوة بخطوة.
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const found = categories.find(
-                      (c) => c.includes('هاتف') || c.includes('ساع') || c.includes('هواتف')
-                    );
-                    scrollToCatalog(found || 'الكل');
-                  }}
-                  className="h-10 px-4 rounded-xl bg-[#11131A] hover:bg-[#0F7A43] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <span>استعرض القسم</span>
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="col-span-5 min-h-[160px] bg-[#F4F5F7] overflow-hidden">
-              <img
-                src={shopEditorialWearablesImg}
-                alt="ساعة ذكية وشاحن سريع"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-            </div>
+          <div className="relative z-10 p-5 sm:p-8 flex flex-col items-start justify-center gap-3.5 max-w-[460px]">
+            <h3 className="font-[Tajawal] text-[20px] sm:text-[26px] font-extrabold leading-snug text-white">
+              عروض الصوتيات
+              <span className="block text-[#7CE833]">والإكسسوارات الأصلية!</span>
+            </h3>
+
+            <button
+              type="button"
+              onClick={() => {
+                const found = categories.find(
+                  (c) => c.includes('إلكترون') || c.includes('سماع') || c.includes('ملحق')
+                );
+                scrollToCatalog(found || 'الكل');
+              }}
+              className="h-10 px-5 rounded-full bg-white hover:bg-[#F3F4F6] text-[#0D5C2E] text-[13px] font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+            >
+              <span>اكتشف العروض</span>
+              <ChevronLeft className="h-4 w-4" />
+            </button>
           </div>
         </section>
 
-        {/* Section 4: Quiet Editorial Store Footer */}
-        <footer className="border-t border-[#E6E8EC] pt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[12.5px] text-[#4B5563]">
+        {/* 7. Secondary Deals & Full Catalog Grid («أقوى العروض والمنتجات») */}
+        {secondaryDealsProducts.length > 0 && (
+          <section ref={dealsGridRef} className="flex flex-col gap-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-1 h-5 rounded-full bg-[#16A34A] shrink-0" />
+                <Tag className="h-4.5 w-4.5 text-[#16A34A] shrink-0" />
+                <h2 className="font-[Tajawal] text-[17px] sm:text-[20px] font-extrabold text-[#111827]">
+                  أقوى العروض والتشكيلة
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSortMode('in_stock');
+                  catalogGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="h-8 px-3 rounded-full bg-[#EAF1EC] hover:bg-[#D9E8DE] text-[#0D5C2E] text-[11.5px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>جميع العروض</span>
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              {secondaryDealsProducts.map((product) => renderProductCard(product))}
+            </div>
+          </section>
+        )}
+
+        {/* 8. Clean Storefront Footer */}
+        <footer className="border-t border-[#E5E7EB] pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[12px] text-[#4B5563]">
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2 font-bold text-[#11131A]">
-              <ShieldCheck className="h-4.5 w-4.5 text-[#0F7A43]" />
+            <div className="flex items-center gap-2 font-extrabold text-[#111827]">
+              <ShieldCheck className="h-4.5 w-4.5 text-[#15803D]" />
               <span>{storeMeta.storeName}</span>
             </div>
-            <p className="text-[12px] text-[#6B7280]">
-              وسائل الدفع المقبولة: معاملات · سداد · إدفع لي · موبي كاش · الدفع عند الاستلام
+            <p className="text-[11.5px] text-[#6B7280]">
+              وسائل الدفع المقبولة: محفظة المتجر · معاملات · سداد · إدفع لي · موبي كاش · الدفع عند الاستلام
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-[12px]">
             {storeMeta.storePhone && (
               <span className="flex items-center gap-1.5 tabular-nums" dir="ltr">
-                <Phone className="h-3.5 w-3.5 text-[#0F7A43]" />
+                <Phone className="h-3.5 w-3.5 text-[#15803D]" />
                 {storeMeta.storePhone}
               </span>
             )}
             {storeMeta.storeAddress && (
               <span className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-[#0F7A43]" />
+                <MapPin className="h-3.5 w-3.5 text-[#15803D]" />
                 {storeMeta.storeAddress}
               </span>
             )}
@@ -1160,25 +1348,38 @@ export const ShopStorefront: React.FC = () => {
       </main>
 
       {/* ========================================================================
-       * Mobile Bottom Navigation (52px slim bar — keeps total sticky height <= 15% of viewport)
+       * 5-Tab Mobile Bottom Navigation (Matching Reference Screenshot)
        * ======================================================================== */}
       <nav
         aria-label="تنقل المتجر على الجوال"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[52px] bg-white/95 backdrop-blur-md border-t border-[#E6E8EC] px-2 grid grid-cols-5 items-center text-[10.5px] font-semibold"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-[#E5E7EB] px-1 grid grid-cols-5 items-center text-[10.5px] font-bold"
       >
         <button
           type="button"
           onClick={() => {
             setWishlistOnly(false);
             setSelectedCategory('الكل');
+            setSearchQuery('');
+            setSortMode('featured');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           className={`flex flex-col items-center justify-center gap-0.5 h-full ${
-            !wishlistOnly ? 'text-[#0F7A43]' : 'text-[#6B7280]'
+            !wishlistOnly && selectedCategory === 'الكل' ? 'text-[#16A34A]' : 'text-[#6B7280]'
           }`}
         >
-          <Home className="h-4 w-4" />
-          <span>المتجر</span>
+          <Home className="h-4.5 w-4.5" />
+          <span>الرئيسية</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            categoriesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="flex flex-col items-center justify-center gap-0.5 h-full text-[#6B7280]"
+        >
+          <LayoutGrid className="h-4.5 w-4.5" />
+          <span>الأقسام</span>
         </button>
 
         <button
@@ -1191,26 +1392,24 @@ export const ShopStorefront: React.FC = () => {
             wishlistOnly ? 'text-[#DC2626]' : 'text-[#6B7280]'
           }`}
         >
-          <Heart className="h-4 w-4" />
+          <Heart className={`h-4.5 w-4.5 ${wishlistOnly ? 'fill-[#DC2626]' : ''}`} />
           <span>المفضلة</span>
         </button>
 
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 h-full text-[#11131A] font-bold"
+          className="relative flex flex-col items-center justify-center gap-0.5 h-full text-[#111827]"
         >
-          <ShoppingCart className="h-4 w-4 text-[#0F7A43]" />
-          <span className="tabular-nums">السلة ({cartCount})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => (customer ? setOrdersModalOpen(true) : setAuthModalOpen('login'))}
-          className="flex flex-col items-center justify-center gap-0.5 h-full text-[#6B7280]"
-        >
-          <PackageCheck className="h-4 w-4" />
-          <span>طلباتي</span>
+          <div className="relative">
+            <ShoppingCart className="h-4.5 w-4.5 text-[#111827]" />
+            {cartCount > 0 && (
+              <span className="absolute -top-2 -left-2.5 h-4 min-w-4 px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-extrabold flex items-center justify-center tabular-nums">
+                {cartCount}
+              </span>
+            )}
+          </div>
+          <span>السلة</span>
         </button>
 
         <button
@@ -1218,8 +1417,8 @@ export const ShopStorefront: React.FC = () => {
           onClick={() => (customer ? setWalletModalOpen(true) : setAuthModalOpen('login'))}
           className="flex flex-col items-center justify-center gap-0.5 h-full text-[#6B7280]"
         >
-          <User className="h-4 w-4" />
-          <span>{customer ? 'محفظتي' : 'حسابي'}</span>
+          <User className="h-4.5 w-4.5" />
+          <span>حسابي</span>
         </button>
       </nav>
 
@@ -1228,17 +1427,17 @@ export const ShopStorefront: React.FC = () => {
        * ======================================================================== */}
       {cartOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#11131A]/55 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-[#111827]/55 backdrop-blur-xs"
           onClick={() => setCartOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[440px] h-full bg-white shadow-2xl flex flex-col overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-[#E6E8EC] flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShoppingCart className="h-5 w-5 text-[#0F7A43]" />
-                <h3 className="text-[16px] font-extrabold text-[#11131A]">
+                <ShoppingCart className="h-5 w-5 text-[#0D5C2E]" />
+                <h3 className="text-[16px] font-extrabold text-[#111827]">
                   سلة المشتريات <span className="tabular-nums">({cartCount})</span>
                 </h3>
               </div>
@@ -1246,7 +1445,7 @@ export const ShopStorefront: React.FC = () => {
                 type="button"
                 onClick={() => setCartOpen(false)}
                 aria-label="إغلاق السلة"
-                className="h-8 w-8 rounded-full bg-[#F3F4F6] flex items-center justify-center text-[#11131A] hover:bg-[#E5E7EB]"
+                className="h-8 w-8 rounded-full bg-[#F3F4F6] flex items-center justify-center text-[#111827] hover:bg-[#E5E7EB]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1256,7 +1455,7 @@ export const ShopStorefront: React.FC = () => {
               {resolvedCart.length === 0 ? (
                 <div className="py-20 text-center flex flex-col items-center gap-2.5 text-[#6B7280]">
                   <ShoppingBag className="h-10 w-10 text-[#D1D5DB]" />
-                  <div className="text-[15px] font-bold text-[#11131A]">سلة التسوق فارغة</div>
+                  <div className="text-[15px] font-bold text-[#111827]">سلة التسوق فارغة</div>
                   <p className="text-[12.5px]">أضف المنتجات التي ترغب بها من المتجر لإتمام طلبك.</p>
                 </div>
               ) : (
@@ -1266,9 +1465,9 @@ export const ShopStorefront: React.FC = () => {
                     return (
                       <div
                         key={product.id}
-                        className="rounded-2xl border border-[#E6E8EC] p-3 flex items-center gap-3"
+                        className="rounded-2xl border border-[#E5E7EB] p-3 flex items-center gap-3"
                       >
-                        <div className="h-14 w-14 rounded-xl bg-[#F4F5F7] flex items-center justify-center shrink-0 overflow-hidden">
+                        <div className="h-14 w-14 rounded-xl bg-[#F6F7F9] flex items-center justify-center shrink-0 overflow-hidden">
                           {product.image && !brokenImgIds[product.id] ? (
                             <img
                               src={product.image}
@@ -1282,10 +1481,10 @@ export const ShopStorefront: React.FC = () => {
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <div className="text-[13px] font-bold text-[#11131A] truncate">
+                          <div className="text-[13px] font-bold text-[#111827] truncate">
                             {product.name}
                           </div>
-                          <div className="text-[12px] font-semibold text-[#0F7A43] tabular-nums mt-0.5">
+                          <div className="text-[12px] font-semibold text-[#15803D] tabular-nums mt-0.5">
                             {formatMoney(unitPrice)} د.ل
                           </div>
                           <div className="mt-1.5 flex items-center gap-2">
@@ -1293,7 +1492,7 @@ export const ShopStorefront: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(product.id, -1, product.stock)}
-                                className="w-7 h-full flex items-center justify-center text-[#11131A]"
+                                className="w-7 h-full flex items-center justify-center text-[#111827]"
                               >
                                 <Minus className="h-3 w-3" />
                               </button>
@@ -1303,7 +1502,7 @@ export const ShopStorefront: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(product.id, 1, product.stock)}
-                                className="w-7 h-full flex items-center justify-center text-[#11131A]"
+                                className="w-7 h-full flex items-center justify-center text-[#111827]"
                               >
                                 <Plus className="h-3 w-3" />
                               </button>
@@ -1319,7 +1518,7 @@ export const ShopStorefront: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="text-[13.5px] font-extrabold text-[#11131A] tabular-nums shrink-0">
+                        <div className="text-[13.5px] font-extrabold text-[#111827] tabular-nums shrink-0">
                           {formatMoney(unitPrice * quantity)} د.ل
                         </div>
                       </div>
@@ -1327,8 +1526,8 @@ export const ShopStorefront: React.FC = () => {
                   })}
 
                   <form id="shop-checkout-form" onSubmit={handlePlaceOrder} className="mt-1 flex flex-col gap-3">
-                    <div className="rounded-2xl bg-[#F8F9FB] border border-[#E6E8EC] p-3.5 flex flex-col gap-2.5">
-                      <div className="text-[13px] font-extrabold text-[#11131A]">بيانات التوصيل</div>
+                    <div className="rounded-2xl bg-[#F8F9FB] border border-[#E5E7EB] p-3.5 flex flex-col gap-2.5">
+                      <div className="text-[13px] font-extrabold text-[#111827]">بيانات التوصيل</div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -1353,14 +1552,14 @@ export const ShopStorefront: React.FC = () => {
                             حساب الزبون
                           </label>
                           {customer ? (
-                            <div className="h-9 rounded-xl bg-white border border-[#D1D5DB] px-2.5 flex items-center text-[11.5px] font-bold text-[#0F7A43] truncate">
+                            <div className="h-9 rounded-xl bg-white border border-[#D1D5DB] px-2.5 flex items-center text-[11.5px] font-bold text-[#15803D] truncate">
                               {customer.fullName}
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setAuthModalOpen('login')}
-                              className="w-full h-9 rounded-xl bg-[#11131A] hover:bg-[#0F7A43] text-white text-[11.5px] font-bold transition-colors"
+                              className="w-full h-9 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[11.5px] font-bold transition-colors"
                             >
                               سجّل بالهاتف الآن
                             </button>
@@ -1393,14 +1592,14 @@ export const ShopStorefront: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-[#F8F9FB] border border-[#E6E8EC] p-3.5 flex flex-col gap-2">
-                      <div className="text-[13px] font-extrabold text-[#11131A]">طريقة الدفع</div>
+                    <div className="rounded-2xl bg-[#F8F9FB] border border-[#E5E7EB] p-3.5 flex flex-col gap-2">
+                      <div className="text-[13px] font-extrabold text-[#111827]">طريقة الدفع</div>
 
                       <label
                         className={`rounded-xl border p-2.5 flex items-center justify-between cursor-pointer ${
                           paymentMethod === 'wallet'
-                            ? 'bg-white border-[#0F7A43]'
-                            : 'bg-white/60 border-[#E6E8EC]'
+                            ? 'bg-white border-[#0D5C2E]'
+                            : 'bg-white/60 border-[#E5E7EB]'
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -1409,11 +1608,11 @@ export const ShopStorefront: React.FC = () => {
                             name="shopPaymentMethod"
                             checked={paymentMethod === 'wallet'}
                             onChange={() => setPaymentMethod('wallet')}
-                            className="accent-[#0F7A43]"
+                            className="accent-[#0D5C2E]"
                           />
                           <div>
-                            <div className="text-[12.5px] font-bold text-[#11131A] flex items-center gap-1.5">
-                              <Wallet className="h-3.5 w-3.5 text-[#0F7A43]" />
+                            <div className="text-[12.5px] font-bold text-[#111827] flex items-center gap-1.5">
+                              <Wallet className="h-3.5 w-3.5 text-[#15803D]" />
                               <span>الدفع من محفظة المتجر</span>
                             </div>
                             <div className="text-[11px] text-[#6B7280] tabular-nums">
@@ -1430,7 +1629,7 @@ export const ShopStorefront: React.FC = () => {
                               e.preventDefault();
                               setWalletModalOpen(true);
                             }}
-                            className="text-[11px] font-extrabold text-[#0F7A43] underline"
+                            className="text-[11px] font-extrabold text-[#15803D] underline"
                           >
                             شحن المحفظة
                           </button>
@@ -1440,8 +1639,8 @@ export const ShopStorefront: React.FC = () => {
                       <label
                         className={`rounded-xl border p-2.5 flex flex-col gap-2 cursor-pointer ${
                           paymentMethod === 'mypay'
-                            ? 'bg-white border-[#0F7A43]'
-                            : 'bg-white/60 border-[#E6E8EC]'
+                            ? 'bg-white border-[#0D5C2E]'
+                            : 'bg-white/60 border-[#E5E7EB]'
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -1450,10 +1649,10 @@ export const ShopStorefront: React.FC = () => {
                             name="shopPaymentMethod"
                             checked={paymentMethod === 'mypay'}
                             onChange={() => setPaymentMethod('mypay')}
-                            className="accent-[#0F7A43]"
+                            className="accent-[#0D5C2E]"
                           />
-                          <div className="text-[12.5px] font-bold text-[#11131A] flex items-center gap-1.5">
-                            <CreditCard className="h-3.5 w-3.5 text-[#11131A]" />
+                          <div className="text-[12.5px] font-bold text-[#111827] flex items-center gap-1.5">
+                            <CreditCard className="h-3.5 w-3.5 text-[#111827]" />
                             <span>دفع إلكتروني مباشر (MyPay)</span>
                           </div>
                         </div>
@@ -1475,8 +1674,8 @@ export const ShopStorefront: React.FC = () => {
                       <label
                         className={`rounded-xl border p-2.5 flex items-center gap-2 cursor-pointer ${
                           paymentMethod === 'cod'
-                            ? 'bg-white border-[#0F7A43]'
-                            : 'bg-white/60 border-[#E6E8EC]'
+                            ? 'bg-white border-[#0D5C2E]'
+                            : 'bg-white/60 border-[#E5E7EB]'
                         }`}
                       >
                         <input
@@ -1484,9 +1683,9 @@ export const ShopStorefront: React.FC = () => {
                           name="shopPaymentMethod"
                           checked={paymentMethod === 'cod'}
                           onChange={() => setPaymentMethod('cod')}
-                          className="accent-[#0F7A43]"
+                          className="accent-[#0D5C2E]"
                         />
-                        <div className="text-[12.5px] font-bold text-[#11131A] flex items-center gap-1.5">
+                        <div className="text-[12.5px] font-bold text-[#111827] flex items-center gap-1.5">
                           <Banknote className="h-3.5 w-3.5 text-[#B45309]" />
                           <span>الدفع نقداً عند الاستلام</span>
                         </div>
@@ -1498,7 +1697,7 @@ export const ShopStorefront: React.FC = () => {
             </div>
 
             {resolvedCart.length > 0 && (
-              <div className="border-t border-[#E6E8EC] bg-white p-4 sm:p-5 flex flex-col gap-3">
+              <div className="border-t border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col gap-3">
                 <div className="text-[12.5px] flex flex-col gap-1">
                   <div className="flex justify-between text-[#6B7280]">
                     <span>المجموع الفرعي</span>
@@ -1510,9 +1709,9 @@ export const ShopStorefront: React.FC = () => {
                       <span className="font-bold tabular-nums">{formatMoney(cartTotals.taxAmount)} د.ل</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-[16px] font-extrabold text-[#11131A] pt-1.5 border-t border-[#F0F1F4]">
+                  <div className="flex justify-between text-[16px] font-extrabold text-[#111827] pt-1.5 border-t border-[#F3F4F6]">
                     <span>الإجمالي النهائي</span>
-                    <span className="text-[#0F7A43] tabular-nums">
+                    <span className="text-[#15803D] tabular-nums">
                       {formatMoney(cartTotals.grandTotal)} د.ل
                     </span>
                   </div>
@@ -1522,7 +1721,7 @@ export const ShopStorefront: React.FC = () => {
                   type="submit"
                   form="shop-checkout-form"
                   disabled={placingOrder}
-                  className="h-11 rounded-xl bg-[#0F7A43] hover:bg-[#0C6537] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                  className="h-11 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
                 >
                   <CheckCircle2 className="h-4.5 w-4.5" />
                   <span>
