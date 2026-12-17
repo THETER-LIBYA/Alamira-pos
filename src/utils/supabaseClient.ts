@@ -15,9 +15,10 @@ function readEnv(key: string): string {
   return '';
 }
 
-const SUPABASE_URL = readEnv('VITE_SUPABASE_URL');
-const SUPABASE_ANON_KEY = readEnv('VITE_SUPABASE_ANON_KEY');
-const CONFIGURED_STORE_ID = readEnv('VITE_SUPABASE_STORE_ID') || 'default-store';
+const SUPABASE_URL = readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL');
+const SUPABASE_ANON_KEY = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+const CONFIGURED_STORE_ID =
+  readEnv('VITE_SUPABASE_STORE_ID') || readEnv('SUPABASE_STORE_ID') || 'default-store';
 
 function isValidHttpUrl(url: string): boolean {
   if (!url || url.includes('YOUR_PROJECT_ID')) return false;

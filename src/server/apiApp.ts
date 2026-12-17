@@ -245,7 +245,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
     if (!client) return local;
     const storeId = getStoreId();
 
-    const [custRes, txRes, ordRes, listRes, topupRes, otpRes] = await Promise.all([
+    const [custRes, txRes, ordRes, listRes, topupRes, otpRes, shopMetaRes] = await Promise.all([
       client.from('shop_customers').select('*').eq('store_id', storeId),
       client
         .from('shop_wallet_transactions')
@@ -271,6 +271,11 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
         .order('created_at', { ascending: false })
         .limit(200),
       client.from('shop_otp_challenges').select('*').eq('store_id', storeId),
+      client
+        .from('pos_sync_meta')
+        .select('*')
+        .eq('store_id', `${storeId}::shop_state`)
+        .maybeSingle(),
     ]);
 
     const customers: ShopCustomerProfile[] = Array.isArray(custRes.data)
@@ -326,8 +331,8 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
         }))
       : [];
 
-    const hasRemoteListings = !listRes.error && Array.isArray(listRes.data);
-    const listings: ShopProductListing[] = hasRemoteListings
+    const shopListingsTableOk = !listRes.error && Array.isArray(listRes.data);
+    const tableListings: ShopProductListing[] = shopListingsTableOk
       ? (listRes.data as Record<string, unknown>[]).map((r) => ({
           id: String(r.id),
           productId: String(r.product_id),
@@ -340,6 +345,53 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
           updatedAt: Number(r.updated_at || Date.now()),
         }))
       : [];
+
+    const backupPayload = (shopMetaRes?.data?.active_invoice ?? null) as {
+      listings?: unknown[];
+      listingsUpdatedAt?: number;
+    } | null;
+    const hasBackupListings = Boolean(
+      !shopMetaRes?.error &&
+        backupPayload &&
+        Array.isArray(backupPayload.listings) &&
+        typeof backupPayload.listingsUpdatedAt === 'number'
+    );
+    const backupListings: ShopProductListing[] = hasBackupListings
+      ? (backupPayload!.listings as Record<string, unknown>[])
+          .map((r) => ({
+            id: String(r.id || ''),
+            productId: String(r.productId ?? r.product_id ?? ''),
+            description: String(r.description || ''),
+            categoryOverride: r.categoryOverride
+              ? String(r.categoryOverride)
+              : r.category_override
+              ? String(r.category_override)
+              : undefined,
+            images: Array.isArray(r.images) ? (r.images as string[]) : [],
+            status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
+            sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+            createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
+            updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now()),
+          }))
+          .filter((l) => Boolean(l.id && l.productId))
+      : [];
+    const backupUpdatedAt = hasBackupListings ? Number(backupPayload!.listingsUpdatedAt || 0) : 0;
+    const tableMaxUpdatedAt = tableListings.reduce((m, l) => Math.max(m, l.updatedAt || 0), 0);
+
+    let listings: ShopProductListing[] = tableListings;
+    let hasRemoteListings = shopListingsTableOk;
+    if (hasBackupListings) {
+      if (!shopListingsTableOk) {
+        listings = backupListings;
+        hasRemoteListings = true;
+      } else if (
+        backupUpdatedAt > tableMaxUpdatedAt ||
+        (tableListings.length === 0 && backupListings.length > 0)
+      ) {
+        listings = backupListings;
+        hasRemoteListings = true;
+      }
+    }
 
     const walletTopups: WalletTopupRecord[] = Array.isArray(topupRes.data)
       ? (topupRes.data as Record<string, unknown>[]).map((r) => ({
@@ -382,6 +434,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
       walletTransactions.length > 0 ||
       orders.length > 0 ||
       listings.length > 0 ||
+      hasRemoteListings ||
       walletTopups.length > 0 ||
       Object.keys(otpChallenges).length > 0
     ) {
@@ -401,20 +454,34 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
   return local;
 }
 
+interface MirrorSyncStatus {
+  cloudSynced: boolean;
+  listingsSynced: boolean;
+  warning?: string;
+}
+
 async function mirrorPosAndShopToSupabase(
   prevDb: PosDatabaseState,
   nextDb: PosDatabaseState
-): Promise<void> {
-  if (!isSupabaseConfigured) return;
+): Promise<MirrorSyncStatus> {
+  if (!isSupabaseConfigured) {
+    return { cloudSynced: false, listingsSynced: false, warning: 'Supabase not configured' };
+  }
   try {
     await syncStateDiffToSupabase(prevDb, nextDb);
   } catch (err) {
     console.warn('Supabase POS mirror skipped:', err instanceof Error ? err.message : err);
   }
 
+  const warnings: string[] = [];
+  let backupSynced = false;
+  let tableSynced = false;
+
   try {
     const client = getServerSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      return { cloudSynced: false, listingsSynced: false, warning: 'Supabase client unavailable' };
+    }
     const storeId = getStoreId();
     const shopDb = readShopDb();
 
@@ -505,16 +572,40 @@ async function mirrorPosAndShopToSupabase(
       );
     }
 
-    if (shopDb.listings.length > 0) {
-      const dedupedByProduct = new Map<string, ShopProductListing>();
-      for (const l of shopDb.listings) {
-        const prev = dedupedByProduct.get(l.productId);
-        if (!prev || l.updatedAt >= prev.updatedAt) {
-          dedupedByProduct.set(l.productId, l);
-        }
+    const dedupedByProduct = new Map<string, ShopProductListing>();
+    for (const l of shopDb.listings) {
+      const prev = dedupedByProduct.get(l.productId);
+      if (!prev || l.updatedAt >= prev.updatedAt) {
+        dedupedByProduct.set(l.productId, l);
       }
+    }
+    const dedupedListings = Array.from(dedupedByProduct.values());
+
+    // Always persist full curated storefront listings snapshot in pos_sync_meta (`${storeId}::shop_state`)
+    // so listings survive Vercel serverless restarts even if shop_listings table hasn't been created yet
+    const { error: backupErr } = await client.from('pos_sync_meta').upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          listings: dedupedListings,
+          listingsUpdatedAt: Date.now(),
+        },
+        last_device_id: 'shop-state-backup',
+        revision: Date.now(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'store_id' }
+    );
+    if (backupErr) {
+      warnings.push(`pos_sync_meta(shop_state): ${backupErr.message}`);
+      console.warn('Supabase shop_state backup error:', backupErr.message);
+    } else {
+      backupSynced = true;
+    }
+
+    if (dedupedListings.length > 0) {
       const { error: listUpErr } = await client.from('shop_listings').upsert(
-        Array.from(dedupedByProduct.values()).map((l) => ({
+        dedupedListings.map((l) => ({
           store_id: storeId,
           id: l.id,
           product_id: l.productId,
@@ -529,8 +620,13 @@ async function mirrorPosAndShopToSupabase(
         { onConflict: 'store_id,product_id' }
       );
       if (listUpErr) {
+        warnings.push(`shop_listings: ${listUpErr.message}`);
         console.warn('Supabase shop_listings upsert error:', listUpErr.message);
+      } else {
+        tableSynced = true;
       }
+    } else {
+      tableSynced = true;
     }
 
     const challengeRows = Object.values(shopDb.otpChallenges || {}).map((ch) => ({
@@ -548,36 +644,66 @@ async function mirrorPosAndShopToSupabase(
         .from('shop_otp_challenges')
         .upsert(challengeRows, { onConflict: 'store_id,phone' });
     }
-  } catch {
-    // Optional shop tables may not exist in Supabase yet; silently ignore
+  } catch (err) {
+    warnings.push(err instanceof Error ? err.message : 'Supabase sync failed');
   }
+
+  const synced = backupSynced || tableSynced;
+  return {
+    cloudSynced: synced,
+    listingsSynced: synced,
+    warning: warnings.length > 0 ? warnings.join(' | ') : undefined,
+  };
 }
 
 async function flushMirrorToSupabase(
   prevDb: PosDatabaseState,
   nextDb: PosDatabaseState
-): Promise<void> {
-  if (!isSupabaseConfigured) return;
-  if (IS_SERVERLESS) {
-    await mirrorPosAndShopToSupabase(prevDb, nextDb);
-  } else {
-    void mirrorPosAndShopToSupabase(prevDb, nextDb);
+): Promise<MirrorSyncStatus> {
+  if (!isSupabaseConfigured) {
+    return { cloudSynced: false, listingsSynced: false, warning: 'Supabase not configured' };
   }
+  return mirrorPosAndShopToSupabase(prevDb, nextDb);
 }
 
-async function deleteShopListingFromSupabase(listingId: string): Promise<void> {
-  if (!isSupabaseConfigured) return;
+async function deleteShopListingFromSupabase(
+  listingId: string
+): Promise<{ listingsSynced: boolean }> {
+  if (!isSupabaseConfigured) return { listingsSynced: false };
   const client = getServerSupabaseClient();
-  if (!client) return;
+  if (!client) return { listingsSynced: false };
+  const storeId = getStoreId();
+  let ok = false;
   try {
-    await client
+    const { error: delErr } = await client
       .from('shop_listings')
       .delete()
-      .eq('store_id', getStoreId())
+      .eq('store_id', storeId)
       .eq('id', listingId);
+    if (!delErr) ok = true;
   } catch {
     // Ignore if optional table isn't provisioned yet
   }
+  try {
+    const remaining = readShopDb().listings;
+    const { error: metaErr } = await client.from('pos_sync_meta').upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          listings: remaining,
+          listingsUpdatedAt: Date.now(),
+        },
+        last_device_id: 'shop-state-backup',
+        revision: Date.now(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'store_id' }
+    );
+    if (!metaErr) ok = true;
+  } catch {
+    // Ignore
+  }
+  return { listingsSynced: ok };
 }
 
 async function applySupabaseAtomicStockBatch(
@@ -929,22 +1055,29 @@ export function createPosExpressApp(): express.Express {
     db = await pullPosDbWithSupabase(readDatabase());
     await pullShopDbWithSupabase(true);
     const listings = getAdminShopListings(db);
-    res.json({ ok: true, listings });
+    res.json({
+      ok: true,
+      listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: isSupabaseConfigured,
+    });
   });
 
   app.post('/api/pos/shop-listings/publish-all', async (_req, res) => {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
-      const prevDbSnapshot = structuredClone(db);
       const out = publishAllMissingPosListings(db);
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return out;
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...out, syncStatus };
     });
     res.json({
       ok: true,
       createdCount: result.createdCount,
       listings: result.listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning,
     });
   });
 
@@ -968,6 +1101,7 @@ export function createPosExpressApp(): express.Express {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
+      let posMutated = false;
       const prevDbSnapshot = structuredClone(db);
 
       // If client just created a POS product moments ago before debounced sync finished, allow upsert of snapshot safely
@@ -978,6 +1112,7 @@ export function createPosExpressApp(): express.Express {
       ) {
         db.products = [body.productSnapshot, ...db.products];
         writeDatabase(db);
+        posMutated = true;
       }
 
       const upserted = upsertShopListing(db, {
@@ -992,8 +1127,8 @@ export function createPosExpressApp(): express.Express {
 
       if (!upserted.ok) return upserted;
 
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return upserted;
+      const syncStatus = await flushMirrorToSupabase(posMutated ? prevDbSnapshot : db, db);
+      return { ...upserted, syncStatus };
     });
 
     if (!result.ok) {
@@ -1001,7 +1136,13 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    res.status(result.isNew ? 201 : 200).json({ ok: true, listing: result.view });
+    res.status(result.isNew ? 201 : 200).json({
+      ok: true,
+      listing: result.view,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning,
+    });
   });
 
   app.patch('/api/pos/shop-listings/:id', async (req, res) => {
@@ -1017,18 +1158,23 @@ export function createPosExpressApp(): express.Express {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
-      const prevDbSnapshot = structuredClone(db);
       const updated = updateShopListingById(db, id, body);
       if (!updated.ok) return updated;
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return updated;
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...updated, syncStatus };
     });
 
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.error });
       return;
     }
-    res.json({ ok: true, listing: result.view });
+    res.json({
+      ok: true,
+      listing: result.view,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning,
+    });
   });
 
   app.delete('/api/pos/shop-listings/:id', async (req, res) => {
@@ -1037,15 +1183,20 @@ export function createPosExpressApp(): express.Express {
       await pullShopDbWithSupabase(true);
       const deleted = deleteShopListingById(id);
       if (!deleted.ok) return deleted;
-      await deleteShopListingFromSupabase(id);
-      return deleted;
+      const delStatus = await deleteShopListingFromSupabase(id);
+      return { ...deleted, delStatus };
     });
 
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.error });
       return;
     }
-    res.json({ ok: true, deletedId: result.deletedId });
+    res.json({
+      ok: true,
+      deletedId: result.deletedId,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.delStatus.listingsSynced,
+    });
   });
 
   // Upload product image to Supabase Storage bucket `shop-product-images` (with local fallback)
@@ -1158,6 +1309,7 @@ export function createPosExpressApp(): express.Express {
       resalaConfigured: isResalaConfigured(),
       mypayConfigured: isMyPayConfigured(),
       mypayEnv: mypayCfg.env,
+      supabaseConfigured: isSupabaseConfigured,
       gateways: Object.entries(MYPAY_GATEWAY_LABELS).map(([alias, label]) => ({
         alias,
         label,
@@ -1169,7 +1321,10 @@ export function createPosExpressApp(): express.Express {
     db = await pullPosDbWithSupabase(readDatabase());
     await pullShopDbWithSupabase(true);
     ensureStarterListings(db);
-    res.json(buildPublicShopCatalog(db));
+    res.json({
+      ...buildPublicShopCatalog(db),
+      supabaseConfigured: isSupabaseConfigured,
+    });
   });
 
   // 1. Send OTP via Resala SMS/OTP API

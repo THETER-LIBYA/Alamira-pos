@@ -664,10 +664,16 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
     new Set(publishedRows.map((p) => (p.category || 'عام').trim()).filter(Boolean))
   );
 
+  const rawSubtitle = (posDb.settings.storeSubtitle || '').trim();
+  const publicSubtitle =
+    !rawSubtitle || /نقاط\s*(?:ال)?بيع|إدارة\s*الأعمال|POS/i.test(rawSubtitle)
+      ? 'أحدث الهواتف والإكسسوارات الأصلية · جودة وثقة'
+      : rawSubtitle;
+
   return {
     store: {
       storeName: posDb.settings.storeName || 'الأميرة للهاتف النقال',
-      storeSubtitle: posDb.settings.storeSubtitle || 'متجر الأميرة الإلكتروني',
+      storeSubtitle: publicSubtitle,
       storePhone: posDb.settings.storePhone || '',
       storeAddress: posDb.settings.storeAddress || '',
       taxEnabled: Boolean(posDb.settings.taxEnabled),

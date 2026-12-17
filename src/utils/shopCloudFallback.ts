@@ -1,0 +1,310 @@
+import type {
+  PriceTier,
+  Product,
+  ProductItemType,
+  ShopAdminListingView,
+  ShopListingStatus,
+  ShopProductDTO,
+  ShopProductListing,
+  ShopStoreMeta,
+} from '../types/pos';
+import { getStoreId, getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+
+export function sanitizePublicStoreSubtitle(rawSubtitle?: string | null): string {
+  const cleaned = (rawSubtitle || '').trim();
+  if (!cleaned || /نقاط\s*(?:ال)?بيع|إدارة\s*الأعمال|POS/i.test(cleaned)) {
+    return 'أحدث الهواتف والإكسسوارات الأصلية · جودة وثقة';
+  }
+  return cleaned;
+}
+
+function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function normalizeListingRows(rows: Record<string, unknown>[]): ShopProductListing[] {
+  return rows
+    .map((r) => ({
+      id: String(r.id || ''),
+      productId: String(r.productId ?? r.product_id ?? ''),
+      description: String(r.description || ''),
+      categoryOverride: r.categoryOverride
+        ? String(r.categoryOverride)
+        : r.category_override
+        ? String(r.category_override)
+        : undefined,
+      images: Array.isArray(r.images) ? (r.images as string[]) : [],
+      status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
+      sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+      createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
+      updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now()),
+    }))
+    .filter((l) => Boolean(l.id && l.productId));
+}
+
+function dedupeListingsByProduct(listings: ShopProductListing[]): ShopProductListing[] {
+  const map = new Map<string, ShopProductListing>();
+  for (const l of listings) {
+    const prev = map.get(l.productId);
+    if (!prev || l.updatedAt >= prev.updatedAt) {
+      map.set(l.productId, l);
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt
+  );
+}
+
+export async function pullBrowserShopListingsRaw(): Promise<ShopProductListing[] | null> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return null;
+  const storeId = getStoreId();
+
+  const [listRes, metaRes] = await Promise.all([
+    client
+      .from('shop_listings')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('sort_order', { ascending: true }),
+    client
+      .from('pos_sync_meta')
+      .select('*')
+      .eq('store_id', `${storeId}::shop_state`)
+      .maybeSingle(),
+  ]);
+
+  const tableOk = !listRes.error && Array.isArray(listRes.data);
+  const tableListings = tableOk
+    ? normalizeListingRows(listRes.data as Record<string, unknown>[])
+    : [];
+
+  const backupPayload = (metaRes.data?.active_invoice ?? null) as {
+    listings?: unknown[];
+    listingsUpdatedAt?: number;
+  } | null;
+  const backupOk = Boolean(
+    !metaRes.error &&
+      backupPayload &&
+      Array.isArray(backupPayload.listings) &&
+      typeof backupPayload.listingsUpdatedAt === 'number'
+  );
+  const backupListings = backupOk
+    ? normalizeListingRows(backupPayload!.listings as Record<string, unknown>[])
+    : [];
+  const backupUpdatedAt = backupOk ? Number(backupPayload!.listingsUpdatedAt || 0) : 0;
+  const tableMaxUpdatedAt = tableListings.reduce((m, l) => Math.max(m, l.updatedAt || 0), 0);
+
+  if (!tableOk && !backupOk) return null;
+  if (backupOk && (!tableOk || backupUpdatedAt > tableMaxUpdatedAt || (tableListings.length === 0 && backupListings.length > 0))) {
+    return dedupeListingsByProduct(backupListings);
+  }
+  return dedupeListingsByProduct(tableListings);
+}
+
+export async function pushBrowserShopListings(
+  listings: ShopProductListing[],
+  deletedListingId?: string
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return false;
+  const storeId = getStoreId();
+  const deduped = dedupeListingsByProduct(listings);
+  let ok = false;
+
+  try {
+    const { error: metaErr } = await client.from('pos_sync_meta').upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          listings: deduped,
+          listingsUpdatedAt: Date.now(),
+        },
+        last_device_id: 'shop-state-backup',
+        revision: Date.now(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'store_id' }
+    );
+    if (!metaErr) ok = true;
+  } catch {
+    // Ignore
+  }
+
+  try {
+    if (deletedListingId) {
+      const { error: delErr } = await client
+        .from('shop_listings')
+        .delete()
+        .eq('store_id', storeId)
+        .eq('id', deletedListingId);
+      if (!delErr) ok = true;
+    } else if (deduped.length > 0) {
+      const { error: upErr } = await client.from('shop_listings').upsert(
+        deduped.map((l) => ({
+          store_id: storeId,
+          id: l.id,
+          product_id: l.productId,
+          description: l.description,
+          category_override: l.categoryOverride ?? '',
+          images: l.images,
+          status: l.status,
+          sort_order: l.sortOrder,
+          created_at: l.createdAt,
+          updated_at: l.updatedAt,
+        })),
+        { onConflict: 'store_id,product_id' }
+      );
+      if (!upErr) ok = true;
+    }
+  } catch {
+    // Optional table may not be provisioned
+  }
+
+  return ok;
+}
+
+export function buildAdminViewsFromPos(
+  listings: ShopProductListing[],
+  posProducts: Product[]
+): ShopAdminListingView[] {
+  const posMap = new Map(posProducts.map((p) => [p.id, p]));
+  return dedupeListingsByProduct(listings).map((listing) => {
+    const posProd = posMap.get(listing.productId);
+    const effectiveCategory =
+      (listing.categoryOverride || posProd?.category || 'عام').trim() || 'عام';
+    return {
+      listing,
+      productExists: Boolean(posProd),
+      posHidden: Boolean(posProd?.hidden),
+      name: posProd?.name || 'صنف محذوف من المنظومة',
+      sku: posProd?.sku || '',
+      barcode: posProd?.barcode || '',
+      posCategory: posProd?.category || 'عام',
+      effectiveCategory,
+      price: posProd ? round2(posProd.price) : 0,
+      stock: posProd ? posProd.stock : 0,
+      costPrice: posProd ? round2(posProd.costPrice) : 0,
+      posImage: posProd?.image,
+    };
+  });
+}
+
+export async function uploadBrowserShopImageFallback(
+  file: File
+): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return null;
+  const storeId = getStoreId();
+  const ext =
+    file.type === 'image/png'
+      ? 'png'
+      : file.type === 'image/webp'
+      ? 'webp'
+      : file.type === 'image/gif'
+      ? 'gif'
+      : 'jpg';
+  const safeStem =
+    file.name
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'product';
+  const objectName = `${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeStem}.${ext}`;
+  try {
+    const { error } = await client.storage
+      .from('shop-product-images')
+      .upload(objectName, file, { contentType: file.type || 'image/jpeg', upsert: false });
+    if (error) return null;
+    const { data } = client.storage.from('shop-product-images').getPublicUrl(objectName);
+    return data?.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPublicCatalogFromBrowserFallback(): Promise<{
+  store?: ShopStoreMeta;
+  categories: string[];
+  products: ShopProductDTO[];
+} | null> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return null;
+  const storeId = getStoreId();
+
+  const [listings, prodRes, settingsRes] = await Promise.all([
+    pullBrowserShopListingsRaw(),
+    client.from('pos_products').select('*').eq('store_id', storeId),
+    client.from('pos_settings').select('*').eq('store_id', storeId).maybeSingle(),
+  ]);
+
+  if (!listings || !Array.isArray(prodRes.data)) return null;
+
+  const posMap = new Map<string, Product>();
+  for (const r of prodRes.data as Record<string, unknown>[]) {
+    const hidden = Boolean(r.hidden);
+    if (hidden) continue;
+    const p: Product = {
+      id: String(r.id),
+      name: String(r.name || ''),
+      category: String(r.category || 'عام'),
+      company: r.company ? String(r.company) : undefined,
+      itemType: (String(r.item_type || 'goods') as ProductItemType) || 'goods',
+      sku: String(r.sku || ''),
+      barcode: String(r.barcode || ''),
+      extraBarcodes: Array.isArray(r.extra_barcodes) ? (r.extra_barcodes as string[]) : [],
+      hidden,
+      price: Number(r.price || 0),
+      costPrice: Number(r.cost_price || 0),
+      stock: Number(r.stock || 0),
+      image: r.image ? String(r.image) : undefined,
+      isShortcut: Boolean(r.is_shortcut),
+      priceTiers: Array.isArray(r.price_tiers) ? (r.price_tiers as PriceTier[]) : [],
+    };
+    posMap.set(p.id, p);
+  }
+
+  const publishedRows: ShopProductDTO[] = [];
+  for (const listing of listings.filter((l) => l.status === 'published')) {
+    const p = posMap.get(listing.productId);
+    if (!p) continue;
+    const effectiveCategory =
+      (listing.categoryOverride || p.category || 'عام').trim() || 'عام';
+    const gallery =
+      listing.images.length > 0 ? listing.images : p.image ? [p.image] : [];
+    publishedRows.push({
+      id: p.id,
+      listingId: listing.id,
+      name: p.name,
+      description: listing.description || undefined,
+      category: effectiveCategory,
+      company: p.company,
+      itemType: p.itemType,
+      sku: p.sku,
+      barcode: p.barcode,
+      price: round2(p.price),
+      stock: p.stock,
+      image: gallery[0],
+      images: gallery,
+      isShortcut: p.isShortcut,
+      priceTiers: p.priceTiers,
+    });
+  }
+
+  const categories = Array.from(
+    new Set(publishedRows.map((p) => (p.category || 'عام').trim()).filter(Boolean))
+  );
+
+  const sRow = settingsRes.data as Record<string, unknown> | null;
+  const store: ShopStoreMeta | undefined = sRow
+    ? {
+        storeName: String(sRow.store_name || 'الأميرة للهاتف النقال'),
+        storeSubtitle: sanitizePublicStoreSubtitle(String(sRow.store_subtitle || '')),
+        storePhone: String(sRow.store_phone || ''),
+        storeAddress: String(sRow.store_address || ''),
+        taxEnabled: Boolean(sRow.tax_enabled),
+        taxRate: Number(sRow.tax_rate ?? 0.15),
+      }
+    : undefined;
+
+  return { store, categories, products: publishedRows };
+}

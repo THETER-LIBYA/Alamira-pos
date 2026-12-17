@@ -44,6 +44,11 @@ import type {
   ShopStoreMeta,
   WalletTransaction,
 } from '../types/pos';
+import {
+  fetchPublicCatalogFromBrowserFallback,
+  sanitizePublicStoreSubtitle,
+} from '../utils/shopCloudFallback';
+import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
 import {
   ShopAuthModal,
@@ -244,16 +249,43 @@ export const ShopStorefront: React.FC = () => {
         fetch('/api/shop/catalog'),
         fetch('/api/shop/config'),
       ]);
+      let serverCatalogProducts: ShopProductDTO[] = [];
+      let serverSupaConfigured = false;
       if (catRes.ok) {
         const data = (await catRes.json()) as {
           store?: ShopStoreMeta;
           products?: ShopProductDTO[];
           categories?: string[];
+          supabaseConfigured?: boolean;
         };
-        if (data.store) setStoreMeta(data.store);
-        if (Array.isArray(data.products)) setProducts(data.products);
+        serverSupaConfigured = Boolean(data.supabaseConfigured);
+        if (data.store) {
+          setStoreMeta({
+            ...data.store,
+            storeSubtitle: sanitizePublicStoreSubtitle(data.store.storeSubtitle),
+          });
+        }
+        if (Array.isArray(data.products)) {
+          serverCatalogProducts = data.products;
+          setProducts(data.products);
+        }
         if (Array.isArray(data.categories)) setCategories(data.categories);
       }
+
+      if (
+        (!catRes.ok || !serverSupaConfigured || serverCatalogProducts.length === 0) &&
+        isSupabaseConfigured
+      ) {
+        const fallback = await fetchPublicCatalogFromBrowserFallback();
+        if (fallback) {
+          if (fallback.store) setStoreMeta(fallback.store);
+          if (fallback.products.length > 0 || serverCatalogProducts.length === 0) {
+            setProducts(fallback.products);
+            setCategories(fallback.categories);
+          }
+        }
+      }
+
       if (cfgRes.ok) {
         const cfg = (await cfgRes.json()) as { gateways?: ShopGatewayOption[] };
         if (Array.isArray(cfg.gateways) && cfg.gateways.length > 0) {
@@ -261,7 +293,14 @@ export const ShopStorefront: React.FC = () => {
         }
       }
     } catch {
-      // Offline graceful state
+      if (isSupabaseConfigured) {
+        const fallback = await fetchPublicCatalogFromBrowserFallback();
+        if (fallback) {
+          if (fallback.store) setStoreMeta(fallback.store);
+          setProducts(fallback.products);
+          setCategories(fallback.categories);
+        }
+      }
     } finally {
       setLoadingCatalog(false);
     }
@@ -854,7 +893,7 @@ export const ShopStorefront: React.FC = () => {
               </span>
             </div>
             <span className="text-[10px] sm:text-[11px] font-semibold text-[#6B7280] truncate max-w-[210px] sm:max-w-[340px]">
-              {storeMeta.storeSubtitle || 'أحدث الهواتف والإكسسوارات الأصلية'}
+              {sanitizePublicStoreSubtitle(storeMeta.storeSubtitle)}
             </span>
           </a>
 

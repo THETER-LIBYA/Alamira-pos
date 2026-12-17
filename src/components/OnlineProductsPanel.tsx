@@ -30,7 +30,15 @@ import type {
   Product,
   ShopAdminListingView,
   ShopListingStatus,
+  ShopProductListing,
 } from '../types/pos';
+import {
+  buildAdminViewsFromPos,
+  pullBrowserShopListingsRaw,
+  pushBrowserShopListings,
+  uploadBrowserShopImageFallback,
+} from '../utils/shopCloudFallback';
+import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
 
 interface OnlineProductsPanelProps {
@@ -179,22 +187,59 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     }, 5000);
   }, []);
 
+  const posProductsRef = useRef(posProducts);
+  posProductsRef.current = posProducts;
+
   const loadListings = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/pos/shop-listings');
       if (!res.ok) {
+        if (isSupabaseConfigured) {
+          const browserListings = await pullBrowserShopListingsRaw();
+          if (browserListings) {
+            setListings(buildAdminViewsFromPos(browserListings, posProductsRef.current));
+            return;
+          }
+        }
         showToastBanner('error', 'تعذر تحميل قائمة منتجات المتجر من الخادم');
         return;
       }
       const data = (await res.json()) as {
         ok?: boolean;
         listings?: ShopAdminListingView[];
+        supabaseConfigured?: boolean;
+        cloudSynced?: boolean;
       };
-      if (Array.isArray(data.listings)) {
-        setListings(data.listings);
+      const serverListings = Array.isArray(data.listings) ? data.listings : [];
+      if ((!data.supabaseConfigured || serverListings.length === 0) && isSupabaseConfigured) {
+        const browserListings = await pullBrowserShopListingsRaw();
+        if (browserListings && browserListings.length > 0) {
+          const mergedMap = new Map<string, ShopProductListing>();
+          for (const view of serverListings) {
+            mergedMap.set(view.listing.productId, view.listing);
+          }
+          for (const bl of browserListings) {
+            const prev = mergedMap.get(bl.productId);
+            if (!prev || bl.updatedAt >= prev.updatedAt) {
+              mergedMap.set(bl.productId, bl);
+            }
+          }
+          setListings(
+            buildAdminViewsFromPos(Array.from(mergedMap.values()), posProductsRef.current)
+          );
+          return;
+        }
       }
+      setListings(serverListings);
     } catch {
+      if (isSupabaseConfigured) {
+        const browserListings = await pullBrowserShopListingsRaw();
+        if (browserListings) {
+          setListings(buildAdminViewsFromPos(browserListings, posProductsRef.current));
+          return;
+        }
+      }
       showToastBanner('error', 'تعذر الاتصال بالخادم لتحميل منتجات المتجر');
     } finally {
       setLoading(false);
@@ -260,15 +305,27 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         ok?: boolean;
         createdCount?: number;
         listings?: ShopAdminListingView[];
+        cloudSynced?: boolean;
       };
       if (!res.ok || !data.ok) {
         showToastBanner('error', 'تعذر نشر أصناف المنظومة في المتجر');
         return;
       }
+      let cloudOk = Boolean(data.cloudSynced);
       if (Array.isArray(data.listings)) {
         setListings(data.listings);
+        if (!cloudOk && isSupabaseConfigured) {
+          cloudOk = await pushBrowserShopListings(data.listings.map((l) => l.listing));
+        }
       } else {
         await loadListings();
+      }
+      if (!cloudOk && isSupabaseConfigured === false) {
+        showToastBanner(
+          'error',
+          'تمت الإضافة مؤقتاً، لكن إعدادات Supabase غير مكتملة — أضف متغيرات Supabase للحفظ الدائم'
+        );
+        return;
       }
       showToastBanner(
         'success',
@@ -446,10 +503,35 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             dataUrl: prepared.dataUrl,
           }),
         });
-        const data = (await res.json()) as { ok?: boolean; url?: string; message?: string };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          url?: string;
+          storage?: 'supabase' | 'local';
+          message?: string;
+        };
         if (!res.ok || !data.ok || !data.url) {
-          setSetupError(data.message || `تعذر رفع الصورة "${file.name}"`);
+          const fallbackUrl = await uploadBrowserShopImageFallback(file);
+          if (fallbackUrl) {
+            uploadedUrls.push(fallbackUrl);
+          } else {
+            setSetupError(data.message || `تعذر رفع الصورة "${file.name}"`);
+          }
           continue;
+        }
+        if (data.storage === 'local') {
+          const supaUrl = await uploadBrowserShopImageFallback(file);
+          if (supaUrl) {
+            uploadedUrls.push(supaUrl);
+            continue;
+          }
+          const isDeployedHost =
+            typeof window !== 'undefined' &&
+            window.location.hostname !== 'localhost' &&
+            window.location.hostname !== '127.0.0.1';
+          if (isDeployedHost && prepared.dataUrl.length <= 450_000) {
+            uploadedUrls.push(prepared.dataUrl);
+            continue;
+          }
         }
         uploadedUrls.push(data.url);
       }
@@ -534,6 +616,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         ok?: boolean;
         message?: string;
         listing?: ShopAdminListingView;
+        cloudSynced?: boolean;
       };
 
       if (!res.ok || !data.ok) {
@@ -541,11 +624,30 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         return;
       }
 
+      let cloudOk = Boolean(data.cloudSynced);
+      if (data.listing) {
+        const nextViews = [
+          data.listing,
+          ...listings.filter((l) => l.listing.productId !== data.listing!.listing.productId),
+        ];
+        setListings(nextViews);
+        if (!cloudOk && isSupabaseConfigured) {
+          cloudOk = await pushBrowserShopListings(nextViews.map((v) => v.listing));
+        }
+      }
+
       setSetupProduct(null);
       await loadListings();
+      if (!cloudOk && !isSupabaseConfigured) {
+        showToastBanner(
+          'error',
+          'تم حفظ المنتج في الجلسة الحالية فقط — تأكد من ضبط إعدادات Supabase على الخادم للحفظ الدائم'
+        );
+        return;
+      }
       const statusText =
         targetStatus === 'published'
-          ? 'تم نشر المنتج في المتجر الإلكتروني بنجاح'
+          ? 'تم نشر المنتج في المتجر الإلكتروني وحفظه سحابياً بنجاح'
           : targetStatus === 'draft'
           ? 'تم حفظ المنتج كمسودة بنجاح'
           : 'تم إلغاء نشر المنتج وإخفاؤه من المتجر';
@@ -570,10 +672,21 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           body: JSON.stringify({ status: nextStatus }),
         }
       );
-      const data = (await res.json()) as { ok?: boolean; message?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        listing?: ShopAdminListingView;
+        cloudSynced?: boolean;
+      };
       if (!res.ok || !data.ok) {
         showToastBanner('error', data.message || 'تعذر تحديث حالة النشر');
         return;
+      }
+      if (!data.cloudSynced && isSupabaseConfigured && data.listing) {
+        const nextViews = listings.map((l) =>
+          l.listing.id === data.listing!.listing.id ? data.listing! : l
+        );
+        await pushBrowserShopListings(nextViews.map((v) => v.listing));
       }
       await loadListings();
       showToastBanner(
@@ -598,12 +711,23 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         `/api/pos/shop-listings/${encodeURIComponent(targetListingId)}`,
         { method: 'DELETE' }
       );
-      const data = (await res.json()) as { ok?: boolean; message?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        cloudSynced?: boolean;
+      };
       if (!res.ok || !data.ok) {
         showToastBanner('error', data.message || 'تعذر حذف المنتج من المتجر');
         return;
       }
-      setListings((prev) => prev.filter((l) => l.listing.id !== targetListingId));
+      const remaining = listings.filter((l) => l.listing.id !== targetListingId);
+      setListings(remaining);
+      if (!data.cloudSynced && isSupabaseConfigured) {
+        await pushBrowserShopListings(
+          remaining.map((l) => l.listing),
+          targetListingId
+        );
+      }
       showToastBanner(
         'success',
         `تم حذف "${confirmDeleteListing.name || confirmDeleteListing.listing.productId}" من واجهة المتجر مع بقاء الصنف الأصلي في منظومة المبيعات`

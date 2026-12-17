@@ -877,9 +877,9 @@ function readEnv(key) {
   }
   return "";
 }
-var SUPABASE_URL = readEnv("VITE_SUPABASE_URL");
-var SUPABASE_ANON_KEY = readEnv("VITE_SUPABASE_ANON_KEY");
-var CONFIGURED_STORE_ID = readEnv("VITE_SUPABASE_STORE_ID") || "default-store";
+var SUPABASE_URL = readEnv("VITE_SUPABASE_URL") || readEnv("SUPABASE_URL");
+var SUPABASE_ANON_KEY = readEnv("VITE_SUPABASE_ANON_KEY") || readEnv("SUPABASE_ANON_KEY");
+var CONFIGURED_STORE_ID = readEnv("VITE_SUPABASE_STORE_ID") || readEnv("SUPABASE_STORE_ID") || "default-store";
 function isValidHttpUrl(url) {
   if (!url || url.includes("YOUR_PROJECT_ID")) return false;
   try {
@@ -2611,10 +2611,12 @@ function buildPublicShopCatalog(posDb) {
   const categories = Array.from(
     new Set(publishedRows.map((p) => (p.category || "\u0639\u0627\u0645").trim()).filter(Boolean))
   );
+  const rawSubtitle = (posDb.settings.storeSubtitle || "").trim();
+  const publicSubtitle = !rawSubtitle || /نقاط\s*(?:ال)?بيع|إدارة\s*الأعمال|POS/i.test(rawSubtitle) ? "\u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A \u0627\u0644\u0623\u0635\u0644\u064A\u0629 \xB7 \u062C\u0648\u062F\u0629 \u0648\u062B\u0642\u0629" : rawSubtitle;
   return {
     store: {
       storeName: posDb.settings.storeName || "\u0627\u0644\u0623\u0645\u064A\u0631\u0629 \u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644",
-      storeSubtitle: posDb.settings.storeSubtitle || "\u0645\u062A\u062C\u0631 \u0627\u0644\u0623\u0645\u064A\u0631\u0629 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A",
+      storeSubtitle: publicSubtitle,
       storePhone: posDb.settings.storePhone || "",
       storeAddress: posDb.settings.storeAddress || "",
       taxEnabled: Boolean(posDb.settings.taxEnabled),
@@ -3409,13 +3411,14 @@ async function pullShopDbWithSupabase(force = false) {
     const client = getServerSupabaseClient();
     if (!client) return local;
     const storeId = getStoreId();
-    const [custRes, txRes, ordRes, listRes, topupRes, otpRes] = await Promise.all([
+    const [custRes, txRes, ordRes, listRes, topupRes, otpRes, shopMetaRes] = await Promise.all([
       client.from("shop_customers").select("*").eq("store_id", storeId),
       client.from("shop_wallet_transactions").select("*").eq("store_id", storeId).order("created_at", { ascending: false }).limit(300),
       client.from("shop_orders").select("*").eq("store_id", storeId).order("created_at", { ascending: false }).limit(300),
       client.from("shop_listings").select("*").eq("store_id", storeId).order("sort_order", { ascending: true }),
       client.from("shop_wallet_topups").select("*").eq("store_id", storeId).order("created_at", { ascending: false }).limit(200),
-      client.from("shop_otp_challenges").select("*").eq("store_id", storeId)
+      client.from("shop_otp_challenges").select("*").eq("store_id", storeId),
+      client.from("pos_sync_meta").select("*").eq("store_id", `${storeId}::shop_state`).maybeSingle()
     ]);
     const customers = Array.isArray(custRes.data) ? custRes.data.map((r) => ({
       id: String(r.id),
@@ -3461,8 +3464,8 @@ async function pullShopDbWithSupabase(force = false) {
       createdAt: Number(r.created_at || Date.now()),
       updatedAt: Number(r.updated_at || Date.now())
     })) : [];
-    const hasRemoteListings = !listRes.error && Array.isArray(listRes.data);
-    const listings = hasRemoteListings ? listRes.data.map((r) => ({
+    const shopListingsTableOk = !listRes.error && Array.isArray(listRes.data);
+    const tableListings = shopListingsTableOk ? listRes.data.map((r) => ({
       id: String(r.id),
       productId: String(r.product_id),
       description: String(r.description || ""),
@@ -3473,6 +3476,34 @@ async function pullShopDbWithSupabase(force = false) {
       createdAt: Number(r.created_at || Date.now()),
       updatedAt: Number(r.updated_at || Date.now())
     })) : [];
+    const backupPayload = shopMetaRes?.data?.active_invoice ?? null;
+    const hasBackupListings = Boolean(
+      !shopMetaRes?.error && backupPayload && Array.isArray(backupPayload.listings) && typeof backupPayload.listingsUpdatedAt === "number"
+    );
+    const backupListings = hasBackupListings ? backupPayload.listings.map((r) => ({
+      id: String(r.id || ""),
+      productId: String(r.productId ?? r.product_id ?? ""),
+      description: String(r.description || ""),
+      categoryOverride: r.categoryOverride ? String(r.categoryOverride) : r.category_override ? String(r.category_override) : void 0,
+      images: Array.isArray(r.images) ? r.images : [],
+      status: String(r.status || "draft") || "draft",
+      sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+      createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
+      updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now())
+    })).filter((l) => Boolean(l.id && l.productId)) : [];
+    const backupUpdatedAt = hasBackupListings ? Number(backupPayload.listingsUpdatedAt || 0) : 0;
+    const tableMaxUpdatedAt = tableListings.reduce((m, l) => Math.max(m, l.updatedAt || 0), 0);
+    let listings = tableListings;
+    let hasRemoteListings = shopListingsTableOk;
+    if (hasBackupListings) {
+      if (!shopListingsTableOk) {
+        listings = backupListings;
+        hasRemoteListings = true;
+      } else if (backupUpdatedAt > tableMaxUpdatedAt || tableListings.length === 0 && backupListings.length > 0) {
+        listings = backupListings;
+        hasRemoteListings = true;
+      }
+    }
     const walletTopups = Array.isArray(topupRes.data) ? topupRes.data.map((r) => ({
       id: String(r.id),
       custom: String(r.custom),
@@ -3505,7 +3536,7 @@ async function pullShopDbWithSupabase(force = false) {
       }
     }
     lastShopSupabasePullAt = now;
-    if (customers.length > 0 || walletTransactions.length > 0 || orders.length > 0 || listings.length > 0 || walletTopups.length > 0 || Object.keys(otpChallenges).length > 0) {
+    if (customers.length > 0 || walletTransactions.length > 0 || orders.length > 0 || listings.length > 0 || hasRemoteListings || walletTopups.length > 0 || Object.keys(otpChallenges).length > 0) {
       return mergeShopDbFromRemote({
         customers,
         walletTransactions,
@@ -3521,15 +3552,22 @@ async function pullShopDbWithSupabase(force = false) {
   return local;
 }
 async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
-  if (!isSupabaseConfigured) return;
+  if (!isSupabaseConfigured) {
+    return { cloudSynced: false, listingsSynced: false, warning: "Supabase not configured" };
+  }
   try {
     await syncStateDiffToSupabase(prevDb, nextDb);
   } catch (err) {
     console.warn("Supabase POS mirror skipped:", err instanceof Error ? err.message : err);
   }
+  const warnings = [];
+  let backupSynced = false;
+  let tableSynced = false;
   try {
     const client = getServerSupabaseClient();
-    if (!client) return;
+    if (!client) {
+      return { cloudSynced: false, listingsSynced: false, warning: "Supabase client unavailable" };
+    }
     const storeId = getStoreId();
     const shopDb = readShopDb();
     if (shopDb.customers.length > 0) {
@@ -3615,16 +3653,36 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
         { onConflict: "store_id,id" }
       );
     }
-    if (shopDb.listings.length > 0) {
-      const dedupedByProduct = /* @__PURE__ */ new Map();
-      for (const l of shopDb.listings) {
-        const prev = dedupedByProduct.get(l.productId);
-        if (!prev || l.updatedAt >= prev.updatedAt) {
-          dedupedByProduct.set(l.productId, l);
-        }
+    const dedupedByProduct = /* @__PURE__ */ new Map();
+    for (const l of shopDb.listings) {
+      const prev = dedupedByProduct.get(l.productId);
+      if (!prev || l.updatedAt >= prev.updatedAt) {
+        dedupedByProduct.set(l.productId, l);
       }
+    }
+    const dedupedListings = Array.from(dedupedByProduct.values());
+    const { error: backupErr } = await client.from("pos_sync_meta").upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          listings: dedupedListings,
+          listingsUpdatedAt: Date.now()
+        },
+        last_device_id: "shop-state-backup",
+        revision: Date.now(),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      },
+      { onConflict: "store_id" }
+    );
+    if (backupErr) {
+      warnings.push(`pos_sync_meta(shop_state): ${backupErr.message}`);
+      console.warn("Supabase shop_state backup error:", backupErr.message);
+    } else {
+      backupSynced = true;
+    }
+    if (dedupedListings.length > 0) {
       const { error: listUpErr } = await client.from("shop_listings").upsert(
-        Array.from(dedupedByProduct.values()).map((l) => ({
+        dedupedListings.map((l) => ({
           store_id: storeId,
           id: l.id,
           product_id: l.productId,
@@ -3639,8 +3697,13 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
         { onConflict: "store_id,product_id" }
       );
       if (listUpErr) {
+        warnings.push(`shop_listings: ${listUpErr.message}`);
         console.warn("Supabase shop_listings upsert error:", listUpErr.message);
+      } else {
+        tableSynced = true;
       }
+    } else {
+      tableSynced = true;
     }
     const challengeRows = Object.values(shopDb.otpChallenges || {}).map((ch) => ({
       store_id: storeId,
@@ -3655,25 +3718,52 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb) {
     if (challengeRows.length > 0) {
       await client.from("shop_otp_challenges").upsert(challengeRows, { onConflict: "store_id,phone" });
     }
-  } catch {
+  } catch (err) {
+    warnings.push(err instanceof Error ? err.message : "Supabase sync failed");
   }
+  const synced = backupSynced || tableSynced;
+  return {
+    cloudSynced: synced,
+    listingsSynced: synced,
+    warning: warnings.length > 0 ? warnings.join(" | ") : void 0
+  };
 }
 async function flushMirrorToSupabase(prevDb, nextDb) {
-  if (!isSupabaseConfigured) return;
-  if (IS_SERVERLESS2) {
-    await mirrorPosAndShopToSupabase(prevDb, nextDb);
-  } else {
-    void mirrorPosAndShopToSupabase(prevDb, nextDb);
+  if (!isSupabaseConfigured) {
+    return { cloudSynced: false, listingsSynced: false, warning: "Supabase not configured" };
   }
+  return mirrorPosAndShopToSupabase(prevDb, nextDb);
 }
 async function deleteShopListingFromSupabase(listingId) {
-  if (!isSupabaseConfigured) return;
+  if (!isSupabaseConfigured) return { listingsSynced: false };
   const client = getServerSupabaseClient();
-  if (!client) return;
+  if (!client) return { listingsSynced: false };
+  const storeId = getStoreId();
+  let ok = false;
   try {
-    await client.from("shop_listings").delete().eq("store_id", getStoreId()).eq("id", listingId);
+    const { error: delErr } = await client.from("shop_listings").delete().eq("store_id", storeId).eq("id", listingId);
+    if (!delErr) ok = true;
   } catch {
   }
+  try {
+    const remaining = readShopDb().listings;
+    const { error: metaErr } = await client.from("pos_sync_meta").upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          listings: remaining,
+          listingsUpdatedAt: Date.now()
+        },
+        last_device_id: "shop-state-backup",
+        revision: Date.now(),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      },
+      { onConflict: "store_id" }
+    );
+    if (!metaErr) ok = true;
+  } catch {
+  }
+  return { listingsSynced: ok };
 }
 async function applySupabaseAtomicStockBatch(items, mode) {
   if (!isSupabaseConfigured || items.length === 0) return { ok: true };
@@ -3961,21 +4051,28 @@ function createPosExpressApp() {
     db = await pullPosDbWithSupabase(readDatabase());
     await pullShopDbWithSupabase(true);
     const listings = getAdminShopListings(db);
-    res.json({ ok: true, listings });
+    res.json({
+      ok: true,
+      listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: isSupabaseConfigured
+    });
   });
   app2.post("/api/pos/shop-listings/publish-all", async (_req, res) => {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
-      const prevDbSnapshot = structuredClone(db);
       const out = publishAllMissingPosListings(db);
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return out;
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...out, syncStatus };
     });
     res.json({
       ok: true,
       createdCount: result.createdCount,
-      listings: result.listings
+      listings: result.listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning
     });
   });
   app2.post("/api/pos/shop-listings", async (req, res) => {
@@ -3987,10 +4084,12 @@ function createPosExpressApp() {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
+      let posMutated = false;
       const prevDbSnapshot = structuredClone(db);
       if (body.productSnapshot && body.productSnapshot.id === body.productId && !db.products.some((p) => p.id === body.productId)) {
         db.products = [body.productSnapshot, ...db.products];
         writeDatabase(db);
+        posMutated = true;
       }
       const upserted = upsertShopListing(db, {
         id: body.id,
@@ -4002,14 +4101,20 @@ function createPosExpressApp() {
         sortOrder: body.sortOrder
       });
       if (!upserted.ok) return upserted;
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return upserted;
+      const syncStatus = await flushMirrorToSupabase(posMutated ? prevDbSnapshot : db, db);
+      return { ...upserted, syncStatus };
     });
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.error });
       return;
     }
-    res.status(result.isNew ? 201 : 200).json({ ok: true, listing: result.view });
+    res.status(result.isNew ? 201 : 200).json({
+      ok: true,
+      listing: result.view,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning
+    });
   });
   app2.patch("/api/pos/shop-listings/:id", async (req, res) => {
     const { id } = req.params;
@@ -4017,17 +4122,22 @@ function createPosExpressApp() {
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
-      const prevDbSnapshot = structuredClone(db);
       const updated = updateShopListingById(db, id, body);
       if (!updated.ok) return updated;
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-      return updated;
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...updated, syncStatus };
     });
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.error });
       return;
     }
-    res.json({ ok: true, listing: result.view });
+    res.json({
+      ok: true,
+      listing: result.view,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning
+    });
   });
   app2.delete("/api/pos/shop-listings/:id", async (req, res) => {
     const { id } = req.params;
@@ -4035,14 +4145,19 @@ function createPosExpressApp() {
       await pullShopDbWithSupabase(true);
       const deleted = deleteShopListingById(id);
       if (!deleted.ok) return deleted;
-      await deleteShopListingFromSupabase(id);
-      return deleted;
+      const delStatus = await deleteShopListingFromSupabase(id);
+      return { ...deleted, delStatus };
     });
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.error });
       return;
     }
-    res.json({ ok: true, deletedId: result.deletedId });
+    res.json({
+      ok: true,
+      deletedId: result.deletedId,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.delStatus.listingsSynced
+    });
   });
   app2.post("/api/pos/shop-images", async (req, res) => {
     const { filename, dataUrl } = req.body || {};
@@ -4121,6 +4236,7 @@ function createPosExpressApp() {
       resalaConfigured: isResalaConfigured(),
       mypayConfigured: isMyPayConfigured(),
       mypayEnv: mypayCfg.env,
+      supabaseConfigured: isSupabaseConfigured,
       gateways: Object.entries(MYPAY_GATEWAY_LABELS).map(([alias, label]) => ({
         alias,
         label
@@ -4131,7 +4247,10 @@ function createPosExpressApp() {
     db = await pullPosDbWithSupabase(readDatabase());
     await pullShopDbWithSupabase(true);
     ensureStarterListings(db);
-    res.json(buildPublicShopCatalog(db));
+    res.json({
+      ...buildPublicShopCatalog(db),
+      supabaseConfigured: isSupabaseConfigured
+    });
   });
   app2.post("/api/shop/auth/send-otp", async (req, res) => {
     const { phone } = req.body || {};
