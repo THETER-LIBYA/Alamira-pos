@@ -22,6 +22,10 @@ import {
 } from 'lucide-react';
 import { BarcodeSvg } from './BarcodeGraphic';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
+import {
+  SmartCapturedProductFields,
+  SmartProductCaptureModal,
+} from './SmartProductCaptureModal';
 import { formatMoney } from '../hooks/usePosStore';
 import {
   DamagedRecord,
@@ -98,6 +102,8 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   const [showBarcodePreview, setShowBarcodePreview] = useState(false);
   const [showItemReport, setShowItemReport] = useState(false);
   const [cameraTarget, setCameraTarget] = useState<'primary' | 'extra' | 'search' | null>(null);
+  const [smartCaptureOpen, setSmartCaptureOpen] = useState(false);
+  const priceInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Form fields matching Reference Photo 1 (بطاقة صنف)
   const [form, setForm] = useState({
@@ -172,6 +178,36 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
       priceTiers: [],
     });
     setCardOpen(true);
+  };
+
+  const applySmartCapturedFields = (fields: SmartCapturedProductFields) => {
+    setMode('new');
+    setSelectedId('');
+    setActiveSubTab('info');
+    setForm({
+      itemType: 'goods',
+      barcode: fields.barcode.trim(),
+      extraBarcodes: [],
+      hidden: false,
+      name: fields.name.trim(),
+      category: fields.category.trim() || 'إلكترونيات',
+      company: fields.brand.trim(),
+      sku: (fields.skuHint || fields.model).trim(),
+      price: '',
+      wholesalePrice: '',
+      minPrice: '',
+      location: '',
+      costPrice: '',
+      lastCost: '',
+      avgCost: '',
+      stock: '1',
+      expiryDate: '',
+      priceTiers: [],
+    });
+    setCardOpen(true);
+    window.setTimeout(() => {
+      priceInputRef.current?.focus();
+    }, 120);
   };
 
   // Keyboard shortcuts F1, F2, F4, F5 when Item Card is open
@@ -422,6 +458,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
         </div>
         <button
           type="button"
+          onClick={() => setSmartCaptureOpen(true)}
+          className="h-11 px-3 sm:px-3.5 rounded-[16px] bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] hover:bg-[#DCF4E5] text-[12px] sm:text-[12.5px] font-extrabold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          title="تصوير علبة المنتج لتعبئة الاسم والباركود والموديل تلقائياً"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span>إضافة ذكية</span>
+        </button>
+        <button
+          type="button"
           onClick={resetFormToNew}
           className="pos-gradient-primary pos-purple-shadow h-11 px-3 sm:px-3.5 rounded-[16px] text-white text-[12px] sm:text-[12.5px] font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
         >
@@ -485,20 +530,32 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
           className="bg-white rounded-[22px] p-3.5 border-2 border-[#633BFA]/40 pos-card-shadow flex flex-col gap-3"
         >
           {/* Card Header */}
-          <div className="flex items-center justify-between border-b border-[#F1F2FF] pb-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[14.5px] font-extrabold text-[#211C50]">
+          <div className="flex items-center justify-between gap-2 border-b border-[#F1F2FF] pb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[14.5px] font-extrabold text-[#211C50] truncate">
                 {mode === 'new' ? 'بطاقة صنف جديدة (F4)' : `بطاقة صنف: ${form.name}`}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setCardOpen(false)}
-              aria-label="إغلاق البطاقة"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F2FF] text-[#565A85]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {mode === 'new' && (
+                <button
+                  type="button"
+                  onClick={() => setSmartCaptureOpen(true)}
+                  className="h-8 px-2.5 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>إضافة ذكية</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCardOpen(false)}
+                aria-label="إغلاق البطاقة"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F2FF] text-[#565A85]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Row 1: نوع الصنف + إخفاء الصنف */}
@@ -700,6 +757,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                 سعر البيع
               </label>
               <input
+                ref={priceInputRef}
                 type="number"
                 step="0.01"
                 required
@@ -1350,6 +1408,14 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
             }
           }}
           onClose={() => setCameraTarget(null)}
+        />
+      )}
+
+      {smartCaptureOpen && (
+        <SmartProductCaptureModal
+          existingCategories={uniqueCategories}
+          onConfirm={applySmartCapturedFields}
+          onClose={() => setSmartCaptureOpen(false)}
         />
       )}
     </div>

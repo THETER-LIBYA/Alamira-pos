@@ -98,6 +98,7 @@ import {
   verifySignedOtpChallengeToken,
   WalletTopupRecord,
 } from './shopStore';
+import { analyzeProductBoxWithGemini } from './smartProductAnalyzer';
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
@@ -1262,6 +1263,40 @@ export function createPosExpressApp(): express.Express {
       deletedId: result.deletedId,
       supabaseConfigured: isSupabaseConfigured,
       cloudSynced: result.delStatus.listingsSynced,
+    });
+  });
+
+  // Token-efficient Single-Shot Smart Product Box Analyzer (barcode-first on client + single frame Gemini Vision)
+  app.post('/api/pos/smart-analyze-product', async (req, res) => {
+    const body = (req.body || {}) as {
+      imageDataUrl?: string;
+      detectedBarcode?: string;
+      existingCategories?: string[];
+    };
+
+    if (!body.imageDataUrl || typeof body.imageDataUrl !== 'string') {
+      res.status(400).json({ ok: false, message: 'صورة المنتج مطلوبة للتحليل الذكي' });
+      return;
+    }
+
+    const result = await analyzeProductBoxWithGemini({
+      imageDataUrl: body.imageDataUrl,
+      detectedBarcode: body.detectedBarcode,
+      existingCategories: body.existingCategories,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        message: result.error,
+        detectedBarcode: body.detectedBarcode || '',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      product: result.product,
     });
   });
 

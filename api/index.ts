@@ -3322,6 +3322,148 @@ function updateShopOrderStatusByPos(orderId, nextStatus, posDb) {
   return { ok: true, order, posMutated };
 }
 
+// src/server/smartProductAnalyzer.ts
+import { GoogleGenAI } from "@google/genai";
+var cachedAi = null;
+var cachedKey = "";
+function getGeminiClient() {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
+  if (!cachedAi || cachedKey !== apiKey) {
+    cachedAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+    cachedKey = apiKey;
+  }
+  return cachedAi;
+}
+function parseDataUrl(dataUrl) {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(
+    dataUrl.trim()
+  );
+  if (!match) return null;
+  const rawMime = match[1].toLowerCase();
+  return {
+    mimeType: rawMime === "image/jpg" ? "image/jpeg" : rawMime,
+    base64: match[2]
+  };
+}
+async function analyzeProductBoxWithGemini(input) {
+  const parsedImg = parseDataUrl(input.imageDataUrl);
+  if (!parsedImg) {
+    return { ok: false, status: 422, error: "\u0635\u064A\u063A\u0629 \u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 \u0644\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0630\u0643\u064A" };
+  }
+  if (parsedImg.base64.length > 35e5) {
+    return { ok: false, status: 413, error: "\u062D\u062C\u0645 \u0627\u0644\u0635\u0648\u0631\u0629 \u0643\u0628\u064A\u0631 \u062C\u062F\u0627\u064B\u060C \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0635\u0648\u0631\u0629 \u0623\u0635\u063A\u0631" };
+  }
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error: "\u0645\u064A\u0632\u0629 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0630\u0643\u064A \u062A\u062D\u062A\u0627\u062C \u0636\u0628\u0637 GEMINI_API_KEY \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645 (Secrets)"
+    };
+  }
+  const catsHint = Array.isArray(input.existingCategories) ? input.existingCategories.filter(Boolean).slice(0, 15).join("\u060C ") : "";
+  const localBarcode = (input.detectedBarcode || "").trim();
+  const prompt = [
+    "\u0623\u0646\u062A \u0645\u0633\u0627\u0639\u062F \u0625\u062F\u062E\u0627\u0644 \u0623\u0635\u0646\u0627\u0641 \u0630\u0643\u064A \u0644\u0646\u0638\u0627\u0645 \u0646\u0642\u0627\u0637 \u0628\u064A\u0639 \u0645\u062A\u062C\u0631 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u062A \u0648\u0647\u0648\u0627\u062A\u0641 \u0648\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A.",
+    "\u0627\u0633\u062A\u062E\u0631\u062C \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0635\u0646\u0641 \u0628\u062F\u0642\u0629 \u0645\u0646 \u0635\u0648\u0631\u0629 \u0627\u0644\u0639\u0644\u0628\u0629 \u0623\u0648 \u0627\u0644\u0645\u0646\u062A\u062C:",
+    "- name: \u0627\u0633\u0645 \u0635\u0646\u0641 \u062A\u062C\u0627\u0631\u064A \u0648\u0627\u0636\u062D \u0648\u0645\u062E\u062A\u0635\u0631 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0645\u062A\u0636\u0645\u0646\u0627\u064B \u0627\u0644\u0645\u0627\u0631\u0643\u0629 \u0648\u0627\u0644\u0645\u0648\u062F\u064A\u0644 (\u0645\u062B\u0627\u0644: \u0645\u0627\u0643\u064A\u0646\u0629 \u062D\u0644\u0627\u0642\u0629 \u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 Kemei KM-5082).",
+    "- brand: \u0627\u0633\u0645 \u0627\u0644\u0634\u0631\u0643\u0629/\u0627\u0644\u0645\u0627\u0631\u0643\u0629 \u0643\u0645\u0627 \u0647\u0648 \u0645\u0637\u0628\u0648\u0639.",
+    "- model: \u0631\u0642\u0645 \u0623\u0648 \u0631\u0645\u0632 \u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0628\u062F\u0642\u0629 \u0643\u0645\u0627 \u0647\u0648 \u0645\u0637\u0628\u0648\u0639 (\u0623\u0648 \u0646\u0635 \u0641\u0627\u0631\u063A \u0625\u0646 \u0644\u0645 \u064A\u0648\u062C\u062F).",
+    "- barcode: \u0623\u0631\u0642\u0627\u0645 \u0627\u0644\u0628\u0627\u0631\u0643\u0648\u062F \u0627\u0644\u0645\u0637\u0628\u0648\u0639\u0629 \u0639\u0644\u0649 \u0627\u0644\u0639\u0644\u0628\u0629 \u0628\u062F\u0642\u0629 \u0628\u062F\u0648\u0646 \u0645\u0633\u0627\u0641\u0627\u062A\u060C \u0623\u0648 \u0646\u0635 \u0641\u0627\u0631\u063A \u0625\u0646 \u0644\u0645 \u064A\u0638\u0647\u0631.",
+    catsHint ? `- category: \u0627\u062E\u062A\u0631 \u0623\u0646\u0633\u0628 \u062A\u0635\u0646\u064A\u0641 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u0625\u0646 \u0637\u0627\u0628\u0642 \u0627\u0644\u0635\u0646\u0641 (${catsHint})\u060C \u0648\u0625\u0644\u0627 \u0627\u0642\u062A\u0631\u062D \u062A\u0635\u0646\u064A\u0641\u0627\u064B \u0639\u0631\u0628\u064A\u0627\u064B \u0645\u062E\u062A\u0635\u0631\u0627\u064B.` : "- category: \u0627\u0642\u062A\u0631\u062D \u062A\u0635\u0646\u064A\u0641\u0627\u064B \u0639\u0631\u0628\u064A\u0627\u064B \u0645\u062E\u062A\u0635\u0631\u0627\u064B \u0645\u0646\u0627\u0633\u0628\u0627\u064B.",
+    "- skuHint: \u0631\u0645\u0632 \u0645\u062E\u062A\u0635\u0631 \u0644\u0644\u0645\u0648\u062F\u064A\u0644 \u0623\u0648 SKU (\u0645\u062B\u0627\u0644 KM-5082).",
+    "- notes: \u0633\u0637\u0631 \u0648\u0627\u062D\u062F \u0645\u062E\u062A\u0635\u0631 \u0644\u0644\u0645\u0648\u0627\u0635\u0641\u0627\u062A \u0627\u0644\u0645\u0637\u0628\u0648\u0639\u0629.",
+    localBarcode ? `\u0645\u0644\u0627\u062D\u0638\u0629: \u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627 \u0642\u0631\u0623\u062A \u0645\u0633\u0628\u0642\u0627\u064B \u0627\u0644\u0628\u0627\u0631\u0643\u0648\u062F (${localBarcode}) \u2014 \u062A\u0623\u0643\u062F \u0645\u0646\u0647 \u0623\u0648 \u0627\u0639\u062A\u0645\u062F\u0647.` : ""
+  ].filter(Boolean).join("\n");
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      input: [
+        {
+          type: "image",
+          mime_type: parsedImg.mimeType,
+          data: parsedImg.base64
+        },
+        {
+          type: "text",
+          text: prompt
+        }
+      ],
+      system_instruction: "\u0623\u062C\u0628 \u0628\u0628\u064A\u0627\u0646\u0627\u062A \u062F\u0642\u064A\u0642\u0629 \u0648\u0645\u062E\u062A\u0635\u0631\u0629 \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u062F\u0648\u0646 \u0627\u062E\u062A\u0644\u0627\u0642 \u0623\u064A \u0623\u0631\u0642\u0627\u0645 \u0628\u0627\u0631\u0643\u0648\u062F \u063A\u064A\u0631 \u0645\u0642\u0631\u0648\u0621\u0629 \u0628\u0648\u0636\u0648\u062D \u0641\u064A \u0627\u0644\u0635\u0648\u0631\u0629.",
+      generation_config: {
+        thinking_level: "low"
+      },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "\u0627\u0633\u0645 \u0627\u0644\u0645\u0646\u062A\u062C \u0627\u0644\u062A\u062C\u0627\u0631\u064A \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0645\u0639 \u0627\u0644\u0645\u0627\u0631\u0643\u0629 \u0648\u0627\u0644\u0645\u0648\u062F\u064A\u0644" },
+            brand: { type: "string", description: "\u0627\u0644\u0645\u0627\u0631\u0643\u0629 \u0623\u0648 \u0627\u0644\u0634\u0631\u0643\u0629 \u0627\u0644\u0645\u0635\u0646\u0639\u0629" },
+            model: { type: "string", description: "\u0631\u0642\u0645 \u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u0637\u0628\u0648\u0639 \u0639\u0644\u0649 \u0627\u0644\u0639\u0644\u0628\u0629" },
+            barcode: { type: "string", description: "\u0623\u0631\u0642\u0627\u0645 \u0627\u0644\u0628\u0627\u0631\u0643\u0648\u062F \u0627\u0644\u0645\u0642\u0631\u0648\u0621\u0629 \u0645\u0646 \u0627\u0644\u0639\u0644\u0628\u0629 \u0628\u062F\u0648\u0646 \u0645\u0633\u0627\u0641\u0627\u062A" },
+            category: { type: "string", description: "\u062A\u0635\u0646\u064A\u0641 \u0627\u0644\u0645\u0646\u062A\u062C \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629" },
+            skuHint: { type: "string", description: "\u0631\u0645\u0632 \u0645\u0648\u062F\u064A\u0644 \u0645\u062E\u062A\u0635\u0631 \u0644\u0644\u0646\u0638\u0627\u0645" },
+            notes: { type: "string", description: "\u0645\u0648\u0627\u0635\u0641\u0627\u062A \u0645\u062E\u062A\u0635\u0631\u0629 \u0625\u0646 \u0648\u062C\u062F\u062A" }
+          },
+          required: ["name", "brand", "model", "barcode", "category", "skuHint"]
+        }
+      },
+      store: false
+    });
+    const rawText = (interaction.output_text || "").trim();
+    if (!rawText) {
+      return { ok: false, status: 502, error: "\u0644\u0645 \u062A\u064F\u0631\u062C\u0639 \u062E\u062F\u0645\u0629 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0636\u062D\u0629 \u0645\u0646 \u0627\u0644\u0635\u0648\u0631\u0629" };
+    }
+    const parsed = JSON.parse(rawText);
+    const cleanBarcode = localBarcode || String(parsed.barcode || "").replace(/[^0-9A-Za-z-]/g, "").trim();
+    const cleanBrand = String(parsed.brand || "").trim();
+    const cleanModel = String(parsed.model || "").trim();
+    const cleanName = String(parsed.name || "").trim() || [cleanBrand, cleanModel].filter(Boolean).join(" ").trim();
+    const cleanCategory = String(parsed.category || "").trim() || "\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u062A";
+    const cleanSku = String(parsed.skuHint || cleanModel || "").trim();
+    return {
+      ok: true,
+      product: {
+        name: cleanName,
+        brand: cleanBrand,
+        model: cleanModel,
+        barcode: cleanBarcode,
+        category: cleanCategory,
+        skuHint: cleanSku,
+        notes: String(parsed.notes || "").trim()
+      }
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const lower = msg.toLowerCase();
+    if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+      return {
+        ok: false,
+        status: 429,
+        error: "\u062A\u0645 \u0628\u0644\u0648\u063A \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0624\u0642\u062A \u0644\u0637\u0644\u0628\u0627\u062A \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A\u060C \u062D\u0627\u0648\u0644 \u0628\u0639\u062F \u0644\u062D\u0638\u0627\u062A"
+      };
+    }
+    if (lower.includes("api_key_invalid") || lower.includes("permission_denied") || lower.includes("403")) {
+      return {
+        ok: false,
+        status: 403,
+        error: "\u0645\u0641\u062A\u0627\u062D GEMINI_API_KEY \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644 \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645"
+      };
+    }
+    return {
+      ok: false,
+      status: 500,
+      error: `\u062A\u0639\u0630\u0631 \u062A\u062D\u0644\u064A\u0644 \u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0646\u062A\u062C \u062D\u0627\u0644\u064A\u0627\u064B: ${msg.slice(0, 120)}`
+    };
+  }
+}
+
 // src/server/apiApp.ts
 var IS_SERVERLESS2 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 var DATA_DIR2 = IS_SERVERLESS2 ? path2.join("/tmp", "alamira-data") : path2.resolve(process.cwd(), "data");
@@ -4225,6 +4367,30 @@ function createPosExpressApp() {
       deletedId: result.deletedId,
       supabaseConfigured: isSupabaseConfigured,
       cloudSynced: result.delStatus.listingsSynced
+    });
+  });
+  app2.post("/api/pos/smart-analyze-product", async (req, res) => {
+    const body = req.body || {};
+    if (!body.imageDataUrl || typeof body.imageDataUrl !== "string") {
+      res.status(400).json({ ok: false, message: "\u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0646\u062A\u062C \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0630\u0643\u064A" });
+      return;
+    }
+    const result = await analyzeProductBoxWithGemini({
+      imageDataUrl: body.imageDataUrl,
+      detectedBarcode: body.detectedBarcode,
+      existingCategories: body.existingCategories
+    });
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        message: result.error,
+        detectedBarcode: body.detectedBarcode || ""
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      product: result.product
     });
   });
   app2.post("/api/pos/shop-images", async (req, res) => {
