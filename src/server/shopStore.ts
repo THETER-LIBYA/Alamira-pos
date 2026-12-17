@@ -104,6 +104,7 @@ export interface ShopDatabaseState {
   walletTransactions: WalletTransaction[];
   orders: ShopOrder[];
   listings: ShopProductListing[];
+  excludedProductIds: string[];
   listingsInitialized: boolean;
   nextOrderSeq: number;
   updatedAt: number;
@@ -151,6 +152,7 @@ function createEmptyShopDb(): ShopDatabaseState {
     walletTransactions: [],
     orders: [],
     listings: [],
+    excludedProductIds: [],
     listingsInitialized: false,
     nextOrderSeq: 1001,
     updatedAt: Date.now(),
@@ -180,6 +182,13 @@ export function readShopDb(): ShopDatabaseState {
           : [],
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
         listings: Array.isArray(parsed.listings) ? parsed.listings : [],
+        excludedProductIds: Array.isArray(parsed.excludedProductIds)
+          ? Array.from(
+              new Set(
+                parsed.excludedProductIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+              )
+            )
+          : [],
         listingsInitialized: Boolean(parsed.listingsInitialized),
         nextOrderSeq:
           typeof parsed.nextOrderSeq === 'number' && parsed.nextOrderSeq >= 1001
@@ -212,12 +221,13 @@ export function ensureStarterListings(posDb: PosDatabaseBridge): ShopDatabaseSta
   const shopDb = readShopDb();
   if (shopDb.listingsInitialized) return shopDb;
 
+  const excludedSet = new Set(shopDb.excludedProductIds || []);
   if (shopDb.listings.length === 0) {
     const now = Date.now();
     const starterListings: ShopProductListing[] = [];
     for (const prod of posDb.products || []) {
       const starterMeta = STARTER_LISTING_DEFAULTS[prod.id];
-      if (!starterMeta || prod.hidden) continue;
+      if (!starterMeta || prod.hidden || excludedSet.has(prod.id)) continue;
       starterListings.push({
         id: `lst-${prod.id}`,
         productId: prod.id,
@@ -245,6 +255,7 @@ export function mergeShopDbFromRemote(remote: {
   otpChallenges?: Record<string, OtpChallengeRecord>;
   orders?: ShopOrder[];
   listings?: ShopProductListing[];
+  excludedProductIds?: string[];
   hasRemoteListings?: boolean;
 }): ShopDatabaseState {
   const local = readShopDb();
@@ -318,6 +329,11 @@ export function mergeShopDbFromRemote(remote: {
     return Number.isFinite(num) && num >= max ? num + 1 : max;
   }, local.nextOrderSeq || 1001);
 
+  const activeListedProductIds = new Set(mergedListings.map((l) => l.productId));
+  const mergedExcludedProductIds = Array.from(
+    new Set([...(remote.excludedProductIds || []), ...(local.excludedProductIds || [])])
+  ).filter((pid) => typeof pid === 'string' && pid.length > 0 && !activeListedProductIds.has(pid));
+
   const next: ShopDatabaseState = {
     ...local,
     customers: mergedCustomers,
@@ -326,8 +342,12 @@ export function mergeShopDbFromRemote(remote: {
     walletTransactions: mergedTx,
     orders: mergedOrders,
     listings: mergedListings,
+    excludedProductIds: mergedExcludedProductIds,
     listingsInitialized:
-      local.listingsInitialized || Boolean(remote.hasRemoteListings) || mergedListings.length > 0,
+      local.listingsInitialized ||
+      Boolean(remote.hasRemoteListings) ||
+      mergedListings.length > 0 ||
+      mergedExcludedProductIds.length > 0,
     nextOrderSeq: Math.max(local.nextOrderSeq || 1001, nextSeqFromOrders),
     updatedAt: Date.now(),
   };
@@ -375,12 +395,14 @@ export function publishAllMissingPosListings(posDb: PosDatabaseBridge): {
 } {
   const shopDb = ensureStarterListings(posDb);
   const byProductId = new Map(shopDb.listings.map((l) => [l.productId, l]));
+  const excludedSet = new Set(shopDb.excludedProductIds || []);
   const now = Date.now();
   let maxOrder = shopDb.listings.reduce((m, l) => Math.max(m, l.sortOrder || 0), 0);
   let createdCount = 0;
 
   for (const prod of posDb.products || []) {
     if (prod.hidden) continue;
+    if (excludedSet.has(prod.id)) continue;
     if (byProductId.has(prod.id)) continue;
 
     maxOrder += 1;
@@ -520,6 +542,9 @@ export function upsertShopListing(
       ? sanitizeImageList(input.images)
       : existing?.images ?? (posProd.image ? [posProd.image] : []);
 
+  // Explicitly adding/saving a listing clears any prior storefront exclusion for this productId
+  shopDb.excludedProductIds = (shopDb.excludedProductIds || []).filter((id) => id !== posProd.id);
+
   if (existing) {
     existing.description =
       input.description !== undefined ? String(input.description).trim() : existing.description;
@@ -603,16 +628,19 @@ export function updateShopListingById(
 
 export function deleteShopListingById(
   listingId: string
-): { ok: true; deletedId: string } | { ok: false; status: number; error: string } {
+): { ok: true; deletedId: string; productId: string } | { ok: false; status: number; error: string } {
   const shopDb = readShopDb();
-  const exists = shopDb.listings.some((l) => l.id === listingId);
-  if (!exists) {
+  const target = shopDb.listings.find((l) => l.id === listingId);
+  if (!target) {
     return { ok: false, status: 404, error: 'عرض المنتج غير موجود' };
   }
   shopDb.listings = shopDb.listings.filter((l) => l.id !== listingId);
+  shopDb.excludedProductIds = Array.from(
+    new Set([...(shopDb.excludedProductIds || []), target.productId])
+  );
   shopDb.listingsInitialized = true;
   writeShopDb(shopDb);
-  return { ok: true, deletedId: listingId };
+  return { ok: true, deletedId: listingId, productId: target.productId };
 }
 
 /* ============================================================================

@@ -1993,6 +1993,24 @@ async function main() {
         'POS product must remain untouched after deleting storefront listing'
       );
 
+      // Deleted listing must remain excluded from publish-all so deleted items are never forced back
+      const publishAllAfterDel = (await (
+        await fetch(`${baseUrl}/api/pos/shop-listings/publish-all`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        })
+      ).json()) as {
+        ok: boolean;
+        listings: { listing: { productId: string } }[];
+      };
+      assert.equal(publishAllAfterDel.ok, true);
+      assert.equal(
+        publishAllAfterDel.listings.some((l) => l.listing.productId === 'prod-headphone-acc'),
+        false,
+        'Deleted storefront product must not be re-published automatically'
+      );
+
       // 10. Ownership check on reconcile endpoints (unauthenticated rejected 401, wrong user rejected 403)
       const unauthRec = await fetch(`${baseUrl}/api/shop/wallet/reconcile`, {
         method: 'POST',

@@ -727,6 +727,13 @@ export const ShopProductModal: React.FC<{
       ? [product.image]
       : [];
   const activeImg = gallery[activeImageIdx] ?? gallery[0] ?? '';
+  const matchedTier =
+    product.priceTiers && product.priceTiers.length > 0
+      ? [...product.priceTiers]
+          .sort((a, b) => b.minQty - a.minQty)
+          .find((t) => qty >= t.minQty)
+      : undefined;
+  const activeUnitPrice = matchedTier ? matchedTier.price : product.price;
 
   return (
     <div
@@ -785,65 +792,72 @@ export const ShopProductModal: React.FC<{
               )}
             </div>
 
-            {gallery.length > 1 && (
-              <div className="flex items-center gap-2 overflow-x-auto pos-scroll pb-0.5">
-                {gallery.map((url, idx) => (
+              {gallery.length > 1 && (
+                <div className="flex items-center gap-2 overflow-x-auto pos-scroll pb-0.5">
+                  {gallery.map((url, idx) => (
+                    <button
+                      key={`${url}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveImageIdx(idx)}
+                      className={`h-14 w-14 rounded-xl border p-1 bg-white shrink-0 overflow-hidden transition-all ${
+                        idx === activeImageIdx
+                          ? 'border-[#0D5C2E] ring-2 ring-[#0D5C2E]/20'
+                          : 'border-[#E6E8EC] opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={url}
+                        alt={`${product.name} ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-contain"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Left: Contiguous Purchase Column */}
+            <div className="md:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="text-[12px] font-medium text-[#6B7280] tabular-nums">
+                    {product.category} <span aria-hidden="true">·</span> {product.sku}
+                  </div>
                   <button
-                    key={`${url}-${idx}`}
                     type="button"
-                    onClick={() => setActiveImageIdx(idx)}
-                    className={`h-14 w-14 rounded-xl border p-1 bg-white shrink-0 overflow-hidden transition-all ${
-                      idx === activeImageIdx
-                        ? 'border-[#0F7A43] ring-2 ring-[#0F7A43]/20'
-                        : 'border-[#E6E8EC] opacity-70 hover:opacity-100'
-                    }`}
+                    onClick={onClose}
+                    aria-label="إغلاق"
+                    className="hidden md:flex h-8 w-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] items-center justify-center text-[#11131A] shrink-0 transition-colors"
                   >
-                    <img
-                      src={url}
-                      alt={`${product.name} ${idx + 1}`}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-contain"
-                    />
+                    <X className="h-4 w-4" />
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Left: Contiguous Purchase Column */}
-          <div className="md:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="text-[12px] font-medium text-[#6B7280] tabular-nums">
-                  {product.category} <span aria-hidden="true">·</span> {product.sku}
                 </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="إغلاق"
-                  className="hidden md:flex h-8 w-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] items-center justify-center text-[#11131A] shrink-0 transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
 
-              <h3 className="text-[20px] sm:text-[22px] font-extrabold text-[#11131A] leading-snug">
-                {product.name}
-              </h3>
+                <h3 className="text-[20px] sm:text-[22px] font-extrabold text-[#11131A] leading-snug">
+                  {product.name}
+                </h3>
 
-              <div className="flex items-baseline justify-between border-y border-[#F0F1F4] py-3">
-                <div className="text-[24px] font-extrabold text-[#11131A] tabular-nums">
-                  {formatMoney(product.price)}{' '}
-                  <span className="text-[13px] font-semibold text-[#6B7280]">د.ل</span>
+                <div className="flex items-baseline justify-between border-y border-[#F0F1F4] py-3">
+                  <div className="flex items-baseline gap-2">
+                    <div className="text-[24px] font-extrabold text-[#0D5C2E] tabular-nums">
+                      {formatMoney(activeUnitPrice)}{' '}
+                      <span className="text-[13px] font-semibold text-[#6B7280]">د.ل</span>
+                    </div>
+                    {activeUnitPrice < product.price && (
+                      <span className="text-[12px] text-[#9CA3AF] line-through tabular-nums">
+                        {formatMoney(product.price)} د.ل
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[12px] font-semibold tabular-nums">
+                    {outOfStock ? (
+                      <span className="text-[#DC2626]">غير متوفر حالياً</span>
+                    ) : (
+                      <span className="text-[#0D5C2E]">متاح ({product.stock} قطعة)</span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[12px] font-semibold tabular-nums">
-                  {outOfStock ? (
-                    <span className="text-[#DC2626]">غير متوفر حالياً</span>
-                  ) : (
-                    <span className="text-[#0F7A43]">متاح ({product.stock} قطعة)</span>
-                  )}
-                </div>
-              </div>
 
               {product.description && (
                 <div className="text-[13.5px] text-[#374151] leading-relaxed whitespace-pre-line">
@@ -982,7 +996,7 @@ export const ShopOrdersModal: React.FC<{
       >
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F1F5F9]">
           <h3 className="text-[16px] font-extrabold text-[#17182D] flex items-center gap-2">
-            <PackageCheck className="h-5 w-5 text-[#159447]" />
+            <PackageCheck className="h-5 w-5 text-[#0D5C2E]" />
             <span>طلباتي ومتابعة التوصيل ({orders.length})</span>
           </h3>
           <button

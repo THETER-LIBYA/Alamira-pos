@@ -508,20 +508,25 @@ ON CONFLICT (id) DO UPDATE SET
   file_size_limit = 5242880,
   allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
-DROP POLICY IF EXISTS "Public read shop product images" ON storage.objects;
-CREATE POLICY "Public read shop product images"
-  ON storage.objects FOR SELECT
-  USING (bucket_id = 'shop-product-images');
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS "Public read shop product images" ON storage.objects;
+  CREATE POLICY "Public read shop product images"
+    ON storage.objects FOR SELECT
+    USING (bucket_id = 'shop-product-images');
 
-DROP POLICY IF EXISTS "Upload shop product images" ON storage.objects;
-CREATE POLICY "Upload shop product images"
-  ON storage.objects FOR INSERT
-  WITH CHECK (bucket_id = 'shop-product-images');
+  DROP POLICY IF EXISTS "Upload shop product images" ON storage.objects;
+  CREATE POLICY "Upload shop product images"
+    ON storage.objects FOR INSERT
+    WITH CHECK (bucket_id = 'shop-product-images');
 
-DROP POLICY IF EXISTS "Delete shop product images" ON storage.objects;
-CREATE POLICY "Delete shop product images"
-  ON storage.objects FOR DELETE
-  USING (bucket_id = 'shop-product-images');
+  DROP POLICY IF EXISTS "Delete shop product images" ON storage.objects;
+  CREATE POLICY "Delete shop product images"
+    ON storage.objects FOR DELETE
+    USING (bucket_id = 'shop-product-images');
+EXCEPTION WHEN insufficient_privilege THEN
+  NULL;
+END $$;
 
 -- ============================================================================
 -- دوال ذرية لمنع البيع المتزامن والمخزون السالب (Atomic Stock Concurrency RPC)

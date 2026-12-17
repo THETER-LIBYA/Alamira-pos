@@ -348,8 +348,19 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
 
     const backupPayload = (shopMetaRes?.data?.active_invoice ?? null) as {
       listings?: unknown[];
+      excludedProductIds?: unknown[];
       listingsUpdatedAt?: number;
+      explicitEmpty?: boolean;
     } | null;
+    const backupExcludedProductIds: string[] = Array.isArray(backupPayload?.excludedProductIds)
+      ? Array.from(
+          new Set(
+            backupPayload!.excludedProductIds.filter(
+              (id): id is string => typeof id === 'string' && id.length > 0
+            )
+          )
+        )
+      : [];
     const hasBackupListings = Boolean(
       !shopMetaRes?.error &&
         backupPayload &&
@@ -376,6 +387,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
           .filter((l) => Boolean(l.id && l.productId))
       : [];
     const backupUpdatedAt = hasBackupListings ? Number(backupPayload!.listingsUpdatedAt || 0) : 0;
+    const backupExplicitEmpty = Boolean(backupPayload?.explicitEmpty);
     const tableMaxUpdatedAt = tableListings.reduce((m, l) => Math.max(m, l.updatedAt || 0), 0);
 
     let listings: ShopProductListing[] = tableListings;
@@ -384,11 +396,18 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
       if (!shopListingsTableOk) {
         listings = backupListings;
         hasRemoteListings = true;
-      } else if (
-        backupUpdatedAt > tableMaxUpdatedAt ||
-        (tableListings.length === 0 && backupListings.length > 0)
-      ) {
+      } else if (tableListings.length === 0 && backupListings.length > 0) {
         listings = backupListings;
+        hasRemoteListings = true;
+      } else if (backupListings.length > 0 && backupUpdatedAt > tableMaxUpdatedAt) {
+        listings = backupListings;
+        hasRemoteListings = true;
+      } else if (
+        backupListings.length === 0 &&
+        backupExplicitEmpty &&
+        backupUpdatedAt > tableMaxUpdatedAt
+      ) {
+        listings = [];
         hasRemoteListings = true;
       }
     }
@@ -434,6 +453,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
       walletTransactions.length > 0 ||
       orders.length > 0 ||
       listings.length > 0 ||
+      backupExcludedProductIds.length > 0 ||
       hasRemoteListings ||
       walletTopups.length > 0 ||
       Object.keys(otpChallenges).length > 0
@@ -445,6 +465,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
         otpChallenges,
         orders,
         listings,
+        excludedProductIds: backupExcludedProductIds,
         hasRemoteListings,
       });
     }
@@ -460,17 +481,32 @@ interface MirrorSyncStatus {
   warning?: string;
 }
 
-async function mirrorPosAndShopToSupabase(
+async function flushPosOnlyToSupabase(
   prevDb: PosDatabaseState,
   nextDb: PosDatabaseState
-): Promise<MirrorSyncStatus> {
-  if (!isSupabaseConfigured) {
-    return { cloudSynced: false, listingsSynced: false, warning: 'Supabase not configured' };
-  }
+): Promise<void> {
+  if (!isSupabaseConfigured || prevDb === nextDb) return;
   try {
     await syncStateDiffToSupabase(prevDb, nextDb);
   } catch (err) {
     console.warn('Supabase POS mirror skipped:', err instanceof Error ? err.message : err);
+  }
+}
+
+async function mirrorPosAndShopToSupabase(
+  prevDb: PosDatabaseState,
+  nextDb: PosDatabaseState,
+  options?: { syncPos?: boolean; allowEmptyListings?: boolean }
+): Promise<MirrorSyncStatus> {
+  if (!isSupabaseConfigured) {
+    return { cloudSynced: false, listingsSynced: false, warning: 'Supabase not configured' };
+  }
+  if (options?.syncPos !== false && prevDb !== nextDb) {
+    try {
+      await syncStateDiffToSupabase(prevDb, nextDb);
+    } catch (err) {
+      console.warn('Supabase POS mirror skipped:', err instanceof Error ? err.message : err);
+    }
   }
 
   const warnings: string[] = [];
@@ -581,26 +617,31 @@ async function mirrorPosAndShopToSupabase(
     }
     const dedupedListings = Array.from(dedupedByProduct.values());
 
-    // Always persist full curated storefront listings snapshot in pos_sync_meta (`${storeId}::shop_state`)
-    // so listings survive Vercel serverless restarts even if shop_listings table hasn't been created yet
-    const { error: backupErr } = await client.from('pos_sync_meta').upsert(
-      {
-        store_id: `${storeId}::shop_state`,
-        active_invoice: {
-          listings: dedupedListings,
-          listingsUpdatedAt: Date.now(),
+    // Never overwrite cloud shop_state backup with an empty [] unless explicitly requested (deletion)
+    if (dedupedListings.length > 0 || options?.allowEmptyListings) {
+      const { error: backupErr } = await client.from('pos_sync_meta').upsert(
+        {
+          store_id: `${storeId}::shop_state`,
+          active_invoice: {
+            listings: dedupedListings,
+            excludedProductIds: shopDb.excludedProductIds || [],
+            listingsUpdatedAt: Date.now(),
+            explicitEmpty: dedupedListings.length === 0 && Boolean(options?.allowEmptyListings),
+          },
+          last_device_id: 'shop-state-backup',
+          revision: Date.now(),
+          updated_at: new Date().toISOString(),
         },
-        last_device_id: 'shop-state-backup',
-        revision: Date.now(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'store_id' }
-    );
-    if (backupErr) {
-      warnings.push(`pos_sync_meta(shop_state): ${backupErr.message}`);
-      console.warn('Supabase shop_state backup error:', backupErr.message);
+        { onConflict: 'store_id' }
+      );
+      if (backupErr) {
+        warnings.push(`pos_sync_meta(shop_state): ${backupErr.message}`);
+        console.warn('Supabase shop_state backup error:', backupErr.message);
+      } else {
+        backupSynced = true;
+      }
     } else {
-      backupSynced = true;
+      tableSynced = true;
     }
 
     if (dedupedListings.length > 0) {
@@ -658,12 +699,13 @@ async function mirrorPosAndShopToSupabase(
 
 async function flushMirrorToSupabase(
   prevDb: PosDatabaseState,
-  nextDb: PosDatabaseState
+  nextDb: PosDatabaseState,
+  options?: { syncPos?: boolean; allowEmptyListings?: boolean }
 ): Promise<MirrorSyncStatus> {
   if (!isSupabaseConfigured) {
     return { cloudSynced: false, listingsSynced: false, warning: 'Supabase not configured' };
   }
-  return mirrorPosAndShopToSupabase(prevDb, nextDb);
+  return mirrorPosAndShopToSupabase(prevDb, nextDb, options);
 }
 
 async function deleteShopListingFromSupabase(
@@ -685,13 +727,16 @@ async function deleteShopListingFromSupabase(
     // Ignore if optional table isn't provisioned yet
   }
   try {
-    const remaining = readShopDb().listings;
+    const shopSnap = readShopDb();
+    const remaining = shopSnap.listings;
     const { error: metaErr } = await client.from('pos_sync_meta').upsert(
       {
         store_id: `${storeId}::shop_state`,
         active_invoice: {
           listings: remaining,
+          excludedProductIds: shopSnap.excludedProductIds || [],
           listingsUpdatedAt: Date.now(),
+          explicitEmpty: remaining.length === 0,
         },
         last_device_id: 'shop-state-backup',
         revision: Date.now(),
@@ -925,7 +970,7 @@ export function createPosExpressApp(): express.Express {
         updatedAt: Date.now(),
       };
       writeDatabase(db);
-      await flushMirrorToSupabase(prev, db);
+      await flushPosOnlyToSupabase(prev, db);
       return db.updatedAt;
     });
 
@@ -938,7 +983,7 @@ export function createPosExpressApp(): express.Express {
       const prev = readDatabase();
       db = createSeedDatabase();
       writeDatabase(db);
-      await flushMirrorToSupabase(prev, db);
+      await flushPosOnlyToSupabase(prev, db);
     });
     res.json(db);
   });
@@ -993,7 +1038,7 @@ export function createPosExpressApp(): express.Express {
         updatedAt: Date.now(),
       };
       writeDatabase(db);
-      await flushMirrorToSupabase(prev, db);
+      await flushPosOnlyToSupabase(prev, db);
       return created;
     });
 
@@ -1011,7 +1056,7 @@ export function createPosExpressApp(): express.Express {
       );
       db = { ...prev, products: nextProducts, updatedAt: Date.now() };
       writeDatabase(db);
-      await flushMirrorToSupabase(prev, db);
+      await flushPosOnlyToSupabase(prev, db);
       return nextProducts[idx];
     });
 
@@ -1032,7 +1077,7 @@ export function createPosExpressApp(): express.Express {
         updatedAt: Date.now(),
       };
       writeDatabase(db);
-      await flushMirrorToSupabase(prev, db);
+      await flushPosOnlyToSupabase(prev, db);
     });
     res.json({ ok: true });
   });
@@ -1063,12 +1108,33 @@ export function createPosExpressApp(): express.Express {
     });
   });
 
-  app.post('/api/pos/shop-listings/publish-all', async (_req, res) => {
+  app.post('/api/pos/shop-listings/publish-all', async (req, res) => {
+    const clientProducts = Array.isArray((req.body as { products?: Product[] } | undefined)?.products)
+      ? ((req.body as { products?: Product[] }).products ?? [])
+      : [];
+
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
       await pullShopDbWithSupabase(true);
+      let posMutated = false;
+      const prevDbSnapshot = structuredClone(db);
+
+      if (clientProducts.length > 0) {
+        const existingIds = new Set(db.products.map((p) => p.id));
+        const missingFromServer = clientProducts.filter(
+          (cp) => cp && typeof cp.id === 'string' && !existingIds.has(cp.id)
+        );
+        if (missingFromServer.length > 0) {
+          db.products = [...missingFromServer, ...db.products];
+          writeDatabase(db);
+          posMutated = true;
+        }
+      }
+
       const out = publishAllMissingPosListings(db);
-      const syncStatus = await flushMirrorToSupabase(db, db);
+      const syncStatus = await flushMirrorToSupabase(posMutated ? prevDbSnapshot : db, db, {
+        syncPos: posMutated,
+      });
       return { ...out, syncStatus };
     });
     res.json({

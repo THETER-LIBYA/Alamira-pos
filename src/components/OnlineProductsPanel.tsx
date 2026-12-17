@@ -193,7 +193,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
   const loadListings = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/pos/shop-listings');
+      const res = await fetch('/api/pos/shop-listings', { cache: 'no-store' });
       if (!res.ok) {
         if (isSupabaseConfigured) {
           const browserListings = await pullBrowserShopListingsRaw();
@@ -279,66 +279,13 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     const published = unifiedListings.filter((l) => l.listing.status === 'published').length;
     const draftsOrHidden = unifiedListings.filter((l) => l.listing.status !== 'published').length;
     const outOfStock = unifiedListings.filter((l) => !l.productExists || l.stock <= 0).length;
-    const listedProductIds = new Set(unifiedListings.map((l) => l.listing.productId));
-    const unpublishedPosCount = posProducts.filter(
-      (p) => !p.hidden && !listedProductIds.has(p.id)
-    ).length;
     return {
       total: unifiedListings.length,
       published,
       draftsOrHidden,
       outOfStock,
-      unpublishedPosCount,
     };
-  }, [unifiedListings, posProducts]);
-
-  const [publishingAll, setPublishingAll] = useState(false);
-
-  const handlePublishAllMissingPos = async () => {
-    setPublishingAll(true);
-    try {
-      const res = await fetch('/api/pos/shop-listings/publish-all', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        createdCount?: number;
-        listings?: ShopAdminListingView[];
-        cloudSynced?: boolean;
-      };
-      if (!res.ok || !data.ok) {
-        showToastBanner('error', 'تعذر نشر أصناف المنظومة في المتجر');
-        return;
-      }
-      let cloudOk = Boolean(data.cloudSynced);
-      if (Array.isArray(data.listings)) {
-        setListings(data.listings);
-        if (!cloudOk && isSupabaseConfigured) {
-          cloudOk = await pushBrowserShopListings(data.listings.map((l) => l.listing));
-        }
-      } else {
-        await loadListings();
-      }
-      if (!cloudOk && isSupabaseConfigured === false) {
-        showToastBanner(
-          'error',
-          'تمت الإضافة مؤقتاً، لكن إعدادات Supabase غير مكتملة — أضف متغيرات Supabase للحفظ الدائم'
-        );
-        return;
-      }
-      showToastBanner(
-        'success',
-        data.createdCount && data.createdCount > 0
-          ? `تم نشر ${data.createdCount} صنف من منظومة المبيعات إلى المتجر الإلكتروني بنجاح`
-          : 'جميع أصناف المنظومة مضافة بالفعل إلى المتجر'
-      );
-    } catch {
-      showToastBanner('error', 'تعذر الاتصال بالخادم أثناء نشر الأصناف');
-    } finally {
-      setPublishingAll(false);
-    }
-  };
+  }, [unifiedListings]);
 
   const filteredListings = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
@@ -720,12 +667,13 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         showToastBanner('error', data.message || 'تعذر حذف المنتج من المتجر');
         return;
       }
+      const targetProductId = confirmDeleteListing.listing.productId;
       const remaining = listings.filter((l) => l.listing.id !== targetListingId);
       setListings(remaining);
       if (!data.cloudSynced && isSupabaseConfigured) {
         await pushBrowserShopListings(
           remaining.map((l) => l.listing),
-          targetListingId
+          { listingId: targetListingId, productId: targetProductId }
         );
       }
       showToastBanner(
@@ -782,22 +730,6 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             <Plus className="h-4 w-4 shrink-0" />
             <span>إضافة منتج</span>
           </button>
-
-          {stats.unpublishedPosCount > 0 && (
-            <button
-              type="button"
-              disabled={publishingAll}
-              onClick={() => void handlePublishAllMissingPos()}
-              className="h-9 px-3.5 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>
-                {publishingAll
-                  ? 'جاري النشر...'
-                  : `نشر أصناف المنظومة (${stats.unpublishedPosCount})`}
-              </span>
-            </button>
-          )}
 
           {onNavigate && (
             <button

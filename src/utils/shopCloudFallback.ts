@@ -81,6 +81,7 @@ export async function pullBrowserShopListingsRaw(): Promise<ShopProductListing[]
   const backupPayload = (metaRes.data?.active_invoice ?? null) as {
     listings?: unknown[];
     listingsUpdatedAt?: number;
+    explicitEmpty?: boolean;
   } | null;
   const backupOk = Boolean(
     !metaRes.error &&
@@ -92,40 +93,87 @@ export async function pullBrowserShopListingsRaw(): Promise<ShopProductListing[]
     ? normalizeListingRows(backupPayload!.listings as Record<string, unknown>[])
     : [];
   const backupUpdatedAt = backupOk ? Number(backupPayload!.listingsUpdatedAt || 0) : 0;
+  const backupExplicitEmpty = Boolean(backupPayload?.explicitEmpty);
   const tableMaxUpdatedAt = tableListings.reduce((m, l) => Math.max(m, l.updatedAt || 0), 0);
 
   if (!tableOk && !backupOk) return null;
-  if (backupOk && (!tableOk || backupUpdatedAt > tableMaxUpdatedAt || (tableListings.length === 0 && backupListings.length > 0))) {
-    return dedupeListingsByProduct(backupListings);
+  if (backupOk) {
+    if (!tableOk) {
+      return dedupeListingsByProduct(backupListings);
+    }
+    if (tableListings.length === 0 && backupListings.length > 0) {
+      return dedupeListingsByProduct(backupListings);
+    }
+    if (backupListings.length > 0 && backupUpdatedAt > tableMaxUpdatedAt) {
+      return dedupeListingsByProduct(backupListings);
+    }
+    if (backupListings.length === 0 && backupExplicitEmpty && backupUpdatedAt > tableMaxUpdatedAt) {
+      return [];
+    }
   }
   return dedupeListingsByProduct(tableListings);
 }
 
 export async function pushBrowserShopListings(
   listings: ShopProductListing[],
-  deletedListingId?: string
+  deletedListing?: { listingId: string; productId?: string } | string
 ): Promise<boolean> {
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured) return false;
   const storeId = getStoreId();
   const deduped = dedupeListingsByProduct(listings);
+  const deletedListingId =
+    typeof deletedListing === 'string' ? deletedListing : deletedListing?.listingId;
+  const deletedProductId =
+    typeof deletedListing === 'string' ? undefined : deletedListing?.productId;
   let ok = false;
 
   try {
-    const { error: metaErr } = await client.from('pos_sync_meta').upsert(
-      {
-        store_id: `${storeId}::shop_state`,
-        active_invoice: {
-          listings: deduped,
-          listingsUpdatedAt: Date.now(),
+    if (deduped.length > 0 || deletedListingId) {
+      let existingExcluded: string[] = [];
+      try {
+        const { data: metaData } = await client
+          .from('pos_sync_meta')
+          .select('active_invoice')
+          .eq('store_id', `${storeId}::shop_state`)
+          .maybeSingle();
+        const prevPayload = (metaData?.active_invoice ?? null) as {
+          excludedProductIds?: unknown[];
+        } | null;
+        if (Array.isArray(prevPayload?.excludedProductIds)) {
+          existingExcluded = prevPayload!.excludedProductIds.filter(
+            (id): id is string => typeof id === 'string' && id.length > 0
+          );
+        }
+      } catch {
+        // Ignore read failure before upsert
+      }
+
+      const activeSet = new Set(deduped.map((l) => l.productId));
+      const nextExcluded = Array.from(
+        new Set([
+          ...existingExcluded.filter((pid) => !activeSet.has(pid)),
+          ...(deletedProductId ? [deletedProductId] : []),
+        ])
+      );
+
+      const { error: metaErr } = await client.from('pos_sync_meta').upsert(
+        {
+          store_id: `${storeId}::shop_state`,
+          active_invoice: {
+            listings: deduped,
+            excludedProductIds: nextExcluded,
+            listingsUpdatedAt: Date.now(),
+            explicitEmpty: deduped.length === 0 && Boolean(deletedListingId),
+          },
+          last_device_id: 'shop-state-backup',
+          revision: Date.now(),
+          updated_at: new Date().toISOString(),
         },
-        last_device_id: 'shop-state-backup',
-        revision: Date.now(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'store_id' }
-    );
-    if (!metaErr) ok = true;
+        { onConflict: 'store_id' }
+      );
+      if (!metaErr) ok = true;
+    }
   } catch {
     // Ignore
   }
