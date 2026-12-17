@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Heart,
   Lock,
   LogOut,
   MapPin,
@@ -16,7 +17,6 @@ import {
   RefreshCw,
   ShoppingBag,
   ShieldCheck,
-  Sparkles,
   User,
   Wallet,
   X,
@@ -202,12 +202,12 @@ export const ShopAuthModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl overflow-hidden"
+        className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl overflow-hidden"
       >
-        <div className="bg-gradient-to-l from-[#147D3B] via-[#159447] to-[#1D1B4B] px-5 pt-4 pb-5 text-white">
+        <div className="bg-[#11131A] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="h-11 w-11 rounded-full bg-white p-1 shrink-0 shadow">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-white p-1 shrink-0">
                 <img
                   src="/logo.png"
                   alt="الأميرة للهاتف النقال"
@@ -216,9 +216,11 @@ export const ShopAuthModal: React.FC<{
                 />
               </div>
               <div>
-                <h3 className="text-[15.5px] font-extrabold">متجر الأميرة للهاتف النقال</h3>
-                <p className="text-[11.5px] text-white/80 flex items-center gap-1 mt-0.5">
-                  <MessageSquare className="h-3.5 w-3.5" />
+                <h3 className="text-[15.5px] font-extrabold tracking-tight">
+                  متجر الأميرة للهاتف النقال
+                </h3>
+                <p className="text-[11.5px] text-white/70 flex items-center gap-1.5 mt-0.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-[#34D399]" />
                   <span>التسجيل والدخول الآمن عبر رسالة نصية SMS</span>
                 </p>
               </div>
@@ -227,7 +229,7 @@ export const ShopAuthModal: React.FC<{
               type="button"
               onClick={onClose}
               aria-label="إغلاق"
-              className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center text-white hover:bg-white/25"
+              className="h-8 w-8 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -513,15 +515,15 @@ export const ShopWalletModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl pos-scroll"
+        className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl pos-scroll"
       >
-        <div className="bg-gradient-to-l from-[#147D3B] via-[#159447] to-[#1D1B4B] px-5 pt-4 pb-5 text-white">
+        <div className="bg-[#11131A] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-[12px] text-white/80 font-semibold">
+              <div className="text-[12.5px] text-white/85 font-semibold">
                 {customer.fullName} · {customer.city}
               </div>
-              <div className="text-[11.5px] text-white/75 tabular-nums mt-0.5" dir="ltr">
+              <div className="text-[11.5px] text-white/65 tabular-nums mt-0.5" dir="ltr">
                 0{customer.phone.slice(3)}
               </div>
             </div>
@@ -529,7 +531,7 @@ export const ShopWalletModal: React.FC<{
               <button
                 type="button"
                 onClick={onLogout}
-                className="h-8 px-2.5 rounded-xl bg-white/15 text-[11px] font-bold flex items-center gap-1 hover:bg-white/25"
+                className="h-8 px-2.5 rounded-xl bg-white/10 text-[11px] font-bold flex items-center gap-1 hover:bg-white/20 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>خروج</span>
@@ -538,25 +540,27 @@ export const ShopWalletModal: React.FC<{
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق"
-                className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25"
+                className="h-8 w-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="mt-4 rounded-2xl bg-white/12 border border-white/15 p-3.5 flex items-center justify-between">
+          <div className="mt-4 rounded-2xl bg-white/8 border border-white/12 p-4 flex items-center justify-between">
             <div>
-              <div className="text-[11.5px] text-white/80 flex items-center gap-1.5">
-                <Wallet className="h-4 w-4 text-[#86EFAC]" />
+              <div className="text-[11.5px] text-white/70 flex items-center gap-1.5">
+                <Wallet className="h-4 w-4 text-[#34D399]" />
                 <span>رصيد محفظة المتجر</span>
               </div>
-              <div className="mt-1 text-[24px] font-extrabold tabular-nums">
+              <div className="mt-1 text-[26px] font-extrabold tabular-nums tracking-tight">
                 {formatMoney(customer.walletBalance)}{' '}
-                <span className="text-[13px] font-semibold">د.ل</span>
+                <span className="text-[13px] font-semibold text-white/80">د.ل</span>
               </div>
             </div>
-            <Sparkles className="h-7 w-7 text-[#FDE047]/80" />
+            <div className="h-10 w-10 rounded-xl bg-[#0F7A43]/25 border border-[#34D399]/30 flex items-center justify-center text-[#34D399]">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
           </div>
         </div>
 
@@ -704,13 +708,15 @@ export const ShopWalletModal: React.FC<{
 };
 
 /* ============================================================================
- * 3. Product Quick View Modal
+ * 3. Contiguous Product Detail Quick View Modal (PDP)
  * ============================================================================ */
 export const ShopProductModal: React.FC<{
   product: ShopProductDTO;
+  isWished?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onAddToCart: (product: ShopProductDTO, qty: number) => void;
   onClose: () => void;
-}> = ({ product, onAddToCart, onClose }) => {
+}> = ({ product, isWished = false, onToggleWishlist, onAddToCart, onClose }) => {
   const [qty, setQty] = useState(1);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const outOfStock = product.stock <= 0;
@@ -724,159 +730,198 @@ export const ShopProductModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#11131A]/60 backdrop-blur-xs p-0 sm:p-5"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[480px] max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl pos-scroll"
+        className="w-full max-w-[820px] max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl pos-scroll"
       >
-        <div className="relative h-60 bg-[#F8FAFC] flex items-center justify-center p-4">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق"
-            className="absolute top-3 left-3 z-10 h-8 w-8 rounded-full bg-white shadow flex items-center justify-center text-[#334155]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-
-          {gallery.length > 1 && (
-            <>
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          {/* Right: Studio Gallery Stage */}
+          <div className="md:col-span-6 bg-[#F4F5F7] p-4 sm:p-6 flex flex-col justify-between gap-3 border-b md:border-b-0 md:border-l border-[#E6E8EC]">
+            <div className="relative aspect-[4/3] w-full flex items-center justify-center rounded-2xl bg-white/80 overflow-hidden p-4">
               <button
                 type="button"
-                aria-label="الصورة السابقة"
-                onClick={() =>
-                  setActiveImageIdx((idx) => (idx - 1 + gallery.length) % gallery.length)
-                }
-                className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-white/90 shadow flex items-center justify-center text-[#334155] hover:bg-white"
+                onClick={onClose}
+                aria-label="إغلاق"
+                className="md:hidden absolute top-3 left-3 z-10 h-9 w-9 rounded-full bg-white shadow-sm flex items-center justify-center text-[#11131A]"
               >
-                <ChevronRight className="h-4 w-4" />
+                <X className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                aria-label="الصورة التالية"
-                onClick={() => setActiveImageIdx((idx) => (idx + 1) % gallery.length)}
-                className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-white/90 shadow flex items-center justify-center text-[#334155] hover:bg-white"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-            </>
-          )}
 
-          {activeImg ? (
-            <img
-              src={activeImg}
-              alt={product.name}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-contain"
-            />
-          ) : (
-            <ShoppingBag className="h-14 w-14 text-[#94A3B8]" />
-          )}
-        </div>
+              {gallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="الصورة السابقة"
+                    onClick={() =>
+                      setActiveImageIdx((idx) => (idx - 1 + gallery.length) % gallery.length)
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-[#11131A] hover:bg-white transition-colors"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="الصورة التالية"
+                    onClick={() => setActiveImageIdx((idx) => (idx + 1) % gallery.length)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-[#11131A] hover:bg-white transition-colors"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                </>
+              )}
 
-        {gallery.length > 1 && (
-          <div className="px-4 pt-2.5 flex items-center gap-2 overflow-x-auto pos-scroll">
-            {gallery.map((url, idx) => (
-              <button
-                key={`${url}-${idx}`}
-                type="button"
-                onClick={() => setActiveImageIdx(idx)}
-                className={`h-14 w-14 rounded-xl border p-1 bg-[#F8FAFC] shrink-0 overflow-hidden transition-colors ${
-                  idx === activeImageIdx
-                    ? 'border-[#159447] ring-2 ring-[#159447]/25'
-                    : 'border-[#E2E8F0] opacity-75 hover:opacity-100'
-                }`}
-              >
+              {activeImg ? (
                 <img
-                  src={url}
-                  alt={`${product.name} ${idx + 1}`}
+                  src={activeImg}
+                  alt={product.name}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-contain"
                 />
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="p-5 flex flex-col gap-3">
-          <div>
-            <div className="text-[11.5px] font-bold text-[#159447]">
-              {product.category} · {product.sku}
-            </div>
-            <h3 className="text-[17px] font-extrabold text-[#17182D] mt-0.5 leading-snug">
-              {product.name}
-            </h3>
-            <div className="text-[11px] text-[#64748B] mt-1 tabular-nums">
-              باركود: {product.barcode} ·{' '}
-              {outOfStock ? (
-                <span className="text-[#DC2626] font-bold">نفذت الكمية حالياً</span>
               ) : (
-                <span className="text-[#159447] font-bold">متاح بالمخزون ({product.stock})</span>
+                <ShoppingBag className="h-14 w-14 text-[#9CA3AF]" />
               )}
             </div>
-          </div>
 
-          {product.description && (
-            <p className="text-[12.5px] text-[#334155] leading-relaxed bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 whitespace-pre-line">
-              {product.description}
-            </p>
-          )}
-
-          <div className="flex items-baseline justify-between border-y border-[#F1F5F9] py-2.5">
-            <span className="text-[12px] font-semibold text-[#64748B]">سعر البيع</span>
-            <span className="text-[21px] font-extrabold text-[#DC2626] tabular-nums">
-              {formatMoney(product.price)} <span className="text-[13px]">د.ل</span>
-            </span>
-          </div>
-
-          {product.priceTiers && product.priceTiers.length > 0 && (
-            <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 text-[11.5px]">
-              <div className="font-bold text-[#334155] mb-1">أسعار الكميات الخاصة:</div>
-              <div className="flex flex-wrap gap-2">
-                {product.priceTiers.map((tier, idx) => (
-                  <span key={idx} className="text-[#159447] font-bold tabular-nums">
-                    {tier.minQty}+ قطع ← {formatMoney(tier.price)} د.ل
-                  </span>
+            {gallery.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pos-scroll pb-0.5">
+                {gallery.map((url, idx) => (
+                  <button
+                    key={`${url}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveImageIdx(idx)}
+                    className={`h-14 w-14 rounded-xl border p-1 bg-white shrink-0 overflow-hidden transition-all ${
+                      idx === activeImageIdx
+                        ? 'border-[#0F7A43] ring-2 ring-[#0F7A43]/20'
+                        : 'border-[#E6E8EC] opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={url}
+                      alt={`${product.name} ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-contain"
+                    />
+                  </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          <div className="flex items-center gap-2.5 pt-1">
-            <div className="flex items-center rounded-xl border border-[#CBD5E1] h-11 px-1">
-              <button
-                type="button"
-                disabled={outOfStock || qty <= 1}
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-                className="h-9 w-9 rounded-lg text-[16px] font-bold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-40"
-              >
-                -
-              </button>
-              <span className="w-9 text-center text-[14px] font-extrabold tabular-nums">{qty}</span>
-              <button
-                type="button"
-                disabled={outOfStock || qty >= product.stock}
-                onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
-                className="h-9 w-9 rounded-lg text-[16px] font-bold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-40"
-              >
-                +
-              </button>
+          {/* Left: Contiguous Purchase Column */}
+          <div className="md:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="text-[12px] font-medium text-[#6B7280] tabular-nums">
+                  {product.category} <span aria-hidden="true">·</span> {product.sku}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="hidden md:flex h-8 w-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] items-center justify-center text-[#11131A] shrink-0 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <h3 className="text-[20px] sm:text-[22px] font-extrabold text-[#11131A] leading-snug">
+                {product.name}
+              </h3>
+
+              <div className="flex items-baseline justify-between border-y border-[#F0F1F4] py-3">
+                <div className="text-[24px] font-extrabold text-[#11131A] tabular-nums">
+                  {formatMoney(product.price)}{' '}
+                  <span className="text-[13px] font-semibold text-[#6B7280]">د.ل</span>
+                </div>
+                <div className="text-[12px] font-semibold tabular-nums">
+                  {outOfStock ? (
+                    <span className="text-[#DC2626]">غير متوفر حالياً</span>
+                  ) : (
+                    <span className="text-[#0F7A43]">متاح ({product.stock} قطعة)</span>
+                  )}
+                </div>
+              </div>
+
+              {product.description && (
+                <div className="text-[13.5px] text-[#374151] leading-relaxed whitespace-pre-line">
+                  {product.description}
+                </div>
+              )}
+
+              <div className="text-[11.5px] text-[#6B7280] tabular-nums">
+                رمز المنتج (باركود): {product.barcode || '—'}
+              </div>
+
+              {product.priceTiers && product.priceTiers.length > 0 && (
+                <div className="rounded-xl bg-[#F8F9FB] border border-[#E6E8EC] p-3 text-[12px]">
+                  <div className="font-bold text-[#11131A] mb-1.5">أسعار الجملة والكميات:</div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {product.priceTiers.map((tier, idx) => (
+                      <span key={idx} className="text-[#0F7A43] font-bold tabular-nums">
+                        {tier.minQty}+ قطع: {formatMoney(tier.price)} د.ل
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <button
-              type="button"
-              disabled={outOfStock}
-              onClick={() => {
-                onAddToCart(product, qty);
-                onClose();
-              }}
-              className="flex-1 h-11 rounded-xl bg-[#159447] hover:bg-[#12803C] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <ShoppingBag className="h-4 w-4" />
-              <span>{outOfStock ? 'غير متوفر' : 'أضف إلى السلة'}</span>
-            </button>
+            <div className="flex flex-col gap-2.5 pt-2 border-t border-[#F0F1F4]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex items-center rounded-xl border border-[#D1D5DB] h-11 px-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={outOfStock || qty <= 1}
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                    className="h-9 w-9 rounded-lg text-[16px] font-bold text-[#11131A] hover:bg-[#F3F4F6] disabled:opacity-40"
+                  >
+                    -
+                  </button>
+                  <span className="w-9 text-center text-[14px] font-extrabold tabular-nums">
+                    {qty}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={outOfStock || qty >= product.stock}
+                    onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
+                    className="h-9 w-9 rounded-lg text-[16px] font-bold text-[#11131A] hover:bg-[#F3F4F6] disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={outOfStock}
+                  onClick={() => {
+                    onAddToCart(product, qty);
+                    onClose();
+                  }}
+                  className="flex-1 h-11 rounded-xl bg-[#0F7A43] hover:bg-[#0C6537] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>{outOfStock ? 'نفذت الكمية' : 'أضف إلى السلة'}</span>
+                </button>
+
+                {onToggleWishlist && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleWishlist(product.id)}
+                    aria-label="إضافة للمفضلة"
+                    className={`h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                      isWished
+                        ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#DC2626]'
+                        : 'border-[#D1D5DB] bg-white text-[#4B5563] hover:text-[#11131A]'
+                    }`}
+                  >
+                    <Heart className={`h-4.5 w-4.5 ${isWished ? 'fill-[#DC2626]' : ''}`} />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

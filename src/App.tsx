@@ -77,8 +77,17 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (pathname === '/shop' || pathname.startsWith('/shop/')) {
+      document.title = 'الأميرة للهاتف النقال | المتجر الإلكتروني';
+    } else {
+      document.title = 'الأميرة للهاتف النقال | نظام نقاط البيع وإدارة الأعمال';
+    }
+  }, [pathname]);
+
   if (pathname === '/shop' || pathname.startsWith('/shop/')) {
-    return <ShopStorefront onNavigatePos={() => navigatePath('/')} />;
+    return <ShopStorefront />;
   }
 
   return <PosWorkspace onOpenShop={() => navigatePath('/shop')} />;
