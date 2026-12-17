@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -29,9 +30,11 @@ import type {
   PurchaseRecord,
   ReturnRecord,
   ShopCustomerProfile,
+  ShopListingStatus,
   ShopOrder,
   ShopOrderFulfillmentStatus,
   ShopOrderPaymentMethod,
+  ShopProductListing,
   StoreUser,
   Supplier,
   WalletTransaction,
@@ -41,7 +44,11 @@ import {
   normalizeUserPermissions,
   syncSettingsWithActiveUser,
 } from '../utils/posEngine';
-import { getStoreId, getSupabaseClient, isSupabaseConfigured } from '../utils/supabaseClient';
+import {
+  getServerSupabaseClient,
+  getStoreId,
+  isSupabaseConfigured,
+} from '../utils/supabaseClient';
 import { hydrateFromSupabase, syncStateDiffToSupabase } from '../utils/supabaseSync';
 import {
   getResalaSentView,
@@ -68,17 +75,27 @@ import {
   createPendingTopup,
   createShopSessionToken,
   createSignedOtpChallengeToken,
+  deleteShopListingById,
+  ensureStarterListings,
+  findShopOrderByLookup,
+  findWalletTopupRecord,
+  getAdminShopListings,
   mergeShopDbFromRemote,
+  OtpChallengeRecord,
   placeShopOrder,
   readShopDb,
   saveOtpChallenge,
+  searchPosProductsForShop,
   settleShopOrderPaymentIdempotent,
   settleWalletTopupIdempotent,
+  updateShopListingById,
   updateShopOrderStatusByPos,
   upsertShopCustomerAndLinkPos,
+  upsertShopListing,
   verifyOtpChallenge,
   verifyShopSessionToken,
   verifySignedOtpChallengeToken,
+  WalletTopupRecord,
 } from './shopStore';
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
@@ -106,6 +123,21 @@ const DATA_DIR = IS_SERVERLESS
   ? path.join('/tmp', 'alamira-data')
   : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'pos-db.json');
+const MEDIA_DIR = path.join(DATA_DIR, 'shop-media');
+
+/* ============================================================================
+ * Async Mutex to serialize all concurrent stock / wallet / order mutations
+ * ============================================================================ */
+let storeLockChain: Promise<void> = Promise.resolve();
+
+function withStoreMutationLock<T>(fn: () => Promise<T> | T): Promise<T> {
+  const next = storeLockChain.then(() => fn());
+  storeLockChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 function createSeedDatabase(): PosDatabaseState {
   return {
@@ -154,6 +186,7 @@ function readDatabase(): PosDatabaseState {
             ? syncSettingsWithActiveUser(mergedSettings, activeUser)
             : mergedSettings,
           eodClosings: Array.isArray(parsed.eodClosings) ? parsed.eodClosings : [],
+          returns: Array.isArray(parsed.returns) ? parsed.returns : [],
           suppliers: Array.isArray(parsed.suppliers)
             ? parsed.suppliers
             : structuredClone(INITIAL_SUPPLIERS),
@@ -203,28 +236,40 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
   const local = readShopDb();
   if (!isSupabaseConfigured) return local;
   const now = Date.now();
-  if (!force && local.customers.length > 0 && now - lastShopSupabasePullAt < 5_000) {
+  if (!force && local.customers.length > 0 && now - lastShopSupabasePullAt < 3_000) {
     return local;
   }
   try {
-    const client = getSupabaseClient();
+    const client = getServerSupabaseClient();
     if (!client) return local;
     const storeId = getStoreId();
 
-    const [custRes, txRes, ordRes] = await Promise.all([
+    const [custRes, txRes, ordRes, listRes, topupRes, otpRes] = await Promise.all([
       client.from('shop_customers').select('*').eq('store_id', storeId),
       client
         .from('shop_wallet_transactions')
         .select('*')
         .eq('store_id', storeId)
         .order('created_at', { ascending: false })
-        .limit(200),
+        .limit(300),
       client
         .from('shop_orders')
         .select('*')
         .eq('store_id', storeId)
         .order('created_at', { ascending: false })
+        .limit(300),
+      client
+        .from('shop_listings')
+        .select('*')
+        .eq('store_id', storeId)
+        .order('sort_order', { ascending: true }),
+      client
+        .from('shop_wallet_topups')
+        .select('*')
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
         .limit(200),
+      client.from('shop_otp_challenges').select('*').eq('store_id', storeId),
     ]);
 
     const customers: ShopCustomerProfile[] = Array.isArray(custRes.data)
@@ -280,9 +325,74 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
         }))
       : [];
 
+    const hasRemoteListings = !listRes.error && Array.isArray(listRes.data);
+    const listings: ShopProductListing[] = hasRemoteListings
+      ? (listRes.data as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id),
+          productId: String(r.product_id),
+          description: String(r.description || ''),
+          categoryOverride: r.category_override ? String(r.category_override) : undefined,
+          images: Array.isArray(r.images) ? (r.images as string[]) : [],
+          status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
+          sortOrder: Number(r.sort_order || 0),
+          createdAt: Number(r.created_at || Date.now()),
+          updatedAt: Number(r.updated_at || Date.now()),
+        }))
+      : [];
+
+    const walletTopups: WalletTopupRecord[] = Array.isArray(topupRes.data)
+      ? (topupRes.data as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id),
+          custom: String(r.custom),
+          customerId: String(r.customer_id),
+          phone: String(r.phone),
+          amount: Number(r.amount || 0),
+          gateway: String(r.gateway || 'moamalat') as MyPayGatewayAlias,
+          mypayToken: r.mypay_token ? String(r.mypay_token) : undefined,
+          paymentUrl: r.payment_url ? String(r.payment_url) : undefined,
+          environment: r.environment === 'production' ? 'production' : 'sandbox',
+          status: (String(r.status || 'pending') as WalletTopupRecord['status']) || 'pending',
+          trxRef: r.trx_ref ? String(r.trx_ref) : undefined,
+          createdAt: Number(r.created_at || Date.now()),
+          paidAt: r.paid_at ? Number(r.paid_at) : undefined,
+        }))
+      : [];
+
+    const otpChallenges: Record<string, OtpChallengeRecord> = {};
+    if (Array.isArray(otpRes.data)) {
+      for (const r of otpRes.data as Record<string, unknown>[]) {
+        const phone = String(r.phone || '');
+        if (!phone) continue;
+        otpChallenges[phone] = {
+          phone,
+          salt: String(r.salt || ''),
+          pinHash: String(r.pin_hash || ''),
+          expiresAt: Number(r.expires_at || 0),
+          attempts: Number(r.attempts || 0),
+          lastSentAt: Number(r.last_sent_at || 0),
+          resalaPinId: r.resala_pin_id ? String(r.resala_pin_id) : undefined,
+        };
+      }
+    }
+
     lastShopSupabasePullAt = now;
-    if (customers.length > 0 || walletTransactions.length > 0 || orders.length > 0) {
-      return mergeShopDbFromRemote({ customers, walletTransactions, orders });
+    if (
+      customers.length > 0 ||
+      walletTransactions.length > 0 ||
+      orders.length > 0 ||
+      listings.length > 0 ||
+      walletTopups.length > 0 ||
+      Object.keys(otpChallenges).length > 0
+    ) {
+      return mergeShopDbFromRemote({
+        customers,
+        walletTransactions,
+        walletTopups,
+        otpChallenges,
+        orders,
+        listings,
+        hasRemoteListings,
+      });
     }
   } catch {
     // Optional shop tables may not exist in Supabase yet; fallback to local
@@ -302,7 +412,7 @@ async function mirrorPosAndShopToSupabase(
   }
 
   try {
-    const client = getSupabaseClient();
+    const client = getServerSupabaseClient();
     if (!client) return;
     const storeId = getStoreId();
     const shopDb = readShopDb();
@@ -325,7 +435,7 @@ async function mirrorPosAndShopToSupabase(
 
     if (shopDb.walletTransactions.length > 0) {
       await client.from('shop_wallet_transactions').upsert(
-        shopDb.walletTransactions.slice(0, 100).map((t) => ({
+        shopDb.walletTransactions.slice(0, 150).map((t) => ({
           store_id: storeId,
           id: t.id,
           customer_id: t.customerId,
@@ -341,9 +451,31 @@ async function mirrorPosAndShopToSupabase(
       );
     }
 
+    if (shopDb.walletTopups.length > 0) {
+      await client.from('shop_wallet_topups').upsert(
+        shopDb.walletTopups.slice(0, 150).map((tp) => ({
+          store_id: storeId,
+          id: tp.id,
+          custom: tp.custom,
+          customer_id: tp.customerId,
+          phone: tp.phone,
+          amount: tp.amount,
+          gateway: tp.gateway,
+          mypay_token: tp.mypayToken ?? null,
+          payment_url: tp.paymentUrl ?? null,
+          environment: tp.environment,
+          status: tp.status,
+          trx_ref: tp.trxRef ?? null,
+          created_at: tp.createdAt,
+          paid_at: tp.paidAt ?? null,
+        })),
+        { onConflict: 'store_id,id' }
+      );
+    }
+
     if (shopDb.orders.length > 0) {
       await client.from('shop_orders').upsert(
-        shopDb.orders.slice(0, 100).map((o) => ({
+        shopDb.orders.slice(0, 150).map((o) => ({
           store_id: storeId,
           id: o.id,
           order_number: o.orderNumber,
@@ -371,6 +503,40 @@ async function mirrorPosAndShopToSupabase(
         { onConflict: 'store_id,id' }
       );
     }
+
+    if (shopDb.listings.length > 0) {
+      await client.from('shop_listings').upsert(
+        shopDb.listings.map((l) => ({
+          store_id: storeId,
+          id: l.id,
+          product_id: l.productId,
+          description: l.description,
+          category_override: l.categoryOverride ?? '',
+          images: l.images,
+          status: l.status,
+          sort_order: l.sortOrder,
+          created_at: l.createdAt,
+          updated_at: l.updatedAt,
+        })),
+        { onConflict: 'store_id,id' }
+      );
+    }
+
+    const challengeRows = Object.values(shopDb.otpChallenges || {}).map((ch) => ({
+      store_id: storeId,
+      phone: ch.phone,
+      salt: ch.salt,
+      pin_hash: ch.pinHash,
+      expires_at: ch.expiresAt,
+      attempts: ch.attempts,
+      last_sent_at: ch.lastSentAt,
+      resala_pin_id: ch.resalaPinId ?? null,
+    }));
+    if (challengeRows.length > 0) {
+      await client
+        .from('shop_otp_challenges')
+        .upsert(challengeRows, { onConflict: 'store_id,phone' });
+    }
   } catch {
     // Optional shop tables may not exist in Supabase yet; silently ignore
   }
@@ -386,6 +552,70 @@ async function flushMirrorToSupabase(
   } else {
     void mirrorPosAndShopToSupabase(prevDb, nextDb);
   }
+}
+
+async function deleteShopListingFromSupabase(listingId: string): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const client = getServerSupabaseClient();
+  if (!client) return;
+  try {
+    await client
+      .from('shop_listings')
+      .delete()
+      .eq('store_id', getStoreId())
+      .eq('id', listingId);
+  } catch {
+    // Ignore if optional table isn't provisioned yet
+  }
+}
+
+async function applySupabaseAtomicStockBatch(
+  items: { productId: string; quantity: number }[],
+  mode: 'deduct' | 'restore'
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || items.length === 0) return { ok: true };
+  const client = getServerSupabaseClient();
+  if (!client) return { ok: true };
+
+  const storeId = getStoreId();
+  const applied: { productId: string; quantity: number }[] = [];
+
+  for (const item of items) {
+    try {
+      const rpcName =
+        mode === 'deduct' ? 'deduct_pos_product_stock' : 'restore_pos_product_stock';
+      const { data, error } = await client.rpc(rpcName, {
+        p_store_id: storeId,
+        p_product_id: item.productId,
+        p_qty: item.quantity,
+      });
+
+      if (error) {
+        // RPC may not be installed yet on older DB schema -> fall back safely
+        return { ok: true };
+      }
+
+      const payload = (data || {}) as { ok?: boolean; reason?: string; available?: number };
+      if (mode === 'deduct' && payload.ok === false && payload.reason === 'insufficient_stock') {
+        for (const prev of applied) {
+          await client.rpc('restore_pos_product_stock', {
+            p_store_id: storeId,
+            p_product_id: prev.productId,
+            p_qty: prev.quantity,
+          });
+        }
+        return {
+          ok: false,
+          error: `الكمية المتاحة الآن (${payload.available ?? 0}) فقط، يرجى مراجعة السلة`,
+        };
+      }
+      applied.push(item);
+    } catch {
+      return { ok: true };
+    }
+  }
+
+  return { ok: true };
 }
 
 const SHOP_COOKIE_NAME = 'alamira_shop_session';
@@ -415,8 +645,12 @@ function getRequestOrigin(req: Request): string {
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || 'localhost:3000';
+  const proto =
+    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
+  const host =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+    req.get('host') ||
+    'localhost:3000';
   return `${proto}://${host}`;
 }
 
@@ -427,7 +661,8 @@ function appendCookie(
   value: string,
   maxAgeSec: number
 ): void {
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol;
+  const proto =
+    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol;
   const isHttps = proto === 'https' || req.secure;
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
@@ -477,7 +712,8 @@ function verifyCsrfForCookieMutation(req: Request): boolean {
     return true;
   }
   const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host');
+  const host =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host');
   if (origin && host) {
     try {
       return new URL(origin).host === host;
@@ -516,7 +752,7 @@ export function createPosExpressApp(): express.Express {
   });
   app.use(
     express.json({
-      limit: '5mb',
+      limit: '10mb',
       verify: (req, _res, buf) => {
         (req as Request & { rawBody?: Buffer }).rawBody = buf;
       },
@@ -536,81 +772,353 @@ export function createPosExpressApp(): express.Express {
     res.json(db);
   });
 
-  // Full state synchronization endpoint (atomic write with basic validation)
-  app.put('/api/pos/state', (req, res) => {
+  // Full state synchronization endpoint (atomic write with validation + lock + Supabase mirror)
+  app.put('/api/pos/state', async (req, res) => {
     const incoming = req.body as Partial<PosDatabaseState>;
     if (!incoming || !Array.isArray(incoming.products) || !incoming.activeInvoice) {
       res.status(400).json({ error: 'Invalid POS state payload' });
       return;
     }
 
-    db = {
-      ...db,
-      ...incoming,
-      updatedAt: Date.now(),
-    };
-    writeDatabase(db);
-    res.json({ ok: true, updatedAt: db.updatedAt });
+    const updatedAt = await withStoreMutationLock(async () => {
+      const prev = readDatabase();
+      db = {
+        ...prev,
+        ...incoming,
+        updatedAt: Date.now(),
+      };
+      writeDatabase(db);
+      await flushMirrorToSupabase(prev, db);
+      return db.updatedAt;
+    });
+
+    res.json({ ok: true, updatedAt });
   });
 
   // Reset to clean seed state
-  app.post('/api/pos/reset', (_req, res) => {
-    db = createSeedDatabase();
-    writeDatabase(db);
+  app.post('/api/pos/reset', async (_req, res) => {
+    await withStoreMutationLock(async () => {
+      const prev = readDatabase();
+      db = createSeedDatabase();
+      writeDatabase(db);
+      await flushMirrorToSupabase(prev, db);
+    });
     res.json(db);
   });
 
   // Server-computed accounting summary endpoint
-  app.get('/api/pos/summary', (_req, res) => {
-    db = readDatabase();
+  app.get('/api/pos/summary', async (_req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
     res.json(calculateFinancialSummary(db));
   });
 
   // Dedicated REST endpoints for direct integrations / verification
-  app.get('/api/pos/products', (_req, res) => {
+  app.get('/api/pos/products', async (_req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
     res.json(db.products);
   });
 
-  app.post('/api/pos/products', (req, res) => {
+  app.post('/api/pos/products', async (req, res) => {
     const body = req.body as Partial<Product>;
     if (!body.name || typeof body.price !== 'number') {
       res.status(400).json({ error: 'Product name and numeric price are required' });
       return;
     }
-    const product: Product = {
-      id: body.id || `prod-${Date.now()}`,
-      name: String(body.name).trim(),
-      category: String(body.category || 'إلكترونيات').trim(),
-      sku: String(body.sku || `SKU-${Date.now().toString().slice(-4)}`).trim(),
-      barcode: String(body.barcode || `628${Date.now().toString().slice(-10)}`).trim(),
-      price: Math.max(0, Number(body.price)),
-      costPrice: Math.max(0, Number(body.costPrice ?? body.price * 0.65)),
-      stock: Number(body.stock ?? 0),
-      image: body.image,
-      isShortcut: Boolean(body.isShortcut),
-    };
-    db.products = [product, ...db.products];
-    writeDatabase(db);
+
+    const unitPrice = Math.max(0, Number(body.price));
+    const product = await withStoreMutationLock(async () => {
+      const prev = await pullPosDbWithSupabase(readDatabase());
+      const created: Product = {
+        id: body.id || `prod-${Date.now()}`,
+        name: String(body.name).trim(),
+        category: String(body.category || 'إلكترونيات').trim(),
+        company: body.company ? String(body.company).trim() : undefined,
+        itemType: body.itemType || 'goods',
+        sku: String(body.sku || `SKU-${Date.now().toString().slice(-4)}`).trim(),
+        barcode: String(body.barcode || `628${Date.now().toString().slice(-10)}`).trim(),
+        extraBarcodes: Array.isArray(body.extraBarcodes) ? body.extraBarcodes : [],
+        hidden: Boolean(body.hidden),
+        price: unitPrice,
+        wholesalePrice:
+          body.wholesalePrice !== undefined ? Number(body.wholesalePrice) : undefined,
+        minPrice: body.minPrice !== undefined ? Number(body.minPrice) : undefined,
+        costPrice: Math.max(0, Number(body.costPrice ?? unitPrice * 0.65)),
+        stock: Number(body.stock ?? 0),
+        location: body.location,
+        expiryDate: body.expiryDate,
+        priceTiers: Array.isArray(body.priceTiers) ? body.priceTiers : [],
+        image: body.image,
+        isShortcut: Boolean(body.isShortcut),
+      };
+      db = {
+        ...prev,
+        products: [created, ...prev.products.filter((p) => p.id !== created.id)],
+        updatedAt: Date.now(),
+      };
+      writeDatabase(db);
+      await flushMirrorToSupabase(prev, db);
+      return created;
+    });
+
     res.status(201).json(product);
   });
 
-  app.patch('/api/pos/products/:id', (req, res) => {
+  app.patch('/api/pos/products/:id', async (req, res) => {
     const { id } = req.params;
-    const idx = db.products.findIndex((p) => p.id === id);
-    if (idx < 0) {
+    const updated = await withStoreMutationLock(async () => {
+      const prev = await pullPosDbWithSupabase(readDatabase());
+      const idx = prev.products.findIndex((p) => p.id === id);
+      if (idx < 0) return null;
+      const nextProducts = prev.products.map((p) =>
+        p.id === id ? { ...p, ...req.body, id } : p
+      );
+      db = { ...prev, products: nextProducts, updatedAt: Date.now() };
+      writeDatabase(db);
+      await flushMirrorToSupabase(prev, db);
+      return nextProducts[idx];
+    });
+
+    if (!updated) {
       res.status(404).json({ error: 'Product not found' });
       return;
     }
-    db.products[idx] = { ...db.products[idx], ...req.body, id };
-    writeDatabase(db);
-    res.json(db.products[idx]);
+    res.json(updated);
   });
 
-  app.delete('/api/pos/products/:id', (req, res) => {
+  app.delete('/api/pos/products/:id', async (req, res) => {
     const { id } = req.params;
-    db.products = db.products.filter((p) => p.id !== id);
-    writeDatabase(db);
+    await withStoreMutationLock(async () => {
+      const prev = await pullPosDbWithSupabase(readDatabase());
+      db = {
+        ...prev,
+        products: prev.products.filter((p) => p.id !== id),
+        updatedAt: Date.now(),
+      };
+      writeDatabase(db);
+      await flushMirrorToSupabase(prev, db);
+    });
     res.json({ ok: true });
+  });
+
+  /* ==========================================================================
+   * Admin Storefront Product Curation («إدارة منتجات المتجر») + Supabase Storage
+   * ========================================================================== */
+
+  app.get('/api/pos/shop-products-search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    db = await pullPosDbWithSupabase(readDatabase());
+    await pullShopDbWithSupabase(true);
+    res.json({
+      ok: true,
+      products: searchPosProductsForShop(db, q),
+    });
+  });
+
+  app.get('/api/pos/shop-listings', async (_req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    await pullShopDbWithSupabase(true);
+    const listings = getAdminShopListings(db);
+    res.json({ ok: true, listings });
+  });
+
+  app.post('/api/pos/shop-listings', async (req, res) => {
+    const body = (req.body || {}) as {
+      id?: string;
+      productId?: string;
+      description?: string;
+      categoryOverride?: string;
+      images?: string[];
+      status?: ShopListingStatus;
+      sortOrder?: number;
+      productSnapshot?: Product;
+    };
+
+    if (!body.productId) {
+      res.status(400).json({ ok: false, message: 'معرّف الصنف الأصلي productId مطلوب' });
+      return;
+    }
+
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const prevDbSnapshot = structuredClone(db);
+
+      // If client just created a POS product moments ago before debounced sync finished, allow upsert of snapshot safely
+      if (
+        body.productSnapshot &&
+        body.productSnapshot.id === body.productId &&
+        !db.products.some((p) => p.id === body.productId)
+      ) {
+        db.products = [body.productSnapshot, ...db.products];
+        writeDatabase(db);
+      }
+
+      const upserted = upsertShopListing(db, {
+        id: body.id,
+        productId: body.productId!,
+        description: body.description,
+        categoryOverride: body.categoryOverride,
+        images: body.images,
+        status: body.status,
+        sortOrder: body.sortOrder,
+      });
+
+      if (!upserted.ok) return upserted;
+
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return upserted;
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, message: result.error });
+      return;
+    }
+
+    res.status(result.isNew ? 201 : 200).json({ ok: true, listing: result.view });
+  });
+
+  app.patch('/api/pos/shop-listings/:id', async (req, res) => {
+    const { id } = req.params;
+    const body = (req.body || {}) as {
+      description?: string;
+      categoryOverride?: string;
+      images?: string[];
+      status?: ShopListingStatus;
+      sortOrder?: number;
+    };
+
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const prevDbSnapshot = structuredClone(db);
+      const updated = updateShopListingById(db, id, body);
+      if (!updated.ok) return updated;
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return updated;
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, message: result.error });
+      return;
+    }
+    res.json({ ok: true, listing: result.view });
+  });
+
+  app.delete('/api/pos/shop-listings/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await withStoreMutationLock(async () => {
+      await pullShopDbWithSupabase(true);
+      const deleted = deleteShopListingById(id);
+      if (!deleted.ok) return deleted;
+      await deleteShopListingFromSupabase(id);
+      return deleted;
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, message: result.error });
+      return;
+    }
+    res.json({ ok: true, deletedId: result.deletedId });
+  });
+
+  // Upload product image to Supabase Storage bucket `shop-product-images` (with local fallback)
+  app.post('/api/pos/shop-images', async (req, res) => {
+    const { filename, dataUrl } = (req.body || {}) as {
+      filename?: string;
+      dataUrl?: string;
+    };
+
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      res.status(400).json({ ok: false, message: 'بيانات الصورة مطلوبة' });
+      return;
+    }
+
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(
+      dataUrl.trim()
+    );
+    if (!match) {
+      res.status(422).json({
+        ok: false,
+        message: 'صيغة الصورة غير مدعومة، يُسمح فقط بـ JPG أو PNG أو WebP أو GIF',
+      });
+      return;
+    }
+
+    const rawMime = match[1].toLowerCase();
+    const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const ext =
+      mime === 'image/png'
+        ? 'png'
+        : mime === 'image/webp'
+        ? 'webp'
+        : mime === 'image/gif'
+        ? 'gif'
+        : 'jpg';
+    const buffer = Buffer.from(match[2], 'base64');
+
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      res.status(422).json({
+        ok: false,
+        message: 'حجم الصورة يتجاوز الحد الأقصى المسموح به (5 ميجابايت)',
+      });
+      return;
+    }
+
+    const safeStem = (filename || 'product')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'product';
+    const objectName = `${getStoreId()}/${Date.now()}-${crypto.randomBytes(3).toString('hex')}-${safeStem}.${ext}`;
+
+    const client = getServerSupabaseClient();
+    if (client) {
+      try {
+        const { error: upErr } = await client.storage
+          .from('shop-product-images')
+          .upload(objectName, buffer, {
+            contentType: mime,
+            upsert: false,
+          });
+        if (!upErr) {
+          const { data: pubData } = client.storage
+            .from('shop-product-images')
+            .getPublicUrl(objectName);
+          if (pubData?.publicUrl) {
+            res.status(201).json({ ok: true, url: pubData.publicUrl, storage: 'supabase' });
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Supabase storage upload fallback:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    // Local filesystem fallback when Supabase Storage bucket is unavailable
+    if (!fs.existsSync(MEDIA_DIR)) {
+      fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    }
+    const localFileName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeStem}.${ext}`;
+    fs.writeFileSync(path.join(MEDIA_DIR, localFileName), buffer);
+    res.status(201).json({
+      ok: true,
+      url: `/api/shop/media/${encodeURIComponent(localFileName)}`,
+      storage: 'local',
+    });
+  });
+
+  app.get('/api/shop/media/:file', (req, res) => {
+    const cleanFile = path.basename(req.params.file || '');
+    if (!cleanFile || cleanFile.includes('..')) {
+      res.status(400).end();
+      return;
+    }
+    const filePath = path.join(MEDIA_DIR, cleanFile);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).end();
+      return;
+    }
+    res.sendFile(filePath);
   });
 
   /* ==========================================================================
@@ -632,6 +1140,8 @@ export function createPosExpressApp(): express.Express {
 
   app.get('/api/shop/catalog', async (_req, res) => {
     db = await pullPosDbWithSupabase(readDatabase());
+    await pullShopDbWithSupabase(true);
+    ensureStarterListings(db);
     res.json(buildPublicShopCatalog(db));
   });
 
@@ -648,6 +1158,7 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
+    await pullShopDbWithSupabase(true);
     const cooldown = canRequestOtp(normalized);
     if (!cooldown.ok) {
       res.status(429).json({
@@ -676,11 +1187,14 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    saveOtpChallenge(normalized, resalaRes.data.pin, resalaRes.data.id);
+    await withStoreMutationLock(async () => {
+      saveOtpChallenge(normalized, resalaRes.data.pin, resalaRes.data.id);
+      await flushMirrorToSupabase(db, db);
+    });
     const otpCookieToken = createSignedOtpChallengeToken(normalized, resalaRes.data.pin);
     setShopOtpCookie(req, res, otpCookieToken);
 
-    const shopDb = await pullShopDbWithSupabase();
+    const shopDb = readShopDb();
     const existingCustomer = shopDb.customers.find((c) => c.phone === normalized);
 
     res.json({
@@ -713,51 +1227,59 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    let verified = verifyOtpChallenge(normalized, pinCode);
-    if (!verified.ok) {
-      const cookies = parseCookies(req.headers.cookie);
-      const otpCookie = cookies[SHOP_OTP_COOKIE_NAME];
-      if (otpCookie) {
-        verified = verifySignedOtpChallengeToken(otpCookie, normalized, pinCode);
+    const authResult = await withStoreMutationLock(async () => {
+      await pullShopDbWithSupabase(true);
+      let verified = verifyOtpChallenge(normalized, pinCode);
+      if (!verified.ok) {
+        const cookies = parseCookies(req.headers.cookie);
+        const otpCookie = cookies[SHOP_OTP_COOKIE_NAME];
+        if (otpCookie) {
+          verified = verifySignedOtpChallengeToken(otpCookie, normalized, pinCode);
+        }
       }
-    }
-    if (!verified.ok) {
-      res.status(401).json({ ok: false, message: verified.error });
+      if (!verified.ok) {
+        return { ok: false as const, status: 401, message: verified.error };
+      }
+
+      db = await pullPosDbWithSupabase(readDatabase());
+      const prevDbSnapshot = structuredClone(db);
+      const upserted = upsertShopCustomerAndLinkPos(normalized, db, {
+        fullName,
+        city,
+        isRegistration,
+      });
+      if (!upserted.ok) {
+        return { ok: false as const, status: 422, message: upserted.error };
+      }
+      if (upserted.posMutated) {
+        writeDatabase(db);
+      }
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return { ok: true as const, upserted };
+    });
+
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, message: authResult.message });
       return;
     }
 
     clearShopOtpCookie(req, res);
-    await pullShopDbWithSupabase(true);
-    db = await pullPosDbWithSupabase(readDatabase());
-    const prevDbSnapshot = structuredClone(db);
-    const upserted = upsertShopCustomerAndLinkPos(normalized, db, {
-      fullName,
-      city,
-      isRegistration,
-    });
-    if (!upserted.ok) {
-      res.status(422).json({ ok: false, message: upserted.error });
-      return;
-    }
-    if (upserted.posMutated) {
-      writeDatabase(db);
-    }
-    await flushMirrorToSupabase(prevDbSnapshot, db);
-
-    const sessionToken = createShopSessionToken(upserted.customer.id);
+    const sessionToken = createShopSessionToken(authResult.upserted.customer.id);
     setShopSessionCookie(req, res, sessionToken);
 
     const shopDb = readShopDb();
     const walletTransactions = shopDb.walletTransactions.filter(
-      (t) => t.customerId === upserted.customer.id
+      (t) => t.customerId === authResult.upserted.customer.id
     );
-    const orders = shopDb.orders.filter((o) => o.customerId === upserted.customer.id);
+    const orders = shopDb.orders.filter(
+      (o) => o.customerId === authResult.upserted.customer.id
+    );
 
     res.json({
       ok: true,
       sessionToken,
-      isNew: upserted.isNew,
-      customer: upserted.customer,
+      isNew: authResult.upserted.isNew,
+      customer: authResult.upserted.customer,
       walletTransactions,
       orders,
     });
@@ -769,7 +1291,7 @@ export function createPosExpressApp(): express.Express {
       res.status(401).json({ ok: false, error: 'Unauthenticated' });
       return;
     }
-    const shopDb = await pullShopDbWithSupabase();
+    const shopDb = await pullShopDbWithSupabase(true);
     const customer = shopDb.customers.find((c) => c.id === customerId);
     if (!customer) {
       clearShopSessionCookie(req, res);
@@ -801,13 +1323,6 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    const shopDb = await pullShopDbWithSupabase();
-    const customer = shopDb.customers.find((c) => c.id === customerId);
-    if (!customer) {
-      res.status(401).json({ ok: false, message: 'الجلسة غير صالحة' });
-      return;
-    }
-
     const { amount, gateway } = (req.body || {}) as {
       amount?: number;
       gateway?: MyPayGatewayAlias;
@@ -824,17 +1339,29 @@ export function createPosExpressApp(): express.Express {
     const chosenGateway: MyPayGatewayAlias =
       gateway && VALID_GATEWAYS.has(gateway) ? gateway : 'moamalat';
 
-    const cfg = getMyPayConfig();
-    const pending = createPendingTopup(customer, numAmount, chosenGateway, cfg.env);
-    const origin = getRequestOrigin(req);
+    const prep = await withStoreMutationLock(async () => {
+      const shopDb = await pullShopDbWithSupabase(true);
+      const customer = shopDb.customers.find((c) => c.id === customerId);
+      if (!customer) return null;
+      const cfg = getMyPayConfig();
+      const pending = createPendingTopup(customer, numAmount, chosenGateway, cfg.env);
+      await flushMirrorToSupabase(db, db);
+      return { customer, pending };
+    });
 
+    if (!prep) {
+      res.status(401).json({ ok: false, message: 'الجلسة غير صالحة' });
+      return;
+    }
+
+    const origin = getRequestOrigin(req);
     const paymentRes = await createMyPayPayment({
-      amount: pending.amount,
-      custom: pending.custom,
-      returnUrl: `${origin}/shop?payment=success&kind=topup&custom=${encodeURIComponent(pending.custom)}`,
-      cancelUrl: `${origin}/shop?payment=cancel&kind=topup&custom=${encodeURIComponent(pending.custom)}`,
-      fullName: customer.fullName,
-      phone: `0${customer.phone.slice(3)}`,
+      amount: prep.pending.amount,
+      custom: prep.pending.custom,
+      returnUrl: `${origin}/shop?payment=success&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      cancelUrl: `${origin}/shop?payment=cancel&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      fullName: prep.customer.fullName,
+      phone: `0${prep.customer.phone.slice(3)}`,
       paymentGateway: chosenGateway,
     });
 
@@ -847,18 +1374,21 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    attachTopupPaymentSession(pending.id, paymentRes.data.token, paymentRes.data.paymentUrl);
+    await withStoreMutationLock(async () => {
+      attachTopupPaymentSession(prep.pending.id, paymentRes.data.token, paymentRes.data.paymentUrl);
+      await flushMirrorToSupabase(db, db);
+    });
 
     res.json({
       ok: true,
-      custom: pending.custom,
+      custom: prep.pending.custom,
       token: paymentRes.data.token,
       paymentUrl: paymentRes.data.paymentUrl,
       environment: paymentRes.data.environment,
     });
   });
 
-  // 4. Reconcile Wallet Top-up using MyPay GET /payment/status
+  // 4. Reconcile Wallet Top-up using MyPay GET /payment/status (Authoritative server check + ownership + amount)
   app.post('/api/shop/wallet/reconcile', async (req, res) => {
     if (!verifyCsrfForCookieMutation(req)) {
       res.status(403).json({ ok: false, message: 'طلب غير مصرح به' });
@@ -876,7 +1406,21 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    const statusRes = await getMyPayPaymentStatus({ custom, token });
+    await pullShopDbWithSupabase(true);
+    const ownedRec = findWalletTopupRecord({ custom, token });
+    if (!ownedRec) {
+      res.status(404).json({ ok: false, message: 'لم يتم العثور على طلب شحن مطابق' });
+      return;
+    }
+    if (ownedRec.customerId !== customerId) {
+      res.status(403).json({ ok: false, message: 'هذه العملية لا تتبع لحسابك' });
+      return;
+    }
+
+    const statusRes = await getMyPayPaymentStatus({
+      custom: ownedRec.custom,
+      token: ownedRec.mypayToken || token,
+    });
     if (!statusRes.ok) {
       res.status(statusRes.code >= 400 ? statusRes.code : 502).json({
         ok: false,
@@ -886,14 +1430,37 @@ export function createPosExpressApp(): express.Express {
     }
 
     const st = statusRes.data.status;
+    if (
+      statusRes.data.currency &&
+      statusRes.data.currency.toUpperCase() !== 'LYD'
+    ) {
+      res.status(422).json({ ok: false, message: 'عملة الدفع غير متطابقة مع الدينار الليبي' });
+      return;
+    }
+
     if (st === 'success') {
-      await pullShopDbWithSupabase();
-      const settled = settleWalletTopupIdempotent(
-        { custom: statusRes.data.custom || custom, token: statusRes.data.token || token },
-        'success',
-        { trxRef: statusRes.data.trx_ref, gateway: statusRes.data.gateway }
-      );
-      await flushMirrorToSupabase(db, db);
+      const parsedAmount = Number(statusRes.data.amount);
+      const verifiedAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
+      const settled = await withStoreMutationLock(async () => {
+        await pullShopDbWithSupabase(true);
+        const s = settleWalletTopupIdempotent(
+          { custom: statusRes.data.custom || ownedRec.custom, token: statusRes.data.token || token },
+          'success',
+          {
+            trxRef: statusRes.data.trx_ref,
+            gateway: statusRes.data.gateway,
+            verifiedAmount,
+          }
+        );
+        await flushMirrorToSupabase(db, db);
+        return s;
+      });
+
+      if (settled.error) {
+        res.status(422).json({ ok: false, message: settled.error });
+        return;
+      }
+
       res.json({
         ok: true,
         status: 'success',
@@ -904,16 +1471,19 @@ export function createPosExpressApp(): express.Express {
     }
 
     if (st === 'cancelled' || st === 'failed' || st === 'expired') {
-      settleWalletTopupIdempotent(
-        { custom: statusRes.data.custom || custom, token: statusRes.data.token || token },
-        st
-      );
+      await withStoreMutationLock(async () => {
+        settleWalletTopupIdempotent(
+          { custom: statusRes.data.custom || ownedRec.custom, token: statusRes.data.token || token },
+          st
+        );
+        await flushMirrorToSupabase(db, db);
+      });
     }
 
     res.json({ ok: true, status: st });
   });
 
-  // 5. Place Online Order (Wallet / MyPay Direct / Cash on Delivery) -> Syncs to POS
+  // 5. Place Online Order (Wallet / MyPay Direct / Cash on Delivery) -> Syncs atomically to POS
   app.post('/api/shop/orders', async (req, res) => {
     if (!verifyCsrfForCookieMutation(req)) {
       res.status(403).json({ ok: false, message: 'طلب غير مصرح به' });
@@ -939,50 +1509,71 @@ export function createPosExpressApp(): express.Express {
         ? body.paymentMethod
         : 'cod';
 
-    await pullShopDbWithSupabase(true);
-    db = await pullPosDbWithSupabase(readDatabase());
-    const prevDbSnapshot = structuredClone(db);
-    const placed = placeShopOrder(
-      customerId,
-      {
-        items: body.items ?? [],
-        paymentMethod,
-        gateway:
-          body.gateway && VALID_GATEWAYS.has(body.gateway) ? body.gateway : 'moamalat',
-        city: body.city ?? '',
-        shippingAddress: body.shippingAddress ?? '',
-        notes: body.notes,
-      },
-      db
-    );
+    const orderPlacement = await withStoreMutationLock(async () => {
+      await pullShopDbWithSupabase(true);
+      db = await pullPosDbWithSupabase(readDatabase());
+      const prevDbSnapshot = structuredClone(db);
 
-    if (!placed.ok) {
-      res.status(placed.status).json({ ok: false, message: placed.error });
+      const placed = placeShopOrder(
+        customerId,
+        {
+          items: body.items ?? [],
+          paymentMethod,
+          gateway:
+            body.gateway && VALID_GATEWAYS.has(body.gateway) ? body.gateway : 'moamalat',
+          city: body.city ?? '',
+          shippingAddress: body.shippingAddress ?? '',
+          notes: body.notes,
+        },
+        db
+      );
+
+      if (!placed.ok) {
+        return placed;
+      }
+
+      if (placed.order.stockDeducted) {
+        const rpcCheck = await applySupabaseAtomicStockBatch(
+          placed.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+          'deduct'
+        );
+        if (!rpcCheck.ok) {
+          // Roll back local mutation if distributed DB stock ran out
+          db = prevDbSnapshot;
+          writeDatabase(db);
+          return { ok: false as const, status: 409, error: rpcCheck.error };
+        }
+      }
+
+      if (placed.posMutated) {
+        writeDatabase(db);
+      }
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return placed;
+    });
+
+    if (!orderPlacement.ok) {
+      res.status(orderPlacement.status).json({ ok: false, message: orderPlacement.error });
       return;
-    }
-
-    if (placed.posMutated) {
-      writeDatabase(db);
     }
 
     if (paymentMethod === 'mypay') {
       const origin = getRequestOrigin(req);
       const mypayRes = await createMyPayPayment({
-        amount: placed.order.grandTotal,
-        custom: placed.order.mypayCustom || placed.order.id,
+        amount: orderPlacement.order.grandTotal,
+        custom: orderPlacement.order.mypayCustom || orderPlacement.order.id,
         returnUrl: `${origin}/shop?payment=success&kind=order&custom=${encodeURIComponent(
-          placed.order.mypayCustom || placed.order.id
+          orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
         cancelUrl: `${origin}/shop?payment=cancel&kind=order&custom=${encodeURIComponent(
-          placed.order.mypayCustom || placed.order.id
+          orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
-        fullName: placed.order.customerName,
-        phone: `0${placed.order.customerPhone.slice(3)}`,
-        paymentGateway: placed.order.gateway || 'moamalat',
+        fullName: orderPlacement.order.customerName,
+        phone: `0${orderPlacement.order.customerPhone.slice(3)}`,
+        paymentGateway: orderPlacement.order.gateway || 'moamalat',
       });
 
       if (!mypayRes.ok) {
-        await flushMirrorToSupabase(prevDbSnapshot, db);
         res.status(mypayRes.code >= 400 ? mypayRes.code : 502).json({
           ok: false,
           missingConfig: mypayRes.missingConfig,
@@ -991,18 +1582,19 @@ export function createPosExpressApp(): express.Express {
         return;
       }
 
-      attachOrderMyPaySession(placed.order.id, mypayRes.data.token);
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+      await withStoreMutationLock(async () => {
+        attachOrderMyPaySession(orderPlacement.order.id, mypayRes.data.token);
+        await flushMirrorToSupabase(db, db);
+      });
+
       res.status(201).json({
         ok: true,
-        order: placed.order,
+        order: { ...orderPlacement.order, mypayToken: mypayRes.data.token },
         paymentUrl: mypayRes.data.paymentUrl,
         token: mypayRes.data.token,
       });
       return;
     }
-
-    await flushMirrorToSupabase(prevDbSnapshot, db);
 
     // Optional Resala SMS order confirmation template when RESALA_TEMPLATE_ORDER_ID is configured
     const orderTemplateId = (process.env.RESALA_TEMPLATE_ORDER_ID || '').trim();
@@ -1011,10 +1603,10 @@ export function createPosExpressApp(): express.Express {
         sms_template_id: orderTemplateId,
         records: [
           {
-            phone: placed.order.customerPhone,
-            $1: placed.order.orderNumber,
-            $2: placed.order.customerName,
-            $3: placed.order.grandTotal.toFixed(2),
+            phone: orderPlacement.order.customerPhone,
+            $1: orderPlacement.order.orderNumber,
+            $2: orderPlacement.order.customerName,
+            $3: orderPlacement.order.grandTotal.toFixed(2),
           },
         ],
       });
@@ -1025,7 +1617,7 @@ export function createPosExpressApp(): express.Express {
 
     res.status(201).json({
       ok: true,
-      order: placed.order,
+      order: orderPlacement.order,
       customer: updatedCustomer,
       walletTransactions: shopDb.walletTransactions.filter((t) => t.customerId === customerId),
     });
@@ -1042,7 +1634,26 @@ export function createPosExpressApp(): express.Express {
       return;
     }
     const { custom, token } = (req.body || {}) as { custom?: string; token?: string };
-    const statusRes = await getMyPayPaymentStatus({ custom, token });
+    if (!custom && !token) {
+      res.status(400).json({ ok: false, message: 'معرّف الطلب مطلوب' });
+      return;
+    }
+
+    await pullShopDbWithSupabase(true);
+    const ownedOrder = findShopOrderByLookup({ custom, token });
+    if (!ownedOrder) {
+      res.status(404).json({ ok: false, message: 'الطلب غير موجود' });
+      return;
+    }
+    if (ownedOrder.customerId !== customerId) {
+      res.status(403).json({ ok: false, message: 'هذا الطلب لا يتبع لحسابك' });
+      return;
+    }
+
+    const statusRes = await getMyPayPaymentStatus({
+      custom: ownedOrder.mypayCustom || custom,
+      token: ownedOrder.mypayToken || token,
+    });
     if (!statusRes.ok) {
       res.status(statusRes.code >= 400 ? statusRes.code : 502).json({
         ok: false,
@@ -1051,20 +1662,49 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
+    if (
+      statusRes.data.currency &&
+      statusRes.data.currency.toUpperCase() !== 'LYD'
+    ) {
+      res.status(422).json({ ok: false, message: 'عملة الدفع غير متطابقة' });
+      return;
+    }
+
     const st = statusRes.data.status;
     if (st === 'success' || st === 'cancelled' || st === 'failed' || st === 'expired') {
-      await pullShopDbWithSupabase(true);
-      db = await pullPosDbWithSupabase(readDatabase());
-      const prevDbSnapshot = structuredClone(db);
-      const settled = settleShopOrderPaymentIdempotent(
-        { custom: statusRes.data.custom || custom, token: statusRes.data.token || token },
-        st,
-        db
-      );
-      if (settled.posMutated) {
-        writeDatabase(db);
+      const parsedAmount = Number(statusRes.data.amount);
+      const verifiedAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
+      const settled = await withStoreMutationLock(async () => {
+        await pullShopDbWithSupabase(true);
+        db = await pullPosDbWithSupabase(readDatabase());
+        const prevDbSnapshot = structuredClone(db);
+        const s = settleShopOrderPaymentIdempotent(
+          {
+            custom: statusRes.data.custom || ownedOrder.mypayCustom || custom,
+            token: statusRes.data.token || ownedOrder.mypayToken || token,
+          },
+          st,
+          db,
+          { verifiedAmount }
+        );
+        if (s.posMutated && s.order?.stockDeducted) {
+          await applySupabaseAtomicStockBatch(
+            s.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+            'deduct'
+          );
+        }
+        if (s.posMutated) {
+          writeDatabase(db);
+        }
+        await flushMirrorToSupabase(prevDbSnapshot, db);
+        return s;
+      });
+
+      if (settled.error && !settled.settled) {
+        res.status(409).json({ ok: false, status: st, message: settled.error, order: settled.order });
+        return;
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+
       res.json({ ok: true, status: st, order: settled.order });
       return;
     }
@@ -1078,7 +1718,7 @@ export function createPosExpressApp(): express.Express {
       res.status(401).json({ ok: false, message: 'يرجى تسجيل الدخول' });
       return;
     }
-    const shopDb = await pullShopDbWithSupabase();
+    const shopDb = await pullShopDbWithSupabase(true);
     res.json({
       ok: true,
       orders: shopDb.orders.filter((o) => o.customerId === customerId),
@@ -1113,23 +1753,31 @@ export function createPosExpressApp(): express.Express {
         ? 'expired'
         : 'failed';
 
-    await pullShopDbWithSupabase(true);
-    if (custom.startsWith('TOPUP-')) {
-      settleWalletTopupIdempotent(
-        { custom, token },
-        outcome,
-        { trxRef: payload.trx_ref, gateway: payload.gateway }
-      );
-      await flushMirrorToSupabase(db, db);
-    } else if (custom.startsWith('ORD-')) {
-      db = await pullPosDbWithSupabase(readDatabase());
-      const prevDbSnapshot = structuredClone(db);
-      const settled = settleShopOrderPaymentIdempotent({ custom, token }, outcome, db);
-      if (settled.posMutated) {
-        writeDatabase(db);
+    await withStoreMutationLock(async () => {
+      await pullShopDbWithSupabase(true);
+      if (custom.startsWith('TOPUP-')) {
+        settleWalletTopupIdempotent(
+          { custom, token },
+          outcome,
+          {
+            trxRef: payload.trx_ref,
+            gateway: payload.gateway,
+            verifiedAmount: typeof payload.amount === 'number' ? payload.amount : undefined,
+          }
+        );
+        await flushMirrorToSupabase(db, db);
+      } else if (custom.startsWith('ORD-')) {
+        db = await pullPosDbWithSupabase(readDatabase());
+        const prevDbSnapshot = structuredClone(db);
+        const settled = settleShopOrderPaymentIdempotent({ custom, token }, outcome, db, {
+          verifiedAmount: typeof payload.amount === 'number' ? payload.amount : undefined,
+        });
+        if (settled.posMutated) {
+          writeDatabase(db);
+        }
+        await flushMirrorToSupabase(prevDbSnapshot, db);
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
-    }
+    });
 
     res.status(200).json({ received: true });
   });
@@ -1159,24 +1807,36 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    await pullShopDbWithSupabase(true);
-    db = await pullPosDbWithSupabase(readDatabase());
-    const prevDbSnapshot = structuredClone(db);
-    const result = updateShopOrderStatusByPos(id, status, db);
+    const result = await withStoreMutationLock(async () => {
+      await pullShopDbWithSupabase(true);
+      db = await pullPosDbWithSupabase(readDatabase());
+      const prevDbSnapshot = structuredClone(db);
+      const r = updateShopOrderStatusByPos(id, status, db);
+      if (!r.ok) return r;
+      if (status === 'cancelled' && r.posMutated) {
+        await applySupabaseAtomicStockBatch(
+          r.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+          'restore'
+        );
+      }
+      if (r.posMutated) {
+        writeDatabase(db);
+      }
+      await flushMirrorToSupabase(prevDbSnapshot, db);
+      return r;
+    });
+
     if (!result.ok) {
       res.status(404).json({ ok: false, message: result.error });
       return;
     }
-    if (result.posMutated) {
-      writeDatabase(db);
-    }
-    await flushMirrorToSupabase(prevDbSnapshot, db);
     res.json({ ok: true, order: result.order });
   });
 
   app.get('/api/pos/resala/sent-view', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-    const filters = typeof req.query.filters === 'string' ? req.query.filters : 'source:message|pin';
+    const filters =
+      typeof req.query.filters === 'string' ? req.query.filters : 'source:message|pin';
     const page = req.query.page ? Number(req.query.page) : 1;
     const paginate = req.query.paginate ? Number(req.query.paginate) : 20;
 

@@ -35,6 +35,7 @@ export const isSupabaseConfigured: boolean =
   !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY');
 
 let cachedClient: SupabaseClient | null = null;
+let cachedServerClient: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
@@ -53,6 +54,24 @@ export function getSupabaseClient(): SupabaseClient | null {
     });
   }
   return cachedClient;
+}
+
+export function getServerSupabaseClient(): SupabaseClient | null {
+  if (typeof window !== 'undefined') return getSupabaseClient();
+  if (!isValidHttpUrl(SUPABASE_URL)) return null;
+  const serviceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const key = serviceKey || SUPABASE_ANON_KEY;
+  if (!key || key.includes('YOUR_SUPABASE_ANON_KEY')) return null;
+  if (!cachedServerClient) {
+    cachedServerClient = createClient(SUPABASE_URL, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+  }
+  return cachedServerClient;
 }
 
 export function getStoreId(): string {

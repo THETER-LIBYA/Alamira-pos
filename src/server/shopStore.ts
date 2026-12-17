@@ -1,10 +1,11 @@
 /* ============================================================================
- * Server-Side Storefront Persistence, OTP Auth, Wallet Ledger & POS Sync
+ * Server-Side Storefront Persistence, OTP Auth, Wallet Ledger, Listings & POS Sync
  * - Atomic file persistence (data/shop-db.json)
+ * - Separate ShopProductListing collection linked strictly via productId (unified POS stock)
  * - Cryptographically signed session tokens (HMAC-SHA256)
  * - Constant-time OTP verification with TTL & brute-force attempt caps
  * - Idempotent wallet top-ups & MyPay order settlements
- * - Direct atomic stock deduction & invoice/notification sync into POS DB
+ * - Direct atomic stock deduction, accounting invoice + return sync into POS DB
  * ============================================================================ */
 
 import crypto from 'crypto';
@@ -17,16 +18,26 @@ import type {
   MyPayGatewayAlias,
   NotificationItem,
   Product,
+  ReturnRecord,
+  ShopAdminListingView,
   ShopCustomerProfile,
+  ShopListingStatus,
   ShopOrder,
   ShopOrderFulfillmentStatus,
   ShopOrderItem,
   ShopOrderPaymentMethod,
   ShopProductDTO,
+  ShopProductListing,
   ShopStoreMeta,
   WalletTransaction,
 } from '../types/pos';
-import { formatCurrentDate, formatCurrentTime, resolveProductPriceForQty, round2 } from '../utils/posEngine';
+import {
+  calculateInvoiceTotals,
+  formatCurrentDate,
+  formatCurrentTime,
+  resolveProductPriceForQty,
+  round2,
+} from '../utils/posEngine';
 import { formatLibyanLocalPhone, normalizeLibyanPhone } from './resalaClient';
 
 const ROOT_DIR = process.cwd();
@@ -46,7 +57,8 @@ function getSessionSecret(): string {
   const envEntropy = [
     process.env.RESALA_API_KEY,
     process.env.MYPAY_WEBHOOK_SECRET,
-    process.env.MYPAY_AUTH_TOKEN,
+    process.env.MYPAY_CLIENT_SECRET,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
     process.env.VITE_SUPABASE_ANON_KEY,
   ]
     .map((v) => (v || '').trim())
@@ -91,6 +103,8 @@ export interface ShopDatabaseState {
   walletTopups: WalletTopupRecord[];
   walletTransactions: WalletTransaction[];
   orders: ShopOrder[];
+  listings: ShopProductListing[];
+  listingsInitialized: boolean;
   nextOrderSeq: number;
   updatedAt: number;
 }
@@ -99,11 +113,35 @@ export interface PosDatabaseBridge {
   products: Product[];
   customers: Customer[];
   completedInvoices: Invoice[];
+  returns: ReturnRecord[];
   notifications: NotificationItem[];
   settings: CashierSettings;
   nextInvoiceSeq: number;
   updatedAt: number;
 }
+
+const STARTER_LISTING_DEFAULTS: Record<string, { description: string; sortOrder: number }> = {
+  'prod-1': {
+    description:
+      'سماعات بلوتوث لاسلكية بجودة صوت نقية وعزل ممتاز للضوضاء مع علبة شحن تدوم طوال اليوم.',
+    sortOrder: 1,
+  },
+  'prod-2': {
+    description:
+      'شاحن جداري سريع بتقنية الحماية الذكية من ارتفاع الجهد، متوافق مع أغلب الهواتف الحديثة.',
+    sortOrder: 2,
+  },
+  'prod-3': {
+    description:
+      'كابل شحن ونقل بيانات Type-C مقوى بضفيرة متينة ضد القطع والانثناء.',
+    sortOrder: 3,
+  },
+  'prod-4': {
+    description:
+      'ساعة ذكية برو بشاشة عالية الدقة تدعم الإشعارات والاتصال ومراقبة النشاط اليومي.',
+    sortOrder: 4,
+  },
+};
 
 function createEmptyShopDb(): ShopDatabaseState {
   return {
@@ -112,6 +150,8 @@ function createEmptyShopDb(): ShopDatabaseState {
     walletTopups: [],
     walletTransactions: [],
     orders: [],
+    listings: [],
+    listingsInitialized: false,
     nextOrderSeq: 1001,
     updatedAt: Date.now(),
   };
@@ -139,6 +179,8 @@ export function readShopDb(): ShopDatabaseState {
           ? parsed.walletTransactions
           : [],
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+        listings: Array.isArray(parsed.listings) ? parsed.listings : [],
+        listingsInitialized: Boolean(parsed.listingsInitialized),
         nextOrderSeq:
           typeof parsed.nextOrderSeq === 'number' && parsed.nextOrderSeq >= 1001
             ? parsed.nextOrderSeq
@@ -166,27 +208,99 @@ export function writeShopDb(state: ShopDatabaseState): void {
   fs.renameSync(tmpFile, SHOP_DB_FILE);
 }
 
+export function ensureStarterListings(posDb: PosDatabaseBridge): ShopDatabaseState {
+  const shopDb = readShopDb();
+  if (shopDb.listingsInitialized) return shopDb;
+
+  if (shopDb.listings.length === 0) {
+    const now = Date.now();
+    const starterListings: ShopProductListing[] = [];
+    for (const prod of posDb.products || []) {
+      const starterMeta = STARTER_LISTING_DEFAULTS[prod.id];
+      if (!starterMeta || prod.hidden) continue;
+      starterListings.push({
+        id: `lst-${prod.id}`,
+        productId: prod.id,
+        description: starterMeta.description,
+        categoryOverride: undefined,
+        images: prod.image ? [prod.image] : [],
+        status: 'published',
+        sortOrder: starterMeta.sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    shopDb.listings = starterListings;
+  }
+
+  shopDb.listingsInitialized = true;
+  writeShopDb(shopDb);
+  return shopDb;
+}
+
 export function mergeShopDbFromRemote(remote: {
   customers?: ShopCustomerProfile[];
   walletTransactions?: WalletTransaction[];
+  walletTopups?: WalletTopupRecord[];
+  otpChallenges?: Record<string, OtpChallengeRecord>;
   orders?: ShopOrder[];
+  listings?: ShopProductListing[];
+  hasRemoteListings?: boolean;
 }): ShopDatabaseState {
   const local = readShopDb();
+
   const custMap = new Map<string, ShopCustomerProfile>();
   for (const c of remote.customers || []) custMap.set(c.id, c);
-  for (const c of local.customers) custMap.set(c.id, c);
+  for (const c of local.customers) {
+    const prev = custMap.get(c.id);
+    if (!prev || local.updatedAt >= prev.lastLoginAt) {
+      custMap.set(c.id, c);
+    }
+  }
 
   const txMap = new Map<string, WalletTransaction>();
   for (const t of remote.walletTransactions || []) txMap.set(t.id, t);
   for (const t of local.walletTransactions) txMap.set(t.id, t);
 
+  const topupMap = new Map<string, WalletTopupRecord>();
+  for (const tp of remote.walletTopups || []) topupMap.set(tp.id, tp);
+  for (const tp of local.walletTopups) {
+    const existing = topupMap.get(tp.id);
+    if (!existing || existing.status === 'pending') {
+      topupMap.set(tp.id, tp);
+    }
+  }
+
   const orderMap = new Map<string, ShopOrder>();
   for (const o of remote.orders || []) orderMap.set(o.id, o);
-  for (const o of local.orders) orderMap.set(o.id, o);
+  for (const o of local.orders) {
+    const existing = orderMap.get(o.id);
+    if (!existing || o.updatedAt >= existing.updatedAt) {
+      orderMap.set(o.id, o);
+    }
+  }
+
+  const mergedListingsMap = new Map<string, ShopProductListing>();
+  for (const l of remote.listings || []) mergedListingsMap.set(l.id, l);
+  for (const l of local.listings) {
+    const existing = mergedListingsMap.get(l.id);
+    if (!existing || l.updatedAt >= existing.updatedAt) {
+      mergedListingsMap.set(l.id, l);
+    }
+  }
+
+  const mergedOtpChallenges: Record<string, OtpChallengeRecord> = {
+    ...(remote.otpChallenges || {}),
+    ...local.otpChallenges,
+  };
 
   const mergedCustomers = Array.from(custMap.values()).sort((a, b) => b.createdAt - a.createdAt);
   const mergedTx = Array.from(txMap.values()).sort((a, b) => b.createdAt - a.createdAt);
+  const mergedTopups = Array.from(topupMap.values()).sort((a, b) => b.createdAt - a.createdAt);
   const mergedOrders = Array.from(orderMap.values()).sort((a, b) => b.createdAt - a.createdAt);
+  const mergedListings = Array.from(mergedListingsMap.values()).sort(
+    (a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt
+  );
 
   const nextSeqFromOrders = mergedOrders.reduce((max, o) => {
     const m = /^SHOP-(\d+)$/i.exec(o.orderNumber || '');
@@ -197,8 +311,13 @@ export function mergeShopDbFromRemote(remote: {
   const next: ShopDatabaseState = {
     ...local,
     customers: mergedCustomers,
+    otpChallenges: mergedOtpChallenges,
+    walletTopups: mergedTopups,
     walletTransactions: mergedTx,
     orders: mergedOrders,
+    listings: mergedListings,
+    listingsInitialized:
+      local.listingsInitialized || Boolean(remote.hasRemoteListings) || mergedListings.length > 0,
     nextOrderSeq: Math.max(local.nextOrderSeq || 1001, nextSeqFromOrders),
     updatedAt: Date.now(),
   };
@@ -207,7 +326,242 @@ export function mergeShopDbFromRemote(remote: {
 }
 
 /* ============================================================================
- * Public Catalog Sanitizer (Never exposes costPrice, wholesalePrice, minPrice)
+ * Curated Storefront Listings Management (Linked 1:1 to pos_products via productId)
+ * ============================================================================ */
+
+function toAdminListingView(
+  listing: ShopProductListing,
+  posProducts: Product[]
+): ShopAdminListingView {
+  const posProd = posProducts.find((p) => p.id === listing.productId);
+  const effectiveCategory = (listing.categoryOverride || posProd?.category || 'عام').trim() || 'عام';
+  return {
+    listing,
+    productExists: Boolean(posProd),
+    posHidden: Boolean(posProd?.hidden),
+    name: posProd?.name || 'صنف محذوف من المنظومة',
+    sku: posProd?.sku || '',
+    barcode: posProd?.barcode || '',
+    posCategory: posProd?.category || 'عام',
+    effectiveCategory,
+    price: posProd ? round2(posProd.price) : 0,
+    stock: posProd ? posProd.stock : 0,
+    costPrice: posProd ? round2(posProd.costPrice) : 0,
+    posImage: posProd?.image,
+  };
+}
+
+export function getAdminShopListings(posDb: PosDatabaseBridge): ShopAdminListingView[] {
+  const shopDb = ensureStarterListings(posDb);
+  return shopDb.listings
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
+    .map((listing) => toAdminListingView(listing, posDb.products || []));
+}
+
+export function searchPosProductsForShop(
+  posDb: PosDatabaseBridge,
+  query = ''
+): {
+  id: string;
+  name: string;
+  sku: string;
+  barcode: string;
+  category: string;
+  price: number;
+  stock: number;
+  image?: string;
+  listingId?: string;
+  listingStatus?: ShopListingStatus;
+}[] {
+  const shopDb = ensureStarterListings(posDb);
+  const listingByProductId = new Map(shopDb.listings.map((l) => [l.productId, l]));
+  const q = query.trim().toLowerCase();
+
+  return (posDb.products || [])
+    .filter((p) => !p.hidden)
+    .filter((p) => {
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.extraBarcodes ?? []).some((eb) => eb.toLowerCase().includes(q)) ||
+        p.id.toLowerCase().includes(q)
+      );
+    })
+    .map((p) => {
+      const existing = listingByProductId.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        barcode: p.barcode,
+        category: p.category,
+        price: round2(p.price),
+        stock: p.stock,
+        image: p.image,
+        listingId: existing?.id,
+        listingStatus: existing?.status,
+      };
+    });
+}
+
+function sanitizeImageList(images: unknown): string[] {
+  if (!Array.isArray(images)) return [];
+  const cleaned: string[] = [];
+  for (const item of images) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('data:image/')
+    ) {
+      if (!cleaned.includes(trimmed)) {
+        cleaned.push(trimmed);
+      }
+    }
+    if (cleaned.length >= 10) break;
+  }
+  return cleaned;
+}
+
+export function upsertShopListing(
+  posDb: PosDatabaseBridge,
+  input: {
+    id?: string;
+    productId: string;
+    description?: string;
+    categoryOverride?: string;
+    images?: string[];
+    status?: ShopListingStatus;
+    sortOrder?: number;
+  }
+):
+  | { ok: true; view: ShopAdminListingView; isNew: boolean }
+  | { ok: false; status: number; error: string } {
+  const posProd = (posDb.products || []).find((p) => p.id === input.productId && !p.hidden);
+  if (!posProd) {
+    return { ok: false, status: 404, error: 'الصنف المحدد غير موجود في منظومة نقاط البيع' };
+  }
+
+  const shopDb = ensureStarterListings(posDb);
+  const now = Date.now();
+  const validStatus: ShopListingStatus =
+    input.status === 'published' || input.status === 'hidden' || input.status === 'draft'
+      ? input.status
+      : 'draft';
+
+  const existing =
+    (input.id ? shopDb.listings.find((l) => l.id === input.id) : undefined) ||
+    shopDb.listings.find((l) => l.productId === input.productId);
+
+  const images =
+    input.images !== undefined
+      ? sanitizeImageList(input.images)
+      : existing?.images ?? (posProd.image ? [posProd.image] : []);
+
+  if (existing) {
+    existing.description =
+      input.description !== undefined ? String(input.description).trim() : existing.description;
+    existing.categoryOverride =
+      input.categoryOverride !== undefined
+        ? String(input.categoryOverride).trim() || undefined
+        : existing.categoryOverride;
+    existing.images = images;
+    existing.status = validStatus;
+    if (typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)) {
+      existing.sortOrder = Math.trunc(input.sortOrder);
+    }
+    existing.updatedAt = now;
+    shopDb.listingsInitialized = true;
+    writeShopDb(shopDb);
+    return { ok: true, view: toAdminListingView(existing, posDb.products), isNew: false };
+  }
+
+  const maxOrder = shopDb.listings.reduce((m, l) => Math.max(m, l.sortOrder || 0), 0);
+  const created: ShopProductListing = {
+    id: `lst-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    productId: posProd.id,
+    description: String(input.description || '').trim(),
+    categoryOverride: input.categoryOverride?.trim() || undefined,
+    images,
+    status: validStatus,
+    sortOrder:
+      typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
+        ? Math.trunc(input.sortOrder)
+        : maxOrder + 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  shopDb.listings.unshift(created);
+  shopDb.listingsInitialized = true;
+  writeShopDb(shopDb);
+  return { ok: true, view: toAdminListingView(created, posDb.products), isNew: true };
+}
+
+export function updateShopListingById(
+  posDb: PosDatabaseBridge,
+  listingId: string,
+  patch: {
+    description?: string;
+    categoryOverride?: string;
+    images?: string[];
+    status?: ShopListingStatus;
+    sortOrder?: number;
+  }
+): { ok: true; view: ShopAdminListingView } | { ok: false; status: number; error: string } {
+  const shopDb = ensureStarterListings(posDb);
+  const listing = shopDb.listings.find((l) => l.id === listingId);
+  if (!listing) {
+    return { ok: false, status: 404, error: 'عرض المنتج في المتجر غير موجود' };
+  }
+
+  if (patch.description !== undefined) {
+    listing.description = String(patch.description).trim();
+  }
+  if (patch.categoryOverride !== undefined) {
+    listing.categoryOverride = String(patch.categoryOverride).trim() || undefined;
+  }
+  if (patch.images !== undefined) {
+    listing.images = sanitizeImageList(patch.images);
+  }
+  if (
+    patch.status === 'draft' ||
+    patch.status === 'published' ||
+    patch.status === 'hidden'
+  ) {
+    listing.status = patch.status;
+  }
+  if (typeof patch.sortOrder === 'number' && Number.isFinite(patch.sortOrder)) {
+    listing.sortOrder = Math.trunc(patch.sortOrder);
+  }
+  listing.updatedAt = Date.now();
+  writeShopDb(shopDb);
+  return { ok: true, view: toAdminListingView(listing, posDb.products || []) };
+}
+
+export function deleteShopListingById(
+  listingId: string
+): { ok: true; deletedId: string } | { ok: false; status: number; error: string } {
+  const shopDb = readShopDb();
+  const exists = shopDb.listings.some((l) => l.id === listingId);
+  if (!exists) {
+    return { ok: false, status: 404, error: 'عرض المنتج غير موجود' };
+  }
+  shopDb.listings = shopDb.listings.filter((l) => l.id !== listingId);
+  shopDb.listingsInitialized = true;
+  writeShopDb(shopDb);
+  return { ok: true, deletedId: listingId };
+}
+
+/* ============================================================================
+ * Public Catalog Sanitizer (Exposes ONLY published listings joined live with POS stock & prices)
+ * Never exposes costPrice, wholesalePrice, minPrice
  * ============================================================================ */
 
 export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
@@ -215,24 +569,44 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
   categories: string[];
   products: ShopProductDTO[];
 } {
-  const visible = (posDb.products || []).filter((p) => !p.hidden);
+  const shopDb = ensureStarterListings(posDb);
+  const posMap = new Map<string, Product>();
+  for (const p of posDb.products || []) {
+    if (!p.hidden) posMap.set(p.id, p);
+  }
+
+  const publishedRows: ShopProductDTO[] = [];
+  const orderedListings = shopDb.listings
+    .filter((l) => l.status === 'published')
+    .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt);
+
+  for (const listing of orderedListings) {
+    const p = posMap.get(listing.productId);
+    if (!p) continue;
+    const effectiveCategory = (listing.categoryOverride || p.category || 'عام').trim() || 'عام';
+    const gallery = listing.images.length > 0 ? listing.images : p.image ? [p.image] : [];
+    publishedRows.push({
+      id: p.id,
+      listingId: listing.id,
+      name: p.name,
+      description: listing.description || undefined,
+      category: effectiveCategory,
+      company: p.company,
+      itemType: p.itemType,
+      sku: p.sku,
+      barcode: p.barcode,
+      price: round2(p.price),
+      stock: p.stock,
+      image: gallery[0],
+      images: gallery,
+      isShortcut: p.isShortcut,
+      priceTiers: p.priceTiers,
+    });
+  }
+
   const categories = Array.from(
-    new Set(visible.map((p) => (p.category || 'عام').trim()).filter(Boolean))
+    new Set(publishedRows.map((p) => (p.category || 'عام').trim()).filter(Boolean))
   );
-  const products: ShopProductDTO[] = visible.map((p) => ({
-    id: p.id,
-    name: p.name,
-    category: p.category,
-    company: p.company,
-    itemType: p.itemType,
-    sku: p.sku,
-    barcode: p.barcode,
-    price: round2(p.price),
-    stock: p.stock,
-    image: p.image,
-    isShortcut: p.isShortcut,
-    priceTiers: p.priceTiers,
-  }));
 
   return {
     store: {
@@ -244,7 +618,7 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
       taxRate: Number(posDb.settings.taxRate ?? 0.15),
     },
     categories,
-    products,
+    products: publishedRows,
   };
 }
 
@@ -271,11 +645,11 @@ export function canRequestOtp(phone218: string): { ok: true } | { ok: false; wai
   return { ok: true };
 }
 
-export function saveOtpChallenge(phone218: string, pin: string, resalaPinId?: string): void {
+export function saveOtpChallenge(phone218: string, pin: string, resalaPinId?: string): OtpChallengeRecord {
   const shopDb = readShopDb();
   const salt = crypto.randomBytes(16).toString('hex');
   const pinHash = hashPinWithSalt(pin, salt);
-  shopDb.otpChallenges[phone218] = {
+  const record: OtpChallengeRecord = {
     phone: phone218,
     salt,
     pinHash,
@@ -284,7 +658,9 @@ export function saveOtpChallenge(phone218: string, pin: string, resalaPinId?: st
     lastSentAt: Date.now(),
     resalaPinId,
   };
+  shopDb.otpChallenges[phone218] = record;
   writeShopDb(shopDb);
+  return record;
 }
 
 export function verifyOtpChallenge(
@@ -536,18 +912,27 @@ export function attachTopupPaymentSession(
   writeShopDb(shopDb);
 }
 
+export function findWalletTopupRecord(lookup: { custom?: string; token?: string }): WalletTopupRecord | undefined {
+  const shopDb = readShopDb();
+  return shopDb.walletTopups.find(
+    (t) =>
+      (lookup.custom && t.custom === lookup.custom) ||
+      (lookup.token && t.mypayToken === lookup.token)
+  );
+}
+
 export function settleWalletTopupIdempotent(
   lookup: { custom?: string; token?: string },
   outcome: 'success' | 'cancelled' | 'failed' | 'expired',
-  meta?: { trxRef?: string; gateway?: string }
-): { settled: boolean; newlyCredited: boolean; topup?: WalletTopupRecord; balanceAfter?: number } {
+  meta?: { trxRef?: string; gateway?: string; verifiedAmount?: number }
+): { settled: boolean; newlyCredited: boolean; topup?: WalletTopupRecord; balanceAfter?: number; error?: string } {
   const shopDb = readShopDb();
   const rec = shopDb.walletTopups.find(
     (t) =>
       (lookup.custom && t.custom === lookup.custom) ||
       (lookup.token && t.mypayToken === lookup.token)
   );
-  if (!rec) return { settled: false, newlyCredited: false };
+  if (!rec) return { settled: false, newlyCredited: false, error: 'عملية الشحن غير موجودة' };
 
   if (rec.status === 'paid') {
     const cust = shopDb.customers.find((c) => c.id === rec.customerId);
@@ -563,6 +948,19 @@ export function settleWalletTopupIdempotent(
     rec.status = outcome;
     writeShopDb(shopDb);
     return { settled: false, newlyCredited: false, topup: rec };
+  }
+
+  if (
+    typeof meta?.verifiedAmount === 'number' &&
+    Number.isFinite(meta.verifiedAmount) &&
+    Math.abs(round2(meta.verifiedAmount) - round2(rec.amount)) > 0.05
+  ) {
+    return {
+      settled: false,
+      newlyCredited: false,
+      topup: rec,
+      error: 'قيمة الدفع المستلمة لا تطابق قيمة الشحن المطلوبة',
+    };
   }
 
   const cust = shopDb.customers.find((c) => c.id === rec.customerId);
@@ -597,7 +995,7 @@ export function settleWalletTopupIdempotent(
 }
 
 /* ============================================================================
- * Order Placement & POS Inventory / Invoice / Notification Synchronization
+ * Order Placement & POS Inventory / Invoice / Returns / Notification Synchronization
  * ============================================================================ */
 
 function syncConfirmedOrderIntoPos(
@@ -661,7 +1059,7 @@ function syncConfirmedOrderIntoPos(
       }),
       discountType: 'fixed',
       discountValue: 0,
-      taxRate: posDb.settings.taxRate ?? 0.15,
+      taxRate: posDb.settings.taxEnabled ? posDb.settings.taxRate ?? 0.15 : 0,
       paymentMethod: order.paymentMethod === 'cod' ? 'cash' : 'bank',
       paidAmount: order.grandTotal,
       hasCustomPaid: true,
@@ -702,7 +1100,7 @@ export function placeShopOrder(
   },
   posDb: PosDatabaseBridge
 ): { ok: true; order: ShopOrder; posMutated: boolean } | { ok: false; status: number; error: string } {
-  const shopDb = readShopDb();
+  const shopDb = ensureStarterListings(posDb);
   const customer = shopDb.customers.find((c) => c.id === customerId);
   if (!customer) {
     return { ok: false, status: 401, error: 'يجب تسجيل الدخول أولاً لإتمام الطلب' };
@@ -718,7 +1116,7 @@ export function placeShopOrder(
     return { ok: false, status: 422, error: 'يرجى تحديد المدينة وعنوان التوصيل بدقة' };
   }
 
-  // Merge duplicate productIds and validate against live POS stock & authoritative prices
+  // Merge duplicate productIds and validate against published listings + live POS stock & prices
   const mergedQty = new Map<string, number>();
   for (const row of input.items) {
     const qty = Math.floor(Number(row.quantity));
@@ -728,13 +1126,18 @@ export function placeShopOrder(
     mergedQty.set(row.productId, (mergedQty.get(row.productId) ?? 0) + qty);
   }
 
+  const publishedProductIds = new Set(
+    shopDb.listings.filter((l) => l.status === 'published').map((l) => l.productId)
+  );
+  const listingByProductId = new Map(shopDb.listings.map((l) => [l.productId, l]));
+
   const orderItems: ShopOrderItem[] = [];
   let subtotal = 0;
 
   for (const [productId, qty] of mergedQty.entries()) {
     const prod = posDb.products.find((p) => p.id === productId && !p.hidden);
-    if (!prod) {
-      return { ok: false, status: 404, error: 'أحد الأصناف المختارة لم يعد متاحاً في المتجر' };
+    if (!prod || !publishedProductIds.has(productId)) {
+      return { ok: false, status: 404, error: 'أحد الأصناف المختارة غير منشور أو لم يعد متاحاً في المتجر' };
     }
     if (prod.itemType !== 'service' && prod.stock < qty) {
       return {
@@ -744,18 +1147,21 @@ export function placeShopOrder(
       };
     }
 
+    const listing = listingByProductId.get(productId);
+    const effectiveCategory = (listing?.categoryOverride || prod.category || 'عام').trim() || 'عام';
+    const primaryImage = listing?.images?.[0] || prod.image;
     const unitPrice = round2(resolveProductPriceForQty(prod, qty));
     const lineTotal = round2(unitPrice * qty);
     subtotal = round2(subtotal + lineTotal);
     orderItems.push({
       productId: prod.id,
       name: prod.name,
-      category: prod.category,
+      category: effectiveCategory,
       sku: prod.sku,
       quantity: qty,
       unitPrice,
       lineTotal,
-      image: prod.image,
+      image: primaryImage,
     });
   }
 
@@ -834,7 +1240,7 @@ export function placeShopOrder(
       deductStock: true,
       createCompletedInvoice: false,
       notifTitle: `طلب متجر جديد — دفع عند الاستلام (${orderNumber})`,
-      notifMsg: `${order.customerName} (${order.city}) · ${order.grandTotal.toFixed(2)} د.ل — تم حجز الأصناف من المخزون.`,
+      notifMsg: `${order.customerName} (${order.city}) · ${order.grandTotal.toFixed(2)} د.ل — تم حجز الأصناف من المخزون (غير محصل بعد).`,
     });
     posMutated = true;
   }
@@ -857,21 +1263,31 @@ export function attachOrderMyPaySession(
   writeShopDb(shopDb);
 }
 
+export function findShopOrderByLookup(lookup: { custom?: string; token?: string }): ShopOrder | undefined {
+  const shopDb = readShopDb();
+  return shopDb.orders.find(
+    (o) =>
+      (lookup.custom && o.mypayCustom === lookup.custom) ||
+      (lookup.token && o.mypayToken === lookup.token)
+  );
+}
+
 export function settleShopOrderPaymentIdempotent(
   lookup: { custom?: string; token?: string },
   outcome: 'success' | 'cancelled' | 'failed' | 'expired',
-  posDb: PosDatabaseBridge
-): { settled: boolean; posMutated: boolean; order?: ShopOrder } {
+  posDb: PosDatabaseBridge,
+  meta?: { verifiedAmount?: number }
+): { settled: boolean; posMutated: boolean; order?: ShopOrder; error?: string } {
   const shopDb = readShopDb();
   const order = shopDb.orders.find(
     (o) =>
       (lookup.custom && o.mypayCustom === lookup.custom) ||
       (lookup.token && o.mypayToken === lookup.token)
   );
-  if (!order) return { settled: false, posMutated: false };
+  if (!order) return { settled: false, posMutated: false, error: 'الطلب غير موجود' };
 
-  if (order.paymentStatus === 'paid') {
-    return { settled: true, posMutated: false, order };
+  if (order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') {
+    return { settled: order.paymentStatus === 'paid', posMutated: false, order };
   }
 
   if (outcome !== 'success') {
@@ -880,6 +1296,53 @@ export function settleShopOrderPaymentIdempotent(
     order.updatedAt = Date.now();
     writeShopDb(shopDb);
     return { settled: false, posMutated: false, order };
+  }
+
+  if (
+    typeof meta?.verifiedAmount === 'number' &&
+    Number.isFinite(meta.verifiedAmount) &&
+    Math.abs(round2(meta.verifiedAmount) - round2(order.grandTotal)) > 0.05
+  ) {
+    return {
+      settled: false,
+      posMutated: false,
+      order,
+      error: 'قيمة الدفع المستلمة لا تطابق إجمالي الطلب',
+    };
+  }
+
+  // Re-verify live POS stock atomically at settlement time so concurrent buyers never cause negative stock
+  if (!order.stockDeducted) {
+    for (const item of order.items) {
+      const prod = posDb.products.find((p) => p.id === item.productId && !p.hidden);
+      if (!prod || (prod.itemType !== 'service' && prod.stock < item.quantity)) {
+        const cust = shopDb.customers.find((c) => c.id === order.customerId);
+        if (cust) {
+          cust.walletBalance = round2(cust.walletBalance + order.grandTotal);
+          shopDb.walletTransactions.unshift({
+            id: `wtx-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+            customerId: cust.id,
+            type: 'order_refund',
+            amount: order.grandTotal,
+            balanceAfter: cust.walletBalance,
+            reference: order.orderNumber,
+            gateway: order.gateway || 'wallet',
+            note: `استرداد تلقائي لطلب ${order.orderNumber} بسبب نفاد الكمية قبل تأكيد الدفع`,
+            createdAt: Date.now(),
+          });
+        }
+        order.paymentStatus = 'refunded';
+        order.fulfillmentStatus = 'cancelled';
+        order.updatedAt = Date.now();
+        writeShopDb(shopDb);
+        return {
+          settled: false,
+          posMutated: false,
+          order,
+          error: `نفدت الكمية المتاحة من "${item.name}" قبل إتمام الدفع، وتم إيداع المبلغ في محفظتك`,
+        };
+      }
+    }
   }
 
   order.paymentStatus = 'paid';
@@ -908,6 +1371,10 @@ export function updateShopOrderStatusByPos(
     return { ok: false, error: 'الطلب غير موجود' };
   }
 
+  if (order.fulfillmentStatus === 'cancelled') {
+    return { ok: false, error: 'لا يمكن تعديل حالة طلب ملغي مسبقاً' };
+  }
+
   let posMutated = false;
 
   if (nextStatus === 'delivered' && order.paymentMethod === 'cod' && order.paymentStatus === 'unpaid') {
@@ -921,7 +1388,7 @@ export function updateShopOrderStatusByPos(
     posMutated = true;
   }
 
-  if (nextStatus === 'cancelled' && order.fulfillmentStatus !== 'cancelled') {
+  if (nextStatus === 'cancelled') {
     if (order.stockDeducted) {
       for (const item of order.items) {
         const prod = posDb.products.find((p) => p.id === item.productId);
@@ -933,7 +1400,48 @@ export function updateShopOrderStatusByPos(
       posMutated = true;
     }
 
-    if (order.paymentStatus === 'paid' && order.paymentMethod === 'wallet') {
+    // Reverse POS accounting invoice & customer totalPurchases if an invoice had been issued
+    if (order.posInvoiceId) {
+      const inv = posDb.completedInvoices.find((i) => i.id === order.posInvoiceId);
+      if (inv && inv.status !== 'returned') {
+        const invTotals = calculateInvoiceTotals(inv, posDb.settings.taxEnabled);
+        inv.status = 'returned';
+        posDb.returns = posDb.returns || [];
+        posDb.returns.unshift({
+          id: `ret-shop-${order.id}`,
+          invoiceId: inv.id,
+          invoiceNumber: inv.number,
+          customerId: inv.customerId,
+          date: formatCurrentDate(),
+          time: formatCurrentTime(),
+          items: inv.items.map((it) => ({
+            productId: it.productId,
+            name: it.name,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            costPrice: it.costPrice,
+          })),
+          refundTotal: invTotals.grandTotal,
+          taxRefunded: invTotals.taxAmount,
+          cashRefunded: order.paymentMethod === 'cod' ? invTotals.grandTotal : 0,
+          creditReduced: 0,
+          reason: `إلغاء ومرتجع طلب المتجر ${order.orderNumber}`,
+        });
+
+        if (inv.customerId) {
+          const posCust = posDb.customers.find((c) => c.id === inv.customerId);
+          if (posCust) {
+            posCust.totalPurchases = Math.max(
+              0,
+              round2(posCust.totalPurchases - invTotals.grandTotal)
+            );
+          }
+        }
+        posMutated = true;
+      }
+    }
+
+    if (order.paymentStatus === 'paid' && (order.paymentMethod === 'wallet' || order.paymentMethod === 'mypay')) {
       const cust = shopDb.customers.find((c) => c.id === order.customerId);
       if (cust) {
         cust.walletBalance = round2(cust.walletBalance + order.grandTotal);
@@ -951,6 +1459,20 @@ export function updateShopOrderStatusByPos(
         });
       }
     }
+
+    posDb.notifications.unshift({
+      id: `notif-shop-cancel-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      title: `إلغاء طلب المتجر ${order.orderNumber}`,
+      message: `تم إرجاع الكميات إلى المخزون وعكس أثر الطلب محاسبياً.`,
+      time: formatCurrentTime(),
+      read: false,
+      type: 'sale',
+      priority: 'warning',
+      actionSection: 'online_orders',
+      actionLabel: 'طلبات المتجر',
+      createdAt: Date.now(),
+    });
+    posMutated = true;
   }
 
   order.fulfillmentStatus = nextStatus;

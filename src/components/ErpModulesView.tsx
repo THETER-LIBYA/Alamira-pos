@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallBanner';
 import { OnlineOrdersPanel } from './OnlineOrdersPanel';
+import { OnlineProductsPanel } from './OnlineProductsPanel';
 import { PurchaseInvoicePanel } from './PurchaseInvoicePanel';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
@@ -736,11 +737,25 @@ export const ErpModulesView: React.FC<ErpModulesViewProps> = ({
     );
   }
 
-  /* 3a. Online Storefront Orders & Resala SMS Panel */
+  /* 3a. Online Storefront Products Management (إدارة منتجات المتجر) */
+  if (section === 'online_products') {
+    return (
+      <OnlineProductsPanel
+        posProducts={products}
+        onBackToSales={onBackToSales}
+        onNavigate={onNavigate}
+        onOpenShop={onOpenShop}
+        onReloadFromServerState={onReloadFromServerState}
+      />
+    );
+  }
+
+  /* 3b. Online Storefront Orders Panel */
   if (section === 'online_orders') {
     return (
       <OnlineOrdersPanel
         onBackToSales={onBackToSales}
+        onNavigate={onNavigate}
         onOpenShop={onOpenShop}
         onReloadFromServerState={onReloadFromServerState}
       />

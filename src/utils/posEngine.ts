@@ -1660,7 +1660,8 @@ export function canAccessSection(settings: CashierSettings, section: AppSection)
     section === 'inventory_stocktaking' ||
     section === 'inventory_initial' ||
     section === 'inventory_damaged' ||
-    section === 'inventory_prices'
+    section === 'inventory_prices' ||
+    section === 'online_products'
   ) {
     return settings.canManageInventory !== false;
   }

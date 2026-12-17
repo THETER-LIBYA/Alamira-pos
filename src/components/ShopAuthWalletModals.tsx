@@ -3,6 +3,8 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Lock,
   LogOut,
@@ -710,7 +712,15 @@ export const ShopProductModal: React.FC<{
   onClose: () => void;
 }> = ({ product, onAddToCart, onClose }) => {
   const [qty, setQty] = useState(1);
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
   const outOfStock = product.stock <= 0;
+  const gallery =
+    product.images && product.images.length > 0
+      ? product.images
+      : product.image
+      ? [product.image]
+      : [];
+  const activeImg = gallery[activeImageIdx] ?? gallery[0] ?? '';
 
   return (
     <div
@@ -719,20 +729,44 @@ export const ShopProductModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[460px] rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl overflow-hidden"
+        className="w-full max-w-[480px] max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl pos-scroll"
       >
-        <div className="relative h-56 bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="relative h-60 bg-[#F8FAFC] flex items-center justify-center p-4">
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="absolute top-3 left-3 h-8 w-8 rounded-full bg-white shadow flex items-center justify-center text-[#334155]"
+            className="absolute top-3 left-3 z-10 h-8 w-8 rounded-full bg-white shadow flex items-center justify-center text-[#334155]"
           >
             <X className="h-4 w-4" />
           </button>
-          {product.image ? (
+
+          {gallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="الصورة السابقة"
+                onClick={() =>
+                  setActiveImageIdx((idx) => (idx - 1 + gallery.length) % gallery.length)
+                }
+                className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-white/90 shadow flex items-center justify-center text-[#334155] hover:bg-white"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="الصورة التالية"
+                onClick={() => setActiveImageIdx((idx) => (idx + 1) % gallery.length)}
+                className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-white/90 shadow flex items-center justify-center text-[#334155] hover:bg-white"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </>
+          )}
+
+          {activeImg ? (
             <img
-              src={product.image}
+              src={activeImg}
               alt={product.name}
               referrerPolicy="no-referrer"
               className="h-full w-full object-contain"
@@ -741,6 +775,30 @@ export const ShopProductModal: React.FC<{
             <ShoppingBag className="h-14 w-14 text-[#94A3B8]" />
           )}
         </div>
+
+        {gallery.length > 1 && (
+          <div className="px-4 pt-2.5 flex items-center gap-2 overflow-x-auto pos-scroll">
+            {gallery.map((url, idx) => (
+              <button
+                key={`${url}-${idx}`}
+                type="button"
+                onClick={() => setActiveImageIdx(idx)}
+                className={`h-14 w-14 rounded-xl border p-1 bg-[#F8FAFC] shrink-0 overflow-hidden transition-colors ${
+                  idx === activeImageIdx
+                    ? 'border-[#159447] ring-2 ring-[#159447]/25'
+                    : 'border-[#E2E8F0] opacity-75 hover:opacity-100'
+                }`}
+              >
+                <img
+                  src={url}
+                  alt={`${product.name} ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain"
+                />
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="p-5 flex flex-col gap-3">
           <div>
@@ -759,6 +817,12 @@ export const ShopProductModal: React.FC<{
               )}
             </div>
           </div>
+
+          {product.description && (
+            <p className="text-[12.5px] text-[#334155] leading-relaxed bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 whitespace-pre-line">
+              {product.description}
+            </p>
+          )}
 
           <div className="flex items-baseline justify-between border-y border-[#F1F5F9] py-2.5">
             <span className="text-[12px] font-semibold text-[#64748B]">سعر البيع</span>

@@ -349,7 +349,7 @@ export function usePosStore() {
         .catch(() => {
           setPendingOfflineSync(true);
         });
-    }, 220);
+    }, 60);
 
     return () => {
       if (syncTimerRef.current !== null) {
@@ -1372,9 +1372,23 @@ export function usePosStore() {
       await hydrateFromSupabase(latestStateRef.current)
         .then(({ state: remoteState }) => {
           skipNextSyncRef.current = true;
-          prevSyncedStateRef.current = remoteState;
-          setState(remoteState);
+          setState((prev) => {
+            const merged: PersistedState = {
+              ...remoteState,
+              activeInvoice:
+                prev.activeInvoice.items.length > 0
+                  ? prev.activeInvoice
+                  : remoteState.activeInvoice,
+            };
+            prevSyncedStateRef.current = merged;
+            return merged;
+          });
           setLastSyncedAt(Date.now());
+          fetch('/api/pos/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(remoteState),
+          }).catch(() => {});
         })
         .catch(() => {});
       return;
@@ -1385,12 +1399,35 @@ export function usePosStore() {
       const serverData = (await res.json()) as Partial<PersistedState> | null;
       if (!serverData || !Array.isArray(serverData.products)) return;
       skipNextSyncRef.current = true;
-      setState((prev) => hydratePersistedState(prev, serverData));
+      setState((prev) => {
+        const hydrated = hydratePersistedState(prev, serverData);
+        return {
+          ...hydrated,
+          activeInvoice:
+            prev.activeInvoice.items.length > 0
+              ? prev.activeInvoice
+              : hydrated.activeInvoice,
+        };
+      });
       setLastSyncedAt(Date.now());
     } catch {
       // Ignore network errors while offline
     }
   }, []);
+
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      if (!hydratedFromServerRef.current || pendingOfflineSync) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void reloadFromServerState();
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [pendingOfflineSync, reloadFromServerState]);
 
   const syncNow = useCallback(async () => {
     if (!isSupabaseConfigured) {

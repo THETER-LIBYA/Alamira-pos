@@ -27,6 +27,7 @@ export type AppSection =
   | 'users'
   | 'reports'
   | 'online_orders'
+  | 'online_products'
   | 'settings';
 
 export type DiscountType = 'fixed' | 'percent';
@@ -318,9 +319,40 @@ export type ShopOrderFulfillmentStatus =
   | 'delivered'
   | 'cancelled';
 
+export type ShopListingStatus = 'draft' | 'published' | 'hidden';
+
+export interface ShopProductListing {
+  id: string;
+  productId: string;
+  description: string;
+  categoryOverride?: string;
+  images: string[];
+  status: ShopListingStatus;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ShopAdminListingView {
+  listing: ShopProductListing;
+  productExists: boolean;
+  posHidden: boolean;
+  name: string;
+  sku: string;
+  barcode: string;
+  posCategory: string;
+  effectiveCategory: string;
+  price: number;
+  stock: number;
+  costPrice: number;
+  posImage?: string;
+}
+
 export interface ShopProductDTO {
   id: string;
+  listingId?: string;
   name: string;
+  description?: string;
   category: string;
   company?: string;
   itemType?: ProductItemType;
@@ -329,6 +361,7 @@ export interface ShopProductDTO {
   price: number;
   stock: number;
   image?: string;
+  images?: string[];
   isShortcut?: boolean;
   priceTiers?: PriceTier[];
 }

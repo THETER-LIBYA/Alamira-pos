@@ -188,6 +188,7 @@ function PosWorkspace({ onOpenShop }: { onOpenShop: () => void }) {
         s === 'sales_invoice' ||
         s === 'inventory_cards' ||
         s === 'inventory_stocktaking' ||
+        s === 'online_products' ||
         s === 'online_orders' ||
         s === 'reports' ||
         s === 'home' ||
@@ -212,6 +213,18 @@ function PosWorkspace({ onOpenShop }: { onOpenShop: () => void }) {
       setActiveSection('sales_invoice');
     }
   }, [state.settings, activeSection]);
+
+  // Refresh live server state when entering omnichannel store management or reports
+  useEffect(() => {
+    if (
+      activeSection === 'online_products' ||
+      activeSection === 'online_orders' ||
+      activeSection === 'reports' ||
+      activeSection === 'home'
+    ) {
+      void reloadFromServerState();
+    }
+  }, [activeSection, reloadFromServerState]);
 
   // Always reset scroll position cleanly to top when switching pages/sections
   useEffect(() => {

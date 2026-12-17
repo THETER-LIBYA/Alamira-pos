@@ -19,6 +19,7 @@ import {
   Globe,
   Home,
   Landmark,
+  Layers,
   LayoutGrid,
   Lock,
   LogOut,
@@ -98,12 +99,15 @@ const MENU_GROUPS: MenuGroup[] = [
     ],
   },
   {
-    id: 'online_orders',
-    label: 'طلبات المتجر الإلكتروني',
+    id: 'ecommerce',
+    label: 'المتجر الإلكتروني',
     icon: Globe,
     iconBg: 'bg-[#E9F7EE]',
     iconColor: 'text-[#159447]',
-    directSection: 'online_orders',
+    children: [
+      { id: 'online_products', label: 'إدارة منتجات المتجر', icon: Layers, iconColor: 'text-[#633BFA]' },
+      { id: 'online_orders', label: 'طلبات المتجر الإلكتروني', icon: ShoppingBag, iconColor: 'text-[#159447]' },
+    ],
   },
   {
     id: 'purchases',

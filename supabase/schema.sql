@@ -399,13 +399,64 @@ CREATE TABLE IF NOT EXISTS public.shop_orders (
   PRIMARY KEY (store_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS public.shop_listings (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category_override TEXT NOT NULL DEFAULT '',
+  images JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status TEXT NOT NULL DEFAULT 'draft',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (store_id, id),
+  UNIQUE (store_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.shop_wallet_topups (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  id TEXT NOT NULL,
+  custom TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+  gateway TEXT NOT NULL,
+  mypay_token TEXT,
+  payment_url TEXT,
+  environment TEXT NOT NULL DEFAULT 'sandbox',
+  status TEXT NOT NULL DEFAULT 'pending',
+  trx_ref TEXT,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  paid_at BIGINT,
+  PRIMARY KEY (store_id, id),
+  UNIQUE (store_id, custom)
+);
+
+CREATE TABLE IF NOT EXISTS public.shop_otp_challenges (
+  store_id TEXT NOT NULL DEFAULT 'default-store',
+  phone TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_sent_at BIGINT NOT NULL,
+  resala_pin_id TEXT,
+  PRIMARY KEY (store_id, phone)
+);
+
 CREATE INDEX IF NOT EXISTS idx_shop_customers_phone ON public.shop_customers (store_id, phone);
 CREATE INDEX IF NOT EXISTS idx_shop_wallet_tx_customer ON public.shop_wallet_transactions (store_id, customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_customer ON public.shop_orders (store_id, customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shop_listings_status ON public.shop_listings (store_id, status, sort_order ASC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shop_wallet_topups_token ON public.shop_wallet_topups (store_id, mypay_token);
 
 ALTER TABLE public.shop_customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shop_wallet_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shop_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_listings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_wallet_topups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_otp_challenges ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE
@@ -414,7 +465,10 @@ BEGIN
   FOREACH tbl IN ARRAY ARRAY[
     'shop_customers',
     'shop_wallet_transactions',
-    'shop_orders'
+    'shop_orders',
+    'shop_listings',
+    'shop_wallet_topups',
+    'shop_otp_challenges'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS "allow_store_access_%I" ON public.%I', tbl, tbl);
     EXECUTE format(
@@ -424,3 +478,121 @@ BEGIN
     );
   END LOOP;
 END $$;
+
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['shop_listings', 'shop_orders'] LOOP
+    BEGIN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    EXCEPTION WHEN duplicate_object THEN
+      NULL;
+    END;
+  END LOOP;
+END $$;
+
+-- ============================================================================
+-- حاوية تخزين صور منتجات المتجر (Supabase Storage: shop-product-images)
+-- ============================================================================
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'shop-product-images',
+  'shop-product-images',
+  true,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+DROP POLICY IF EXISTS "Public read shop product images" ON storage.objects;
+CREATE POLICY "Public read shop product images"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'shop-product-images');
+
+DROP POLICY IF EXISTS "Upload shop product images" ON storage.objects;
+CREATE POLICY "Upload shop product images"
+  ON storage.objects FOR INSERT
+  WITH CHECK (bucket_id = 'shop-product-images');
+
+DROP POLICY IF EXISTS "Delete shop product images" ON storage.objects;
+CREATE POLICY "Delete shop product images"
+  ON storage.objects FOR DELETE
+  USING (bucket_id = 'shop-product-images');
+
+-- ============================================================================
+-- دوال ذرية لمنع البيع المتزامن والمخزون السالب (Atomic Stock Concurrency RPC)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.deduct_pos_product_stock(
+  p_store_id TEXT,
+  p_product_id TEXT,
+  p_qty INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_stock INTEGER;
+  v_type TEXT;
+BEGIN
+  IF p_qty IS NULL OR p_qty <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_qty');
+  END IF;
+
+  SELECT stock, item_type INTO v_stock, v_type
+  FROM public.pos_products
+  WHERE store_id = p_store_id AND id = p_product_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+  END IF;
+
+  IF COALESCE(v_type, 'goods') = 'service' THEN
+    RETURN jsonb_build_object('ok', true, 'remaining_stock', v_stock);
+  END IF;
+
+  IF v_stock < p_qty THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'insufficient_stock', 'available', v_stock);
+  END IF;
+
+  UPDATE public.pos_products
+  SET stock = stock - p_qty,
+      updated_at = NOW()
+  WHERE store_id = p_store_id AND id = p_product_id;
+
+  RETURN jsonb_build_object('ok', true, 'remaining_stock', v_stock - p_qty);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.restore_pos_product_stock(
+  p_store_id TEXT,
+  p_product_id TEXT,
+  p_qty INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_stock INTEGER;
+BEGIN
+  IF p_qty IS NULL OR p_qty <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_qty');
+  END IF;
+
+  UPDATE public.pos_products
+  SET stock = stock + p_qty,
+      updated_at = NOW()
+  WHERE store_id = p_store_id AND id = p_product_id
+    AND COALESCE(item_type, 'goods') <> 'service'
+  RETURNING stock INTO v_stock;
+
+  RETURN jsonb_build_object('ok', true, 'remaining_stock', COALESCE(v_stock, 0));
+END;
+$$;
+

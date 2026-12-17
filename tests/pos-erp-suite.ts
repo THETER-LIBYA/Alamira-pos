@@ -52,6 +52,7 @@ import {
 } from '../src/utils/supabaseClient';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import {
   mapStateToSupabaseRows,
@@ -62,6 +63,7 @@ import {
   normalizeLibyanPhone,
 } from '../src/server/resalaClient';
 import { verifyMyPayWebhookSignature } from '../src/server/mypayClient';
+import { createPosExpressApp } from '../src/server/apiApp';
 import {
   buildPublicShopCatalog,
   createPendingTopup,
@@ -72,6 +74,7 @@ import {
   upsertShopCustomerAndLinkPos,
   verifyOtpChallenge,
 } from '../src/server/shopStore';
+import type { ReturnRecord } from '../src/types/pos';
 
 interface TestResult {
   name: string;
@@ -1565,9 +1568,10 @@ async function main() {
     const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
     const hadExisting = fs.existsSync(shopDbPath);
     const backupContent = hadExisting ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+    if (hadExisting) fs.unlinkSync(shopDbPath);
 
     try {
-      const posBridge = { ...cloneSeed(), updatedAt: Date.now() };
+      const posBridge = { ...cloneSeed(), returns: [] as ReturnRecord[], updatedAt: Date.now() };
       const catalog = buildPublicShopCatalog(posBridge);
       assert.ok(catalog.products.length > 0);
       // Ensure sensitive internal cost fields are stripped from public storefront DTO
@@ -1635,11 +1639,405 @@ async function main() {
       if (cancelRes.ok) {
         assert.equal(cancelRes.order.paymentStatus, 'refunded');
       }
+      assert.equal(posBridge.returns.length, 1);
     } finally {
       if (hadExisting && backupContent !== null) {
         fs.writeFileSync(shopDbPath, backupContent, 'utf-8');
       } else if (!hadExisting && fs.existsSync(shopDbPath)) {
         fs.unlinkSync(shopDbPath);
+      }
+    }
+  });
+
+  /* ============================================================================
+   * 23. Omnichannel Acceptance Scenario + Concurrency + COD + Returns + Security
+   * ============================================================================ */
+  await runTest('23. سيناريو القبول الكامل: إضافة سماعة بالمنظومة -> نشر بالمتجر -> شراء 2 -> بيع 1 من المحل -> التزامن وCOD والإرجاع', async () => {
+    const dataDir = path.resolve(process.cwd(), 'data');
+    const posDbPath = path.join(dataDir, 'pos-db.json');
+    const shopDbPath = path.join(dataDir, 'shop-db.json');
+    const mediaDir = path.join(dataDir, 'shop-media');
+
+    const hadPos = fs.existsSync(posDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const hadShop = fs.existsSync(shopDbPath);
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+    const mediaBefore = fs.existsSync(mediaDir) ? new Set(fs.readdirSync(mediaDir)) : new Set<string>();
+
+    if (hadPos) fs.unlinkSync(posDbPath);
+    if (hadShop) fs.unlinkSync(shopDbPath);
+
+    const server = http.createServer(createPosExpressApp());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Add a new headphone in POS with quantity = 10
+      const createdProdRes = await fetch(`${baseUrl}/api/pos/products`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'prod-headphone-acc',
+          name: 'سماعة أذن لاسلكية اختبارية',
+          category: 'إلكترونيات',
+          price: 150,
+          costPrice: 90,
+          stock: 10,
+          barcode: '6287776665554',
+          sku: 'HP-ACC-10',
+        }),
+      });
+      assert.equal(createdProdRes.status, 201);
+
+      // Must NOT appear in public storefront until explicitly published
+      const catBeforeRes = await fetch(`${baseUrl}/api/shop/catalog`);
+      assert.equal(catBeforeRes.status, 200);
+      const catBefore = (await catBeforeRes.json()) as {
+        products: { id: string; stock: number }[];
+      };
+      assert.equal(
+        catBefore.products.some((p) => p.id === 'prod-headphone-acc'),
+        false,
+        'unlisted POS item must not appear on /shop'
+      );
+
+      // 2. Search in Store Management by barcode
+      const searchRes = await fetch(
+        `${baseUrl}/api/pos/shop-products-search?q=${encodeURIComponent('6287776665554')}`
+      );
+      assert.equal(searchRes.status, 200);
+      const searchJson = (await searchRes.json()) as {
+        products: { id: string; stock: number; price: number; barcode: string }[];
+      };
+      assert.equal(searchJson.products.length, 1);
+      assert.equal(searchJson.products[0].id, 'prod-headphone-acc');
+      assert.equal(searchJson.products[0].stock, 10);
+
+      // 3. Upload image via /api/pos/shop-images and publish listing
+      const tinyPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const uploadRes = await fetch(`${baseUrl}/api/pos/shop-images`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: 'prod-headphone-acc',
+          filename: 'headphone.png',
+          dataUrl: `data:image/png;base64,${tinyPngBase64}`,
+        }),
+      });
+      assert.equal(uploadRes.status, 201);
+      const uploadJson = (await uploadRes.json()) as { ok: boolean; url: string };
+      assert.equal(uploadJson.ok, true);
+      assert.ok(uploadJson.url.length > 0);
+
+      const publishRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: 'prod-headphone-acc',
+          description: 'سماعة أذن لاسلكية بعزل ضوضاء وبطارية تدوم طويلاً',
+          images: [uploadJson.url],
+          status: 'published',
+        }),
+      });
+      assert.equal(publishRes.status, 201);
+      const publishJson = (await publishRes.json()) as {
+        ok: boolean;
+        listing: { listing: { id: string; status: string } };
+      };
+      assert.equal(publishJson.ok, true);
+      const listingId = publishJson.listing.listing.id;
+
+      // Verify /api/shop/catalog now lists the headphone with marketing description & images
+      const catPublishedRes = await fetch(`${baseUrl}/api/shop/catalog`);
+      const catPublished = (await catPublishedRes.json()) as {
+        products: {
+          id: string;
+          stock: number;
+          price: number;
+          description?: string;
+          images?: string[];
+        }[];
+      };
+      const publishedItem = catPublished.products.find((p) => p.id === 'prod-headphone-acc');
+      assert.ok(publishedItem);
+      assert.equal(publishedItem!.stock, 10);
+      assert.equal(publishedItem!.price, 150);
+      assert.ok(publishedItem!.description?.includes('عزل ضوضاء'));
+      assert.equal(publishedItem!.images?.[0], uploadJson.url);
+
+      // 4. Authenticate customer via OTP + top up wallet & buy 2 units on /shop
+      const custPhone = '218918881122';
+      saveOtpChallenge(custPhone, '654321', 'otp-acc-1');
+      const verifyRes = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraShop' },
+        body: JSON.stringify({
+          phone: custPhone,
+          code: '654321',
+          fullName: 'أحمد الزبون',
+          city: 'طرابلس',
+          isRegistration: true,
+        }),
+      });
+      assert.equal(verifyRes.status, 200);
+      const verifyJson = (await verifyRes.json()) as {
+        ok: boolean;
+        sessionToken: string;
+        customer: { id: string };
+      };
+      assert.equal(verifyJson.ok, true);
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifyJson.sessionToken}`,
+        'X-Requested-With': 'AlamiraShop',
+      };
+
+      // Credit customer wallet via idempotent settlement helper
+      const stateSnap = (await (await fetch(`${baseUrl}/api/pos/state`)).json()) as PersistedState & {
+        updatedAt: number;
+      };
+      const summaryBeforeOrder = calculateFinancialSummary(stateSnap);
+
+      const shopCustRes = upsertShopCustomerAndLinkPos(custPhone, {
+        ...stateSnap,
+        updatedAt: Date.now(),
+      });
+      assert.equal(shopCustRes.ok, true);
+      if (!shopCustRes.ok) throw new Error('Customer upsert failed');
+      const shopCustomer = shopCustRes.customer;
+      const topupRec = createPendingTopup(shopCustomer, 2000, 'moamalat', 'sandbox');
+      settleWalletTopupIdempotent({ custom: topupRec.custom }, 'success', { trxRef: 'ACC-TRX-1' });
+
+      // Purchase 2 units via /api/shop/orders
+      const order2Res = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: [{ productId: 'prod-headphone-acc', quantity: 2 }],
+          paymentMethod: 'wallet',
+          city: 'طرابلس',
+          shippingAddress: 'شارع الاستقلال',
+        }),
+      });
+      assert.equal(order2Res.status, 201);
+      const order2Json = (await order2Res.json()) as {
+        ok: boolean;
+        order: { id: string; grandTotal: number };
+      };
+      assert.equal(order2Json.ok, true);
+
+      // Verify order in admin list, stock dropped 10 -> 8 in POS and /shop, profit recorded
+      const adminOrdersRes = await fetch(`${baseUrl}/api/pos/shop-orders`);
+      const adminOrders = (await adminOrdersRes.json()) as { orders: { id: string }[] };
+      assert.ok(adminOrders.orders.some((o) => o.id === order2Json.order.id));
+
+      const catAfter2 = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        products: { id: string; stock: number }[];
+      };
+      assert.equal(catAfter2.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 8);
+
+      const summaryAfter2 = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+        netProfit: number;
+        grossSales: number;
+      };
+      assert.ok(summaryAfter2.grossSales > summaryBeforeOrder.grossSales);
+      assertClose(
+        summaryAfter2.netProfit - summaryBeforeOrder.netProfit,
+        120,
+        'profit delta from 2 online headphones ((150-90)*2)'
+      );
+
+      // 5. Direct POS sale of 1 unit -> stock drops 8 -> 7 in POS & /shop
+      let posState = (await (await fetch(`${baseUrl}/api/pos/state`)).json()) as PersistedState;
+      const headPos = posState.products.find((p) => p.id === 'prod-headphone-acc')!;
+      assert.equal(headPos.stock, 8);
+      posState.activeInvoice = createBlankInvoice(posState.nextInvoiceSeq, posState.settings.taxRate);
+      posState = engineAddProductToInvoice(posState, headPos, 1);
+      const posSale = engineCompleteSale(posState);
+      assert.equal(posSale.ok, true);
+      if (!posSale.ok) return;
+      posState = posSale.nextState;
+
+      const putPosRes = await fetch(`${baseUrl}/api/pos/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(posState),
+      });
+      assert.equal(putPosRes.status, 200);
+
+      const catAfterPosSale = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        products: { id: string; stock: number }[];
+      };
+      assert.equal(catAfterPosSale.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 7);
+
+      // 6. Concurrent oversell test: two simultaneous orders for 5 units when stock is 7 -> 1 succeeds (stock=2), 1 rejected (409)
+      const [concA, concB] = await Promise.all([
+        fetch(`${baseUrl}/api/shop/orders`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            items: [{ productId: 'prod-headphone-acc', quantity: 5 }],
+            paymentMethod: 'wallet',
+            city: 'طرابلس',
+            shippingAddress: 'تزامن أ',
+          }),
+        }),
+        fetch(`${baseUrl}/api/shop/orders`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            items: [{ productId: 'prod-headphone-acc', quantity: 5 }],
+            paymentMethod: 'wallet',
+            city: 'طرابلس',
+            shippingAddress: 'تزامن ب',
+          }),
+        }),
+      ]);
+      const statuses = [concA.status, concB.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [201, 409]);
+
+      const catAfterConc = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        products: { id: string; stock: number }[];
+      };
+      assert.equal(catAfterConc.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 2);
+
+      // 7. COD order rule: deducting remaining 2 units as COD must NOT mark payment as collected until delivered
+      const summaryBeforeCod = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+        grossSales: number;
+      };
+      const codRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: [{ productId: 'prod-headphone-acc', quantity: 2 }],
+          paymentMethod: 'cod',
+          city: 'طرابلس',
+          shippingAddress: 'الدفع عند الاستلام',
+        }),
+      });
+      assert.equal(codRes.status, 201);
+      const codJson = (await codRes.json()) as {
+        order: { id: string; paymentStatus: string; grandTotal: number };
+      };
+      assert.equal(codJson.order.paymentStatus, 'unpaid');
+
+      const summaryAfterCodPlace = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+        grossSales: number;
+      };
+      assertClose(
+        summaryAfterCodPlace.grossSales,
+        summaryBeforeCod.grossSales,
+        'unpaid COD order must not count as collected sale before delivery'
+      );
+
+      // Deliver COD -> becomes paid & collected
+      const codDeliverRes = await fetch(
+        `${baseUrl}/api/pos/shop-orders/${codJson.order.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'delivered' }),
+        }
+      );
+      assert.equal(codDeliverRes.status, 200);
+      const summaryAfterCodDeliver = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+        grossSales: number;
+      };
+      assertClose(
+        summaryAfterCodDeliver.grossSales - summaryBeforeCod.grossSales,
+        codJson.order.grandTotal,
+        'COD delivered creates collected POS invoice'
+      );
+
+      // 8. Cancel invoiced Wallet order -> restores stock (+2), marks invoice returned, records ReturnRecord & refunds wallet
+      const cancelWalletRes = await fetch(
+        `${baseUrl}/api/pos/shop-orders/${order2Json.order.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'cancelled' }),
+        }
+      );
+      assert.equal(cancelWalletRes.status, 200);
+      const catAfterCancel = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        products: { id: string; stock: number }[];
+      };
+      assert.equal(catAfterCancel.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 2);
+
+      // 9. Hide, republish, and delete storefront listing without deleting original POS product
+      const hideRes = await fetch(`${baseUrl}/api/pos/shop-listings/${listingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'hidden' }),
+      });
+      assert.equal(hideRes.status, 200);
+      const catHidden = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        products: { id: string }[];
+      };
+      assert.equal(catHidden.products.some((p) => p.id === 'prod-headphone-acc'), false);
+
+      const delListingRes = await fetch(`${baseUrl}/api/pos/shop-listings/${listingId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(delListingRes.status, 200);
+
+      const posProductsAfterDel = (await (await fetch(`${baseUrl}/api/pos/products`)).json()) as {
+        id: string;
+      }[];
+      assert.equal(
+        posProductsAfterDel.some((p) => p.id === 'prod-headphone-acc'),
+        true,
+        'POS product must remain untouched after deleting storefront listing'
+      );
+
+      // 10. Ownership check on reconcile endpoints (unauthenticated rejected 401, wrong user rejected 403)
+      const unauthRec = await fetch(`${baseUrl}/api/shop/wallet/reconcile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraShop' },
+        body: JSON.stringify({ custom: topupRec.custom }),
+      });
+      assert.equal(unauthRec.status, 401);
+
+      saveOtpChallenge('218929990011', '112233', 'otp-other');
+      const otherLogin = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraShop' },
+        body: JSON.stringify({
+          phone: '218929990011',
+          code: '112233',
+          fullName: 'مستخدم آخر',
+          isRegistration: true,
+        }),
+      });
+      const otherJson = (await otherLogin.json()) as { sessionToken: string };
+      const crossOwnerRec = await fetch(`${baseUrl}/api/shop/wallet/reconcile`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'AlamiraShop',
+          Authorization: `Bearer ${otherJson.sessionToken}`,
+        },
+        body: JSON.stringify({ custom: topupRec.custom }),
+      });
+      assert.equal(crossOwnerRec.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+
+      if (fs.existsSync(mediaDir)) {
+        for (const f of fs.readdirSync(mediaDir)) {
+          if (!mediaBefore.has(f)) {
+            fs.unlinkSync(path.join(mediaDir, f));
+          }
+        }
       }
     }
   });

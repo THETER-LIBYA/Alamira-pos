@@ -114,14 +114,10 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
   const [gateways, setGateways] = useState<ShopGatewayOption[]>(DEFAULT_GATEWAYS);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-  // Customer session (HttpOnly server cookie + sessionStorage tab fallback for MyPay redirects)
-  const [sessionToken, setSessionToken] = useState<string | null>(() => {
-    try {
-      return typeof window !== 'undefined' ? window.sessionStorage.getItem('alamira_shop_token') : null;
-    } catch {
-      return null;
-    }
-  });
+  // Customer session (HttpOnly server cookie + in-memory React state — never stored in Web Storage)
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const sessionTokenRef = useRef<string | null>(null);
+  sessionTokenRef.current = sessionToken;
   const [customer, setCustomer] = useState<ShopCustomerProfile | null>(null);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
@@ -226,7 +222,7 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
   const loadAuthenticatedProfile = useCallback(async (tokenOverride?: string | null) => {
     try {
       const headers: Record<string, string> = {};
-      const activeTok = tokenOverride ?? sessionToken;
+      const activeTok = tokenOverride ?? sessionTokenRef.current;
       if (activeTok) headers.Authorization = `Bearer ${activeTok}`;
       const res = await fetch('/api/shop/auth/me', {
         credentials: 'include',
@@ -250,7 +246,21 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
       // Unauthenticated
     }
     return null;
-  }, [sessionToken]);
+  }, []);
+
+  // Refresh live catalog & POS stock when returning to the storefront tab
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadCatalogAndConfig();
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [loadCatalogAndConfig]);
 
   // Initial load + handle MyPay redirect return (?payment=success|cancel&kind=topup|order&custom=...)
   useEffect(() => {
@@ -283,7 +293,9 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
             'Content-Type': 'application/json',
             'X-Requested-With': 'AlamiraShop',
           };
-          if (sessionToken) reconcileHeaders.Authorization = `Bearer ${sessionToken}`;
+          if (sessionTokenRef.current) {
+            reconcileHeaders.Authorization = `Bearer ${sessionTokenRef.current}`;
+          }
           const res = await fetch(endpoint, {
             method: 'POST',
             credentials: 'include',
@@ -426,11 +438,6 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
     }
     setCustomer(null);
     setSessionToken(null);
-    try {
-      window.sessionStorage.removeItem('alamira_shop_token');
-    } catch {
-      // Ignore
-    }
     setWalletTransactions([]);
     setOrders([]);
     setWalletModalOpen(false);
@@ -982,12 +989,17 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
                         >
                           {product.name}
                         </button>
-                        <div className="text-[10.5px] text-[#64748B] tabular-nums">
+                        <div className="text-[10.5px] text-[#64748B] tabular-nums flex items-center justify-between gap-2">
                           {outOfStock ? (
                             <span className="text-[#DC2626] font-bold">غير متوفر حالياً</span>
                           ) : (
                             <span className="text-[#159447] font-bold">
                               متوفر ({product.stock})
+                            </span>
+                          )}
+                          {product.images && product.images.length > 1 && (
+                            <span className="text-[#64748B] font-semibold">
+                              {product.images.length} صور
                             </span>
                           )}
                         </div>
@@ -1424,11 +1436,6 @@ export const ShopStorefront: React.FC<ShopStorefrontProps> = ({ onNavigatePos })
           initialMode={authModalOpen}
           onAuthenticated={({ sessionToken: tok, customer: c, walletTransactions: tx, orders: ord, isNew }) => {
             setSessionToken(tok);
-            try {
-              window.sessionStorage.setItem('alamira_shop_token', tok);
-            } catch {
-              // Ignore
-            }
             setCustomer(c);
             setWalletTransactions(tx);
             setOrders(ord);
