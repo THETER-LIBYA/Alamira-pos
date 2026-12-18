@@ -1,6 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserMultiFormatReader } from '@zxing/browser';
-import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import { motion } from 'motion/react';
 import {
   Camera,
@@ -14,6 +12,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import {
+  createZxingBarcodeReader,
+  decodeBarcodeFromImageSource,
+  decodeBarcodeFromVideoFrame,
+  requestContinuousCameraFocus,
+} from '../utils/barcodeScanner';
 
 export interface SmartCapturedProductFields {
   name: string;
@@ -42,61 +46,48 @@ async function compressBlobOrVideoToDataUrl(
   let targetW = 0;
   let targetH = 0;
 
-  if (source instanceof File) {
-    objectUrl = URL.createObjectURL(source);
-    bitmapImg = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('تعذر قراءة الصورة المختارة'));
-      img.src = objectUrl;
-    });
-    const w = bitmapImg.naturalWidth || maxDim;
-    const h = bitmapImg.naturalHeight || maxDim;
-    const scale = Math.min(1, maxDim / Math.max(w, h));
-    targetW = Math.max(1, Math.round(w * scale));
-    targetH = Math.max(1, Math.round(h * scale));
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    ctx?.drawImage(bitmapImg, 0, 0, targetW, targetH);
-  } else {
-    const w = source.videoWidth || 1280;
-    const h = source.videoHeight || 720;
-    const scale = Math.min(1, maxDim / Math.max(w, h));
-    targetW = Math.max(1, Math.round(w * scale));
-    targetH = Math.max(1, Math.round(h * scale));
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    ctx?.drawImage(source, 0, 0, targetW, targetH);
+  let barcodeHint = '';
+
+  try {
+    if (source instanceof File) {
+      // Detect barcode at full resolution BEFORE compressing to 960px JPEG
+      barcodeHint = (await decodeBarcodeFromImageSource(source)) || '';
+
+      objectUrl = URL.createObjectURL(source);
+      bitmapImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('تعذر قراءة الصورة المختارة'));
+        img.src = objectUrl;
+      });
+      const w = bitmapImg.naturalWidth || maxDim;
+      const h = bitmapImg.naturalHeight || maxDim;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      targetW = Math.max(1, Math.round(w * scale));
+      targetH = Math.max(1, Math.round(h * scale));
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      ctx?.drawImage(bitmapImg, 0, 0, targetW, targetH);
+    } else {
+      const w = source.videoWidth || 1280;
+      const h = source.videoHeight || 720;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      targetW = Math.max(1, Math.round(w * scale));
+      targetH = Math.max(1, Math.round(h * scale));
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      ctx?.drawImage(source, 0, 0, targetW, targetH);
+    }
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
-  // Try free on-device barcode detection before sending snapshot to server
-  let barcodeHint = '';
-  try {
-    const hints = new Map();
-    hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-      BarcodeFormat.EAN_13,
-      BarcodeFormat.EAN_8,
-      BarcodeFormat.UPC_A,
-      BarcodeFormat.UPC_E,
-      BarcodeFormat.CODE_128,
-      BarcodeFormat.CODE_39,
-      BarcodeFormat.ITF,
-    ]);
-    hints.set(DecodeHintType.TRY_HARDER, true);
-    const reader = new BrowserMultiFormatReader(hints);
-    const decodeSrc = objectUrl || dataUrl;
-    const decoded = await reader.decodeFromImageUrl(decodeSrc);
-    if (decoded?.getText()) {
-      barcodeHint = decoded.getText().trim();
-    }
-  } catch {
-    // No barcode decoded locally — AI OCR will still read printed barcode if visible
-  } finally {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  if (!barcodeHint) {
+    barcodeHint = (await decodeBarcodeFromImageSource(dataUrl)) || '';
   }
 
   return { dataUrl, barcodeHint };
@@ -110,8 +101,14 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const controlsRef = useRef<{ stop: () => void } | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+  const scanSessionRef = useRef(0);
   const mountedRef = useRef(true);
+
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const [stage, setStage] = useState<'capture' | 'analyzing' | 'review'>('capture');
   const [camStatus, setCamStatus] = useState<'starting' | 'ready' | 'error'>('starting');
@@ -122,6 +119,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
   const [torchOn, setTorchOn] = useState(false);
 
   const [liveBarcode, setLiveBarcode] = useState('');
+  const liveBarcodeRef = useRef('');
   const [previewUrl, setPreviewUrl] = useState('');
   const [analysisWarning, setAnalysisWarning] = useState<string | null>(null);
 
@@ -136,12 +134,11 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
   });
 
   const stopCamera = useCallback(() => {
-    try {
-      controlsRef.current?.stop();
-    } catch {
-      // Ignore
+    scanSessionRef.current += 1;
+    if (scanTimerRef.current !== null) {
+      window.clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
     }
-    controlsRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => {
         try {
@@ -160,6 +157,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
   const startCamera = useCallback(
     async (explicitDeviceId?: string) => {
       stopCamera();
+      const sessionId = ++scanSessionRef.current;
       setCamStatus('starting');
       setCamError(null);
       setTorchOn(false);
@@ -177,8 +175,8 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
         return;
       }
 
-      await new Promise((r) => window.setTimeout(r, 120));
-      if (!mountedRef.current) return;
+      await new Promise((r) => window.setTimeout(r, 100));
+      if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
 
       try {
         let stream: MediaStream;
@@ -204,7 +202,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
           });
         }
 
-        if (!mountedRef.current) {
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
@@ -212,11 +210,19 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
         streamRef.current = stream;
         const videoEl = videoRef.current;
         if (!videoEl) {
-          stopCamera();
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
           return;
         }
         videoEl.srcObject = stream;
         await videoEl.play().catch(() => {});
+
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) {
+          stopCamera();
+          return;
+        }
+
+        await requestContinuousCameraFocus(stream);
 
         try {
           const [track] = stream.getVideoTracks();
@@ -225,39 +231,50 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
             setTorchSupported(Boolean(caps?.torch));
           }
           const allDevices = await navigator.mediaDevices.enumerateDevices();
-          setDevices(allDevices.filter((d) => d.kind === 'videoinput'));
+          if (mountedRef.current && scanSessionRef.current === sessionId) {
+            setDevices(allDevices.filter((d) => d.kind === 'videoinput'));
+          }
         } catch {
           // Ignore camera capability query errors
         }
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
         setCamStatus('ready');
 
         // Zero-token passive local barcode scan on live stream while positioning box
-        try {
-          const hints = new Map();
-          hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-            BarcodeFormat.EAN_13,
-            BarcodeFormat.EAN_8,
-            BarcodeFormat.UPC_A,
-            BarcodeFormat.UPC_E,
-            BarcodeFormat.CODE_128,
-            BarcodeFormat.CODE_39,
-          ]);
-          const reader = new BrowserMultiFormatReader(hints, {
-            delayBetweenScanAttempts: 180,
-          });
-          const controls = await reader.decodeFromStream(stream, videoEl, (result) => {
-            if (result?.getText()) {
-              setLiveBarcode(result.getText().trim());
-            }
-          });
-          controlsRef.current = controls;
-        } catch {
-          // Passive barcode scan optional
-        }
+        const zxingReader = createZxingBarcodeReader();
+        const workCanvas = document.createElement('canvas');
+        let tickCount = 0;
+
+        const passiveTick = async () => {
+          if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
+
+          const code = await decodeBarcodeFromVideoFrame(
+            videoEl,
+            workCanvas,
+            zxingReader,
+            tickCount++
+          );
+
+          if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
+
+          if (code) {
+            liveBarcodeRef.current = code;
+            setLiveBarcode(code);
+          }
+
+          scanTimerRef.current = window.setTimeout(() => {
+            void passiveTick();
+          }, 220);
+        };
+
+        scanTimerRef.current = window.setTimeout(() => {
+          void passiveTick();
+        }, 200);
       } catch (err) {
-        stopCamera();
+        if (scanSessionRef.current === sessionId) {
+          stopCamera();
+        }
         if (!mountedRef.current) return;
         setCamStatus('error');
         const msg = (err instanceof Error ? err.message : '').toLowerCase();
@@ -309,13 +326,25 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
   };
 
   const runSmartAnalysis = async (source: HTMLVideoElement | File) => {
+    const capturedLiveBarcode = liveBarcodeRef.current;
+    // Capture video frame BEFORE stopCamera clears video.srcObject!
+    let preCompressed: { dataUrl: string; barcodeHint: string } | null = null;
+    if (!(source instanceof File)) {
+      try {
+        preCompressed = await compressBlobOrVideoToDataUrl(source);
+      } catch {
+        preCompressed = null;
+      }
+    }
+
     setStage('analyzing');
     setAnalysisWarning(null);
     stopCamera();
 
     try {
-      const { dataUrl, barcodeHint } = await compressBlobOrVideoToDataUrl(source);
-      const bestBarcode = liveBarcode || barcodeHint;
+      const { dataUrl, barcodeHint } =
+        preCompressed ?? (await compressBlobOrVideoToDataUrl(source));
+      const bestBarcode = capturedLiveBarcode || barcodeHint;
       setPreviewUrl(dataUrl);
 
       const res = await fetch('/api/pos/smart-analyze-product', {
@@ -365,7 +394,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
       setStage('review');
     } catch {
       setAnalysisWarning('حدث خطأ أثناء معالجة الصورة، حاول مرة أخرى أو أدخل البيانات يدوياً.');
-      setDraft((prev) => ({ ...prev, barcode: liveBarcode || prev.barcode }));
+      setDraft((prev) => ({ ...prev, barcode: capturedLiveBarcode || prev.barcode }));
       setStage('review');
     }
   };
@@ -391,7 +420,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#17182D]/65 backdrop-blur-[3px] pt-2 px-0 sm:px-4"
       onClick={() => {
         stopCamera();
-        onClose();
+        onCloseRef.current();
       }}
     >
       <motion.div
@@ -422,7 +451,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
             type="button"
             onClick={() => {
               stopCamera();
-              onClose();
+              onCloseRef.current();
             }}
             aria-label="إغلاق"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC]"
@@ -440,6 +469,11 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
                   playsInline
                   muted
                   autoPlay
+                  onClick={() => {
+                    if (streamRef.current) {
+                      void requestContinuousCameraFocus(streamRef.current);
+                    }
+                  }}
                   className={`h-full w-full object-cover ${camStatus === 'error' ? 'hidden' : 'block'}`}
                 />
 
@@ -683,6 +717,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
                 <button
                   type="button"
                   onClick={() => {
+                    liveBarcodeRef.current = '';
                     setLiveBarcode('');
                     setStage('capture');
                   }}
@@ -694,8 +729,8 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
                 <button
                   type="button"
                   onClick={() => {
-                    onConfirm(draft);
-                    onClose();
+                    onConfirmRef.current(draft);
+                    onCloseRef.current();
                   }}
                   className="col-span-2 h-11 rounded-xl bg-[#159447] hover:bg-[#117A3A] text-white text-[13px] font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
                 >

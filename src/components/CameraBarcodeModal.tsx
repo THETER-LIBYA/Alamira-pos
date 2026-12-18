@@ -1,6 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserMultiFormatReader } from '@zxing/browser';
-import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import { motion } from 'motion/react';
 import {
   Camera,
@@ -10,6 +8,12 @@ import {
   ScanBarcode,
   X,
 } from 'lucide-react';
+import {
+  createZxingBarcodeReader,
+  decodeBarcodeFromImageSource,
+  decodeBarcodeFromVideoFrame,
+  requestContinuousCameraFocus,
+} from '../utils/barcodeScanner';
 
 interface CameraBarcodeModalProps {
   title?: string;
@@ -53,9 +57,16 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const controlsRef = useRef<{ stop: () => void } | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+  const scanSessionRef = useRef(0);
   const detectedOnceRef = useRef(false);
   const mountedRef = useRef(true);
+
+  // Keep latest callbacks in refs so parent re-renders NEVER restart the live camera
+  const onDetectedRef = useRef(onDetected);
+  onDetectedRef.current = onDetected;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const [status, setStatus] = useState<'starting' | 'scanning' | 'error'>('starting');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -66,12 +77,11 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const stopCamera = useCallback(() => {
-    try {
-      controlsRef.current?.stop();
-    } catch {
-      // Ignore stop errors
+    scanSessionRef.current += 1;
+    if (scanTimerRef.current !== null) {
+      window.clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
     }
-    controlsRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => {
         try {
@@ -94,15 +104,20 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
       detectedOnceRef.current = true;
       playScanBeep();
       stopCamera();
-      onDetected(clean);
-      onClose();
+      onDetectedRef.current(clean);
+      queueMicrotask(() => {
+        if (mountedRef.current) {
+          onCloseRef.current();
+        }
+      });
     },
-    [onDetected, onClose, stopCamera]
+    [stopCamera]
   );
 
   const startScanner = useCallback(
     async (explicitDeviceId?: string) => {
       stopCamera();
+      const sessionId = ++scanSessionRef.current;
       detectedOnceRef.current = false;
       setStatus('starting');
       setErrorMsg(null);
@@ -122,28 +137,10 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
       }
 
       // Brief delay so Android releases any previously active camera track cleanly
-      await new Promise((r) => window.setTimeout(r, 120));
-      if (!mountedRef.current) return;
+      await new Promise((r) => window.setTimeout(r, 100));
+      if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
 
       try {
-        const hints = new Map();
-        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-          BarcodeFormat.EAN_13,
-          BarcodeFormat.EAN_8,
-          BarcodeFormat.UPC_A,
-          BarcodeFormat.UPC_E,
-          BarcodeFormat.CODE_128,
-          BarcodeFormat.CODE_39,
-          BarcodeFormat.ITF,
-          BarcodeFormat.QR_CODE,
-        ]);
-        hints.set(DecodeHintType.TRY_HARDER, true);
-
-        const reader = new BrowserMultiFormatReader(hints, {
-          delayBetweenScanAttempts: 120,
-          delayBetweenScanSuccess: 500,
-        });
-
         const primaryConstraints: MediaStreamConstraints = {
           audio: false,
           video: explicitDeviceId
@@ -169,7 +166,6 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
             firstName === 'NotFoundError' ||
             firstName === 'ConstraintNotSatisfiedError'
           ) {
-            // Fallback to basic rear/any camera constraints
             stream = await navigator.mediaDevices.getUserMedia({
               audio: false,
               video: explicitDeviceId ? { deviceId: explicitDeviceId } : true,
@@ -179,7 +175,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
           }
         }
 
-        if (!mountedRef.current) {
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
@@ -188,11 +184,21 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
 
         const videoEl = videoRef.current;
         if (!videoEl) {
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+          return;
+        }
+
+        videoEl.srcObject = stream;
+        await videoEl.play().catch(() => {});
+
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) {
           stopCamera();
           return;
         }
-        videoEl.srcObject = stream;
-        await videoEl.play().catch(() => {});
+
+        // Request continuous autofocus for crisp 1D barcodes
+        await requestContinuousCameraFocus(stream);
 
         // Check torch capability safely
         try {
@@ -210,27 +216,61 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
         // List available cameras for optional switch button
         try {
           const allDevices = await navigator.mediaDevices.enumerateDevices();
-          const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
-          setDevices(videoInputs);
+          if (mountedRef.current && scanSessionRef.current === sessionId) {
+            setDevices(allDevices.filter((d) => d.kind === 'videoinput'));
+          }
         } catch {
           // Ignore enumerate failure
         }
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || scanSessionRef.current !== sessionId) return;
         setStatus('scanning');
 
-        const controls = await reader.decodeFromStream(
-          stream,
-          videoEl,
-          (result) => {
-            if (result) {
-              handleSuccessCode(result.getText());
-            }
+        const zxingReader = createZxingBarcodeReader();
+        const workCanvas = document.createElement('canvas');
+        let tickCount = 0;
+
+        const scanTick = async () => {
+          if (
+            !mountedRef.current ||
+            scanSessionRef.current !== sessionId ||
+            detectedOnceRef.current
+          ) {
+            return;
           }
-        );
-        controlsRef.current = controls;
+
+          const code = await decodeBarcodeFromVideoFrame(
+            videoEl,
+            workCanvas,
+            zxingReader,
+            tickCount++
+          );
+
+          if (
+            !mountedRef.current ||
+            scanSessionRef.current !== sessionId ||
+            detectedOnceRef.current
+          ) {
+            return;
+          }
+
+          if (code) {
+            handleSuccessCode(code);
+            return;
+          }
+
+          scanTimerRef.current = window.setTimeout(() => {
+            void scanTick();
+          }, 130);
+        };
+
+        scanTimerRef.current = window.setTimeout(() => {
+          void scanTick();
+        }, 160);
       } catch (err) {
-        stopCamera();
+        if (scanSessionRef.current === sessionId) {
+          stopCamera();
+        }
         if (!mountedRef.current) return;
         setStatus('error');
 
@@ -309,32 +349,17 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
 
     setPhotoBusy(true);
     setErrorMsg(null);
-    const objectUrl = URL.createObjectURL(file);
 
     try {
-      const hints = new Map();
-      hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-        BarcodeFormat.EAN_13,
-        BarcodeFormat.EAN_8,
-        BarcodeFormat.UPC_A,
-        BarcodeFormat.UPC_E,
-        BarcodeFormat.CODE_128,
-        BarcodeFormat.CODE_39,
-        BarcodeFormat.ITF,
-        BarcodeFormat.QR_CODE,
-      ]);
-      hints.set(DecodeHintType.TRY_HARDER, true);
-      const reader = new BrowserMultiFormatReader(hints);
-      const res = await reader.decodeFromImageUrl(objectUrl);
-      if (res?.getText()) {
-        handleSuccessCode(res.getText());
+      const detected = await decodeBarcodeFromImageSource(file);
+      if (detected) {
+        handleSuccessCode(detected);
         return;
       }
       setErrorMsg('لم يتم العثور على باركود واضح في الصورة — قرب الكاميرا وجرب مجدداً');
     } catch {
       setErrorMsg('تعذر قراءة الباركود من الصورة — تأكد من وضوح الخطوط والإضاءة');
     } finally {
-      URL.revokeObjectURL(objectUrl);
       setPhotoBusy(false);
     }
   };
@@ -348,7 +373,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#17182D]/65 backdrop-blur-[3px] pt-2 px-0 sm:px-4"
       onClick={() => {
         stopCamera();
-        onClose();
+        onCloseRef.current();
       }}
     >
       <motion.div
@@ -374,7 +399,7 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
             type="button"
             onClick={() => {
               stopCamera();
-              onClose();
+              onCloseRef.current();
             }}
             aria-label="إغلاق الكاميرا"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F2FF] text-[#211C50] hover:bg-[#E1E4FC]"
@@ -391,6 +416,11 @@ export const CameraBarcodeModal: React.FC<CameraBarcodeModalProps> = ({
               playsInline
               muted
               autoPlay
+              onClick={() => {
+                if (streamRef.current) {
+                  void requestContinuousCameraFocus(streamRef.current);
+                }
+              }}
               className={`h-full w-full object-cover ${status === 'error' ? 'hidden' : 'block'}`}
             />
 

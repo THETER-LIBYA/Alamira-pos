@@ -78,11 +78,12 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.pal7hu94528"
+    "revision": "0.6ggl8f9opso"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    allowlist: [/^\/$/]
+    allowlist: [/^\/$/],
+    denylist: [/^\/api\//]
   }));
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
@@ -104,9 +105,9 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
   }), 'GET');
   workbox.registerRoute(({
     url
-  }) => url.pathname.startsWith("/api/pos/"), new workbox.NetworkFirst({
+  }) => url.pathname.startsWith("/api/pos/") && !url.pathname.startsWith("/api/pos/shop-"), new workbox.NetworkFirst({
     "cacheName": "amira-pos-api-cache",
-    "networkTimeoutSeconds": 3,
+    "networkTimeoutSeconds": 8,
     plugins: [new workbox.ExpirationPlugin({
       maxEntries: 30,
       maxAgeSeconds: 604800

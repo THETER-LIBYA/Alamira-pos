@@ -600,6 +600,9 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                 type="text"
                 value={form.barcode}
                 onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault();
+                }}
                 placeholder="الباركود الرئيسي"
                 className="flex-1 min-w-[120px] w-full h-10 rounded-xl border border-[#E1E4FC] bg-[#F8F9FF] px-3 text-[12.5px] font-bold tabular-nums outline-none"
               />
@@ -647,6 +650,15 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
                     type="text"
                     value={extraBarcodeInput}
                     onChange={(e) => setExtraBarcodeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const b = extraBarcodeInput.trim();
+                        if (!b || form.extraBarcodes.includes(b)) return;
+                        setForm({ ...form, extraBarcodes: [...form.extraBarcodes, b] });
+                        setExtraBarcodeInput('');
+                      }
+                    }}
                     placeholder="أدخل باركود إضافي..."
                     className="flex-1 min-w-0 w-full h-9 rounded-lg border border-[#E1E4FC] bg-white px-2.5 text-[12px] tabular-nums outline-none"
                   />

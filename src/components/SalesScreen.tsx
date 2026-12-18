@@ -948,8 +948,22 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         <CameraBarcodeModal
           title="البحث بالباركود لتجهيز الصنف"
           onDetected={(scanned) => {
-            setSearchQuery(scanned);
-            setSearchFocused(true);
+            const q = scanned.trim().toLowerCase();
+            const exact = products.find(
+              (p) =>
+                !p.hidden &&
+                (p.barcode.toLowerCase() === q ||
+                  p.sku.toLowerCase() === q ||
+                  (p.extraBarcodes ?? []).some((eb) => eb.toLowerCase() === q))
+            );
+            if (exact) {
+              onSelectProduct(exact);
+              setSearchQuery('');
+              setSearchFocused(false);
+            } else {
+              setSearchQuery(scanned);
+              setSearchFocused(true);
+            }
             setCameraSearchOpen(false);
           }}
           onClose={() => setCameraSearchOpen(false)}

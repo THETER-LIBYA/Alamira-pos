@@ -331,6 +331,13 @@ export const BarcodeModal: React.FC<{
 }> = ({ products, externalScannerName, onScanCode, onStageProduct, onOpenHardware, onClose }) => {
   const [code, setCode] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      inputRef.current?.focus();
+    }
+  }, []);
 
   const liveMatch = useMemo(() => {
     const q = code.trim().toLowerCase();
@@ -398,8 +405,8 @@ export const BarcodeModal: React.FC<{
 
         <form onSubmit={handleSubmit} className="flex items-center gap-2 min-w-0">
           <input
+            ref={inputRef}
             type="text"
-            autoFocus
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="أدخل الباركود أو رمز SKU..."
