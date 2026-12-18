@@ -35,10 +35,12 @@ import type {
   ShopOrderFulfillmentStatus,
   ShopOrderPaymentMethod,
   ShopProductListing,
+  ShopStorefrontConfig,
   StoreUser,
   Supplier,
   WalletTransaction,
 } from '../types/pos';
+import { sanitizeStorefrontConfig } from '../utils/shopConfigDefaults';
 import {
   calculateFinancialSummary,
   normalizeUserPermissions,
@@ -71,6 +73,7 @@ import {
   attachOrderMyPaySession,
   attachTopupPaymentSession,
   buildPublicShopCatalog,
+  bulkUpdateShopListings,
   canRequestOtp,
   createPendingTopup,
   createShopSessionToken,
@@ -80,6 +83,7 @@ import {
   findShopOrderByLookup,
   findWalletTopupRecord,
   getAdminShopListings,
+  getStorefrontConfig,
   mergeShopDbFromRemote,
   OtpChallengeRecord,
   placeShopOrder,
@@ -91,6 +95,7 @@ import {
   settleWalletTopupIdempotent,
   updateShopListingById,
   updateShopOrderStatusByPos,
+  updateStorefrontConfig,
   upsertShopCustomerAndLinkPos,
   upsertShopListing,
   verifyOtpChallenge,
@@ -353,7 +358,11 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
       excludedProductIds?: unknown[];
       listingsUpdatedAt?: number;
       explicitEmpty?: boolean;
+      storefrontConfig?: Partial<ShopStorefrontConfig>;
     } | null;
+    const remoteStorefrontConfig = backupPayload?.storefrontConfig
+      ? sanitizeStorefrontConfig(backupPayload.storefrontConfig)
+      : undefined;
     const backupExcludedProductIds: string[] = Array.isArray(backupPayload?.excludedProductIds)
       ? Array.from(
           new Set(
@@ -383,6 +392,14 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
             images: Array.isArray(r.images) ? (r.images as string[]) : [],
             status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
             sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+            featured: Boolean(r.featured),
+            badgeText: r.badgeText ? String(r.badgeText) : undefined,
+            compareAtPrice:
+              typeof r.compareAtPrice === 'number' &&
+              Number.isFinite(r.compareAtPrice) &&
+              r.compareAtPrice > 0
+                ? r.compareAtPrice
+                : undefined,
             createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
             updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now()),
           }))
@@ -457,6 +474,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
       listings.length > 0 ||
       backupExcludedProductIds.length > 0 ||
       hasRemoteListings ||
+      Boolean(remoteStorefrontConfig) ||
       walletTopups.length > 0 ||
       Object.keys(otpChallenges).length > 0
     ) {
@@ -469,6 +487,7 @@ async function pullShopDbWithSupabase(force = false): Promise<ReturnType<typeof 
         listings,
         excludedProductIds: backupExcludedProductIds,
         hasRemoteListings,
+        storefrontConfig: remoteStorefrontConfig,
       });
     }
   } catch {
@@ -619,7 +638,7 @@ async function mirrorPosAndShopToSupabase(
     }
     const dedupedListings = Array.from(dedupedByProduct.values());
 
-    // Never overwrite cloud shop_state backup with an empty [] unless explicitly requested (deletion)
+    // Save storefrontConfig even if listings is currently empty; protect listings array from accidental blank overwrites
     if (dedupedListings.length > 0 || options?.allowEmptyListings) {
       const { error: backupErr } = await client.from('pos_sync_meta').upsert(
         {
@@ -629,6 +648,7 @@ async function mirrorPosAndShopToSupabase(
             excludedProductIds: shopDb.excludedProductIds || [],
             listingsUpdatedAt: Date.now(),
             explicitEmpty: dedupedListings.length === 0 && Boolean(options?.allowEmptyListings),
+            storefrontConfig: shopDb.storefrontConfig,
           },
           last_device_id: 'shop-state-backup',
           revision: Date.now(),
@@ -642,6 +662,28 @@ async function mirrorPosAndShopToSupabase(
       } else {
         backupSynced = true;
       }
+    } else if (shopDb.storefrontConfig?.updatedAt) {
+      const { data: existingMeta } = await client
+        .from('pos_sync_meta')
+        .select('active_invoice')
+        .eq('store_id', `${storeId}::shop_state`)
+        .maybeSingle();
+      const prevInv = (existingMeta?.active_invoice ?? {}) as Record<string, unknown>;
+      const { error: cfgBackupErr } = await client.from('pos_sync_meta').upsert(
+        {
+          store_id: `${storeId}::shop_state`,
+          active_invoice: {
+            ...prevInv,
+            storefrontConfig: shopDb.storefrontConfig,
+          },
+          last_device_id: 'shop-state-backup',
+          revision: Date.now(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'store_id' }
+      );
+      if (!cfgBackupErr) backupSynced = true;
+      tableSynced = true;
     } else {
       tableSynced = true;
     }
@@ -739,6 +781,7 @@ async function deleteShopListingFromSupabase(
           excludedProductIds: shopSnap.excludedProductIds || [],
           listingsUpdatedAt: Date.now(),
           explicitEmpty: remaining.length === 0,
+          storefrontConfig: shopSnap.storefrontConfig,
         },
         last_device_id: 'shop-state-backup',
         revision: Date.now(),
@@ -1162,6 +1205,67 @@ export function createPosExpressApp(): express.Express {
     });
   });
 
+  app.get('/api/pos/shop-config', async (_req, res) => {
+    await pullShopDbWithSupabase(true);
+    const config = getStorefrontConfig();
+    res.json({
+      ok: true,
+      config,
+      supabaseConfigured: isSupabaseConfigured,
+    });
+  });
+
+  app.put('/api/pos/shop-config', async (req, res) => {
+    const patch = (req.body || {}) as Partial<ShopStorefrontConfig>;
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const config = updateStorefrontConfig(patch);
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { config, syncStatus };
+    });
+
+    res.json({
+      ok: true,
+      config: result.config,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.cloudSynced,
+      cloudWarning: result.syncStatus.warning,
+    });
+  });
+
+  app.post('/api/pos/shop-listings/bulk-action', async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: 'publish_drafts' | 'hide_out_of_stock' | 'reorder';
+      orderedIds?: string[];
+    };
+    if (
+      body.action !== 'publish_drafts' &&
+      body.action !== 'hide_out_of_stock' &&
+      body.action !== 'reorder'
+    ) {
+      res.status(400).json({ ok: false, message: 'الإجراء الجماعي غير مدعوم' });
+      return;
+    }
+
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const out = bulkUpdateShopListings(db, body.action!, body.orderedIds);
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...out, syncStatus };
+    });
+
+    res.json({
+      ok: true,
+      affectedCount: result.affectedCount,
+      listings: result.listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning,
+    });
+  });
+
   app.post('/api/pos/shop-listings', async (req, res) => {
     const body = (req.body || {}) as {
       id?: string;
@@ -1171,6 +1275,9 @@ export function createPosExpressApp(): express.Express {
       images?: string[];
       status?: ShopListingStatus;
       sortOrder?: number;
+      featured?: boolean;
+      badgeText?: string;
+      compareAtPrice?: number | null;
       productSnapshot?: Product;
     };
 
@@ -1204,6 +1311,9 @@ export function createPosExpressApp(): express.Express {
         images: body.images,
         status: body.status,
         sortOrder: body.sortOrder,
+        featured: body.featured,
+        badgeText: body.badgeText,
+        compareAtPrice: body.compareAtPrice,
       });
 
       if (!upserted.ok) return upserted;
@@ -1234,6 +1344,9 @@ export function createPosExpressApp(): express.Express {
       images?: string[];
       status?: ShopListingStatus;
       sortOrder?: number;
+      featured?: boolean;
+      badgeText?: string;
+      compareAtPrice?: number | null;
     };
 
     const result = await withStoreMutationLock(async () => {
@@ -1417,6 +1530,62 @@ export function createPosExpressApp(): express.Express {
   /* ==========================================================================
    * Online Storefront (/shop), Resala SMS/OTP & MyPay Wallet Integration
    * ========================================================================== */
+
+  app.get('/api/shop/manifest.webmanifest', (req, res) => {
+    const reqHost = normalizeHostname(
+      (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host
+    );
+    const shopBase = getShopBasePath(reqHost);
+    const isRootShop = shopBase === '/';
+    const cfg = getStorefrontConfig();
+    const storeName =
+      cfg.storeNameOverride?.trim() || db.settings.storeName?.trim() || 'الأميرة للهاتف النقال';
+    const fullName = storeName.includes('متجر') ? storeName : `متجر ${storeName}`;
+    const shortRaw = fullName.length <= 14 ? fullName : storeName.slice(0, 14);
+    const manifestDesc =
+      cfg.storeSubtitleOverride?.trim() ||
+      'تسوق أحدث الهواتف الذكية والإكسسوارات الأصلية مع التوصيل لجميع المدن الليبية والدفع عبر المحفظة و MyPay.';
+
+    res
+      .status(200)
+      .setHeader('Content-Type', 'application/manifest+json; charset=utf-8')
+      .setHeader('Cache-Control', 'no-cache')
+      .json({
+        id: isRootShop ? '/?app=shop' : '/shop',
+        name: fullName,
+        short_name: shortRaw,
+        description: manifestDesc,
+        lang: 'ar',
+        dir: 'rtl',
+        theme_color: cfg.primaryColor || '#003D26',
+        background_color: cfg.deepColor || '#002A1B',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: shopBase,
+        scope: shopBase,
+        categories: ['shopping', 'lifestyle'],
+        icons: [
+          {
+            src: '/shop-pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/shop-pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/shop-pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      });
+  });
 
   app.get('/api/shop/config', (_req, res) => {
     const mypayCfg = getMyPayConfig();

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>متجر الأميرة للهاتف النقال | التسوق الإلكتروني</title>
+    <meta
+      name="description"
+      content="تسوق أحدث الهواتف الذكية والإكسسوارات الأصلية مع التوصيل لجميع المدن الليبية والدفع عبر المحفظة و MyPay."
+    />
+    <meta property="og:title" content="متجر الأميرة للهاتف النقال | التسوق الإلكتروني" />
+    <meta
+      property="og:description"
+      content="تسوق أحدث الهواتف الذكية والإكسسوارات الأصلية مع التوصيل لجميع المدن الليبية والدفع عبر المحفظة و MyPay."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#003D26" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="متجر الأميرة" />
+    <link rel="manifest" href="/shop-manifest.webmanifest" id="app-manifest-link" />
+    <link rel="apple-touch-icon" href="/shop-apple-touch-icon.png" id="app-apple-icon" />
+    <link rel="icon" type="image/svg+xml" href="/shop-icon.svg" id="app-svg-icon" />
+    <link rel="alternate icon" type="image/png" href="/shop-pwa-192x192.png" />
+    <script>
+      (function () {
+        var h = (window.location.hostname || '').toLowerCase().split(':')[0];
+        var isSharedHost =
+          h === 'localhost' ||
+          h === '127.0.0.1' ||
+          h.endsWith('.vercel.app') ||
+          h.endsWith('.run.app');
+        var isExplicitPos = /^(pos|admin|erp|cashier|system)\./.test(h);
+        var isCustomShopRoot =
+          h && !isSharedHost && !isExplicitPos && window.location.pathname === '/';
+        if (isCustomShopRoot) {
+          var m = document.getElementById('app-manifest-link');
+          if (m) m.setAttribute('href', '/api/shop/manifest.webmanifest');
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F5F7F8] text-[#101820] antialiased selection:bg-[#087A43]/20 selection:text-[#003D26]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

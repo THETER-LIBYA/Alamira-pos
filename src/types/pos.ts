@@ -329,6 +329,9 @@ export interface ShopProductListing {
   images: string[];
   status: ShopListingStatus;
   sortOrder: number;
+  featured?: boolean;
+  badgeText?: string;
+  compareAtPrice?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -359,11 +362,91 @@ export interface ShopProductDTO {
   sku: string;
   barcode: string;
   price: number;
+  compareAtPrice?: number;
   stock: number;
   image?: string;
   images?: string[];
   isShortcut?: boolean;
+  featured?: boolean;
+  badgeText?: string;
   priceTiers?: PriceTier[];
+}
+
+export type ShopThemePresetId =
+  | 'emerald_gold'
+  | 'obsidian_gold'
+  | 'sapphire_silver'
+  | 'pearl_emerald';
+
+export type ShopCatalogSortMode = 'featured' | 'price_asc' | 'price_desc' | 'in_stock';
+
+export interface ShopHeroSlideConfig {
+  id: string;
+  badge: string;
+  titleTop: string;
+  titleGold: string;
+  ctaLabel: string;
+  image: string;
+  filterKeyword?: string;
+  enabled: boolean;
+}
+
+export interface ShopQuickServiceToggle {
+  key: 'categories' | 'wallet' | 'deals' | 'warranty' | 'support';
+  label: string;
+  enabled: boolean;
+}
+
+export interface ShopStorefrontConfig {
+  // Brand & Header
+  storeNameOverride?: string;
+  brandBadgeText: string;
+  storeSubtitleOverride?: string;
+  logoUrl?: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementBgColor: string;
+
+  // Visual Theme
+  themePreset: ShopThemePresetId;
+  primaryColor: string;
+  deepColor: string;
+  accentColor: string;
+  goldColor: string;
+  backgroundColor: string;
+
+  // Hero Carousel & Promo Strip
+  heroSlides: ShopHeroSlideConfig[];
+  promoBannerEnabled: boolean;
+  promoBannerTitle: string;
+  promoBannerSubtitle: string;
+  promoBannerCta: string;
+
+  // Sections & Catalog Display Preferences
+  showQuickServices: boolean;
+  quickServices: ShopQuickServiceToggle[];
+  catalogSectionTitle: string;
+  initialGridCount: number;
+  defaultSortMode: ShopCatalogSortMode;
+  hideOutOfStock: boolean;
+  showStockBadge: boolean;
+  categoryOrder: string[];
+  hiddenCategories: string[];
+
+  // Warranty, Support, Delivery & Checkout Operations
+  warrantyTitle: string;
+  warrantyItems: { title: string; body: string }[];
+  supportPhone?: string;
+  supportWhatsapp?: string;
+  supportHours: string;
+  deliveryFee: number;
+  freeShippingThreshold: number;
+  estimatedDeliveryText: string;
+  enabledCities: string[];
+  enabledPaymentMethods: ShopOrderPaymentMethod[];
+  isStoreOpen: boolean;
+  maintenanceMessage: string;
+  updatedAt: number;
 }
 
 export interface ShopStoreMeta {
@@ -373,6 +456,7 @@ export interface ShopStoreMeta {
   storeAddress: string;
   taxEnabled: boolean;
   taxRate: number;
+  storefrontConfig?: ShopStorefrontConfig;
 }
 
 export interface ShopCustomerProfile {
@@ -419,6 +503,7 @@ export interface ShopOrder {
   notes?: string;
   items: ShopOrderItem[];
   subtotal: number;
+  deliveryFee?: number;
   taxAmount: number;
   grandTotal: number;
   paymentMethod: ShopOrderPaymentMethod;

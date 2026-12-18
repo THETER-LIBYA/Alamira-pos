@@ -13,7 +13,7 @@ import {
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'card';
+  variant?: 'header' | 'card' | 'shopHeader' | 'shopCard';
   className?: string;
 }
 
@@ -21,12 +21,30 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'card',
   className = '',
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const isShop = variant === 'shopHeader' || variant === 'shopCard';
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall(isShop ? 'shop' : 'pos');
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showBrowserGuide, setShowBrowserGuide] = useState(false);
 
   if (isInstalled) {
-    if (variant === 'header') return null;
+    if (variant === 'header' || variant === 'shopHeader') return null;
+    if (variant === 'shopCard') {
+      return (
+        <div
+          className={`rounded-2xl border border-[#C5DED1] bg-[#EDF5F1] px-3.5 py-2.5 flex items-center justify-between gap-2 ${className}`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="h-4 w-4 text-[#087A43] shrink-0" />
+            <span className="text-[12px] font-bold text-[#003D26] truncate">
+              تطبيق متجر الأميرة مثبّت ويعمل كبرنامج مستقل
+            </span>
+          </div>
+          <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-[#087A43] shrink-0">
+            مثبت
+          </span>
+        </div>
+      );
+    }
     return (
       <div
         className={`rounded-2xl border border-[#CBEFD8] bg-[#E9F7EE] px-3 py-2.5 flex items-center justify-between gap-2 ${className}`}
@@ -44,8 +62,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     );
   }
 
-  // In compact header, only display button when browser triggers installability or iOS Safari
-  if (variant === 'header' && !isInstallable && !isIOS) {
+  // In compact headers, only display button when browser triggers installability or iOS Safari
+  if ((variant === 'header' || variant === 'shopHeader') && !isInstallable && !isIOS) {
     return null;
   }
 
@@ -67,12 +85,51 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleClick}
-          title="تثبيت تطبيق الأميرة للهاتف النقال"
-          aria-label="تثبيت التطبيق"
+          title="تثبيت تطبيق منظومة الأميرة (POS)"
+          aria-label="تثبيت تطبيق المنظومة"
           className={`flex h-9 items-center gap-1 rounded-xl bg-white/15 border border-white/20 px-2.5 text-[11px] font-bold text-white hover:bg-white/25 active:scale-95 transition-all shrink-0 ${className}`}
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline">تثبيت</span>
+        </button>
+      ) : variant === 'shopHeader' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          title="تثبيت تطبيق متجر الأميرة"
+          aria-label="تثبيت تطبيق المتجر"
+          className={`h-10 px-2.5 sm:px-3 rounded-full bg-white/12 backdrop-blur-md border border-[#D6B66D]/45 hover:bg-white/20 text-white text-[11.5px] font-extrabold flex items-center gap-1.5 active:scale-95 transition-all shrink-0 ${className}`}
+        >
+          <Download className="h-3.5 w-3.5 text-[#D6B66D] shrink-0" />
+          <span className="hidden sm:inline">تحميل المتجر</span>
+        </button>
+      ) : variant === 'shopCard' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className={`w-full rounded-[20px] border border-[#D6B66D]/40 bg-gradient-to-l from-[#002A1B] to-[#003D26] p-3.5 flex items-center justify-between gap-3 text-right text-white shadow-[0_10px_24px_rgba(0,42,27,0.16)] hover:brightness-105 active:scale-[0.99] transition-all ${className}`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/12 border border-[#D6B66D]/40 text-[#D6B66D]">
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] font-extrabold text-white truncate">
+                تثبيت تطبيق متجر الأميرة على هاتفك
+              </div>
+              <div className="text-[11px] font-medium text-[#CBE3D6] truncate mt-0.5">
+                {isInstallable
+                  ? 'اضغط للتثبيت المباشر كتطبيق تسوق مستقل ومنفصل'
+                  : isIOS
+                  ? 'اضغط لعرض خطوات إضافة المتجر للشاشة الرئيسية'
+                  : 'احفظ المتجر كتطبيق مستقل لسرعة الطلب وتصفح العروض'}
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full shop-gold-pill px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#052316] flex items-center gap-1.5">
+            <Download className="h-3.5 w-3.5" />
+            <span>{isInstallable ? 'تثبيت التطبيق' : 'طريقة التثبيت'}</span>
+          </span>
         </button>
       ) : (
         <button
@@ -86,7 +143,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[12.5px] font-extrabold text-[#211C50] truncate">
-                تثبيت تطبيق الأميرة للهاتف النقال
+                تثبيت تطبيق منظومة الأميرة (POS)
               </div>
               <div className="text-[10.5px] font-semibold text-[#565A85] truncate">
                 {isInstallable
@@ -111,15 +168,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-[24px] bg-white border border-[#E1E4FC] p-4 shadow-2xl flex flex-col gap-3"
+            className={`w-full max-w-[390px] max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-[24px] bg-white border p-4 shadow-2xl flex flex-col gap-3 ${
+              isShop ? 'border-[#C5DED1]' : 'border-[#E1E4FC]'
+            }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl pos-gradient-primary text-white">
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${
+                    isShop ? 'bg-[#003D26]' : 'pos-gradient-primary'
+                  }`}
+                >
                   <Smartphone className="h-4 w-4" />
                 </div>
                 <h4 className="text-[14.5px] font-extrabold text-[#17182D] truncate">
-                  تثبيت التطبيق على iOS
+                  {isShop ? 'تثبيت متجر الأميرة على iOS' : 'تثبيت التطبيق على iOS'}
                 </h4>
               </div>
               <button
@@ -132,35 +195,59 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </button>
             </div>
 
-            <div className="rounded-2xl bg-[#F8F9FF] border border-[#ECEEFF] p-3 flex flex-col gap-2 text-[12px] text-[#211C50]">
+            <div
+              className={`rounded-2xl border p-3 flex flex-col gap-2 text-[12px] ${
+                isShop
+                  ? 'bg-[#F5F7F8] border-[#DCEBE3] text-[#003D26]'
+                  : 'bg-[#F8F9FF] border-[#ECEEFF] text-[#211C50]'
+              }`}
+            >
               <div className="flex items-center gap-2 font-bold">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#633BFA] text-white text-[11px]">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white text-[11px] ${
+                    isShop ? 'bg-[#087A43]' : 'bg-[#633BFA]'
+                  }`}
+                >
                   1
                 </span>
                 <span className="flex items-center gap-1 flex-wrap">
                   اضغط على زر المشاركة
-                  <Share className="h-4 w-4 text-[#3155F5] inline" />
+                  <Share className="h-4 w-4 text-[#087A43] inline" />
                   في شريط Safari
                 </span>
               </div>
               <div className="flex items-center gap-2 font-bold">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#633BFA] text-white text-[11px]">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white text-[11px] ${
+                    isShop ? 'bg-[#087A43]' : 'bg-[#633BFA]'
+                  }`}
+                >
                   2
                 </span>
                 <span>اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</span>
               </div>
               <div className="flex items-center gap-2 font-bold">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#633BFA] text-white text-[11px]">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white text-[11px] ${
+                    isShop ? 'bg-[#087A43]' : 'bg-[#633BFA]'
+                  }`}
+                >
                   3
                 </span>
-                <span>اضغط «إضافة» ليظهر تطبيق الأميرة كبرنامج مستقل</span>
+                <span>
+                  {isShop
+                    ? 'اضغط «إضافة» ليظهر متجر الأميرة كتطبيق مستقل عن المنظومة'
+                    : 'اضغط «إضافة» ليظهر تطبيق المنظومة كبرنامج مستقل'}
+                </span>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="h-10 rounded-xl pos-gradient-primary text-white text-[13px] font-bold"
+              className={`h-10 rounded-full text-white text-[13px] font-bold ${
+                isShop ? 'bg-[#003D26]' : 'pos-gradient-primary rounded-xl'
+              }`}
             >
               فهمت، إغلاق
             </button>
@@ -179,7 +266,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-[14.5px] font-extrabold text-[#17182D] truncate">
-                تثبيت التطبيق على جهازك
+                {isShop ? 'تثبيت تطبيق المتجر على جهازك' : 'تثبيت التطبيق على جهازك'}
               </h4>
               <button
                 type="button"
@@ -192,14 +279,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
             <p className="text-[12px] text-[#565A85] leading-relaxed">
               من قائمة المتصفح (⋮) في Chrome أو Edge اختر{' '}
-              <strong className="text-[#211C50]">«تثبيت التطبيق / Install App»</strong> أو{' '}
-              <strong className="text-[#211C50]">«إضافة إلى الشاشة الرئيسية»</strong> لفتح نظام
-              الأميرة للهاتف النقال في نافذة مستقلة والعمل دون إنترنت.
+              <strong className="text-[#101820]">«تثبيت التطبيق / Install App»</strong> أو{' '}
+              <strong className="text-[#101820]">«إضافة إلى الشاشة الرئيسية»</strong>{' '}
+              {isShop
+                ? 'لتثبيت متجر الأميرة كتطبيق مستقل لزبائنك منفصل تماماً عن تطبيق المنظومة.'
+                : 'لفتح منظومة الأميرة في نافذة مستقلة والعمل دون إنترنت.'}
             </p>
             <button
               type="button"
               onClick={() => setShowBrowserGuide(false)}
-              className="h-10 rounded-xl pos-gradient-primary text-white text-[13px] font-bold"
+              className={`h-10 rounded-full text-white text-[13px] font-bold ${
+                isShop ? 'bg-[#003D26]' : 'pos-gradient-primary rounded-xl'
+              }`}
             >
               حسناً
             </button>
@@ -218,7 +309,7 @@ export const PWAUpdateAndOfflineBar: React.FC<PWAUpdateAndOfflineBarProps> = ({
   pendingOfflineSync = false,
 }) => {
   const isOnline = useOnlineStatus();
-  const { offlineReady, needRefresh, applyUpdate, dismissOfflineReady } = usePWAInstall();
+  const { offlineReady, needRefresh, applyUpdate, dismissOfflineReady } = usePWAInstall('pos');
 
   // Auto-dismiss offline-ready toast banner after 3.5s so it doesn't crowd the POS viewport
   useEffect(() => {

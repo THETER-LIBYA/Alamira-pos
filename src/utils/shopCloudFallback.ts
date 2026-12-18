@@ -6,8 +6,10 @@ import type {
   ShopListingStatus,
   ShopProductDTO,
   ShopProductListing,
+  ShopStorefrontConfig,
   ShopStoreMeta,
 } from '../types/pos';
+import { sanitizeStorefrontConfig } from './shopConfigDefaults';
 import { getStoreId, getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 export function sanitizePublicStoreSubtitle(rawSubtitle?: string | null): string {
@@ -36,6 +38,12 @@ function normalizeListingRows(rows: Record<string, unknown>[]): ShopProductListi
       images: Array.isArray(r.images) ? (r.images as string[]) : [],
       status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
       sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+      featured: Boolean(r.featured),
+      badgeText: r.badgeText ? String(r.badgeText) : undefined,
+      compareAtPrice:
+        typeof r.compareAtPrice === 'number' && Number.isFinite(r.compareAtPrice) && r.compareAtPrice > 0
+          ? r.compareAtPrice
+          : undefined,
       createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
       updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now()),
     }))
@@ -131,6 +139,7 @@ export async function pushBrowserShopListings(
   try {
     if (deduped.length > 0 || deletedListingId) {
       let existingExcluded: string[] = [];
+      let existingConfig: ShopStorefrontConfig | undefined;
       try {
         const { data: metaData } = await client
           .from('pos_sync_meta')
@@ -139,11 +148,15 @@ export async function pushBrowserShopListings(
           .maybeSingle();
         const prevPayload = (metaData?.active_invoice ?? null) as {
           excludedProductIds?: unknown[];
+          storefrontConfig?: ShopStorefrontConfig;
         } | null;
         if (Array.isArray(prevPayload?.excludedProductIds)) {
           existingExcluded = prevPayload!.excludedProductIds.filter(
             (id): id is string => typeof id === 'string' && id.length > 0
           );
+        }
+        if (prevPayload?.storefrontConfig) {
+          existingConfig = sanitizeStorefrontConfig(prevPayload.storefrontConfig);
         }
       } catch {
         // Ignore read failure before upsert
@@ -165,6 +178,7 @@ export async function pushBrowserShopListings(
             excludedProductIds: nextExcluded,
             listingsUpdatedAt: Date.now(),
             explicitEmpty: deduped.length === 0 && Boolean(deletedListingId),
+            ...(existingConfig ? { storefrontConfig: existingConfig } : {}),
           },
           last_device_id: 'shop-state-backup',
           revision: Date.now(),
@@ -209,6 +223,60 @@ export async function pushBrowserShopListings(
   }
 
   return ok;
+}
+
+export async function pullBrowserStorefrontConfig(): Promise<ShopStorefrontConfig | null> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return null;
+  const storeId = getStoreId();
+  try {
+    const { data, error } = await client
+      .from('pos_sync_meta')
+      .select('active_invoice')
+      .eq('store_id', `${storeId}::shop_state`)
+      .maybeSingle();
+    if (error) return null;
+    const payload = (data?.active_invoice ?? null) as {
+      storefrontConfig?: Partial<ShopStorefrontConfig>;
+    } | null;
+    if (!payload?.storefrontConfig) return null;
+    return sanitizeStorefrontConfig(payload.storefrontConfig);
+  } catch {
+    return null;
+  }
+}
+
+export async function pushBrowserStorefrontConfig(
+  config: ShopStorefrontConfig
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured) return false;
+  const storeId = getStoreId();
+  const cleanConfig = sanitizeStorefrontConfig({ ...config, updatedAt: Date.now() });
+  try {
+    const { data: metaData } = await client
+      .from('pos_sync_meta')
+      .select('active_invoice')
+      .eq('store_id', `${storeId}::shop_state`)
+      .maybeSingle();
+    const prevPayload = (metaData?.active_invoice ?? {}) as Record<string, unknown>;
+    const { error } = await client.from('pos_sync_meta').upsert(
+      {
+        store_id: `${storeId}::shop_state`,
+        active_invoice: {
+          ...prevPayload,
+          storefrontConfig: cleanConfig,
+        },
+        last_device_id: 'shop-state-backup',
+        revision: Date.now(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'store_id' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 export function buildAdminViewsFromPos(
@@ -279,13 +347,18 @@ export async function fetchPublicCatalogFromBrowserFallback(): Promise<{
   if (!client || !isSupabaseConfigured) return null;
   const storeId = getStoreId();
 
-  const [listings, prodRes, settingsRes] = await Promise.all([
+  const [listings, storefrontConfig, prodRes, settingsRes] = await Promise.all([
     pullBrowserShopListingsRaw(),
+    pullBrowserStorefrontConfig(),
     client.from('pos_products').select('*').eq('store_id', storeId),
     client.from('pos_settings').select('*').eq('store_id', storeId).maybeSingle(),
   ]);
 
   if (!listings || !Array.isArray(prodRes.data)) return null;
+  const effectiveConfig = storefrontConfig ? sanitizeStorefrontConfig(storefrontConfig) : undefined;
+  const hiddenCategorySet = new Set(
+    (effectiveConfig?.hiddenCategories ?? []).map((c) => c.trim())
+  );
 
   const posMap = new Map<string, Product>();
   for (const r of prodRes.data as Record<string, unknown>[]) {
@@ -312,13 +385,27 @@ export async function fetchPublicCatalogFromBrowserFallback(): Promise<{
   }
 
   const publishedRows: ShopProductDTO[] = [];
-  for (const listing of listings.filter((l) => l.status === 'published')) {
+  const sortedPublished = listings
+    .filter((l) => l.status === 'published')
+    .sort((a, b) => {
+      if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+      return a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt;
+    });
+
+  for (const listing of sortedPublished) {
     const p = posMap.get(listing.productId);
     if (!p) continue;
+    if (effectiveConfig?.hideOutOfStock && p.itemType !== 'service' && p.stock <= 0) continue;
     const effectiveCategory =
       (listing.categoryOverride || p.category || 'عام').trim() || 'عام';
+    if (hiddenCategorySet.has(effectiveCategory)) continue;
     const gallery =
       listing.images.length > 0 ? listing.images : p.image ? [p.image] : [];
+    const unitPrice = round2(p.price);
+    const compareAtPrice =
+      typeof listing.compareAtPrice === 'number' && listing.compareAtPrice > unitPrice
+        ? round2(listing.compareAtPrice)
+        : undefined;
     publishedRows.push({
       id: p.id,
       listingId: listing.id,
@@ -329,28 +416,45 @@ export async function fetchPublicCatalogFromBrowserFallback(): Promise<{
       itemType: p.itemType,
       sku: p.sku,
       barcode: p.barcode,
-      price: round2(p.price),
+      price: unitPrice,
+      compareAtPrice,
       stock: p.stock,
       image: gallery[0],
       images: gallery,
       isShortcut: p.isShortcut,
+      featured: Boolean(listing.featured),
+      badgeText: listing.badgeText || undefined,
       priceTiers: p.priceTiers,
     });
   }
 
-  const categories = Array.from(
+  const rawCategories = Array.from(
     new Set(publishedRows.map((p) => (p.category || 'عام').trim()).filter(Boolean))
   );
+  const orderIdx = new Map((effectiveConfig?.categoryOrder ?? []).map((c, idx) => [c.trim(), idx]));
+  const categories = rawCategories.sort((a, b) => {
+    const ia = orderIdx.get(a);
+    const ib = orderIdx.get(b);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
 
   const sRow = settingsRes.data as Record<string, unknown> | null;
-  const store: ShopStoreMeta | undefined = sRow
+  const store: ShopStoreMeta | undefined = sRow || effectiveConfig
     ? {
-        storeName: String(sRow.store_name || 'الأميرة للهاتف النقال'),
-        storeSubtitle: sanitizePublicStoreSubtitle(String(sRow.store_subtitle || '')),
-        storePhone: String(sRow.store_phone || ''),
-        storeAddress: String(sRow.store_address || ''),
-        taxEnabled: Boolean(sRow.tax_enabled),
-        taxRate: Number(sRow.tax_rate ?? 0.15),
+        storeName:
+          effectiveConfig?.storeNameOverride ||
+          String(sRow?.store_name || 'الأميرة للهاتف النقال'),
+        storeSubtitle: sanitizePublicStoreSubtitle(
+          effectiveConfig?.storeSubtitleOverride || String(sRow?.store_subtitle || '')
+        ),
+        storePhone: effectiveConfig?.supportPhone || String(sRow?.store_phone || ''),
+        storeAddress: String(sRow?.store_address || ''),
+        taxEnabled: Boolean(sRow?.tax_enabled),
+        taxRate: Number(sRow?.tax_rate ?? 0.15),
+        storefrontConfig: effectiveConfig,
       }
     : undefined;
 

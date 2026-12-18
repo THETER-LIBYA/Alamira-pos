@@ -544,6 +544,263 @@ var INITIAL_SETTINGS = {
   scannerBeepEnabled: true
 };
 
+// src/utils/shopConfigDefaults.ts
+var SHOP_THEME_PRESETS = {
+  emerald_gold: {
+    id: "emerald_gold",
+    name: "\u0627\u0644\u0632\u0645\u0631\u062F \u0627\u0644\u0645\u0644\u0643\u064A \u0648\u0627\u0644\u0630\u0647\u0628\u064A",
+    subtitle: "\u0627\u0644\u0647\u0648\u064A\u0629 \u0627\u0644\u0623\u0635\u0644\u064A\u0629 \u0627\u0644\u0641\u0627\u062E\u0631\u0629 (\u0627\u0644\u0623\u0645\u064A\u0631\u0629)",
+    primaryColor: "#003D26",
+    deepColor: "#002A1B",
+    accentColor: "#087A43",
+    goldColor: "#D6B66D",
+    backgroundColor: "#F5F7F8"
+  },
+  obsidian_gold: {
+    id: "obsidian_gold",
+    name: "\u0627\u0644\u0623\u0648\u0628\u0633\u064A\u062F\u064A\u0627\u0646 \u0627\u0644\u0623\u0633\u0648\u062F \u0648\u0627\u0644\u0630\u0647\u0628",
+    subtitle: "\u0637\u0627\u0628\u0639 \u062F\u0627\u0643\u0646 \u0641\u0627\u062E\u0631 \u0644\u0644\u0623\u062C\u0647\u0632\u0629 \u0648\u0627\u0644\u0645\u0627\u0631\u0643\u0627\u062A",
+    primaryColor: "#14171F",
+    deepColor: "#0B0D12",
+    accentColor: "#C59B38",
+    goldColor: "#E5C675",
+    backgroundColor: "#F4F4F6"
+  },
+  sapphire_silver: {
+    id: "sapphire_silver",
+    name: "\u0627\u0644\u064A\u0627\u0642\u0648\u062A \u0627\u0644\u0623\u0632\u0631\u0642 \u0627\u0644\u0643\u0644\u0627\u0633\u064A\u0643\u064A",
+    subtitle: "\u0645\u0638\u0647\u0631 \u062A\u0642\u0646\u064A \u062D\u062F\u064A\u062B \u0648\u0623\u0646\u064A\u0642",
+    primaryColor: "#0B2E59",
+    deepColor: "#071D3A",
+    accentColor: "#1665C1",
+    goldColor: "#E2C06D",
+    backgroundColor: "#F4F7FB"
+  },
+  pearl_emerald: {
+    id: "pearl_emerald",
+    name: "\u0627\u0644\u0644\u0624\u0644\u0624\u064A \u0627\u0644\u0623\u062E\u0636\u0631 \u0627\u0644\u0647\u0627\u062F\u0626",
+    subtitle: "\u062A\u0628\u0627\u064A\u0646 \u062F\u0627\u0641\u0626 \u0648\u062E\u0641\u064A\u0641 \u0644\u0644\u0639\u064A\u0646",
+    primaryColor: "#0E4B3B",
+    deepColor: "#073227",
+    accentColor: "#15805D",
+    goldColor: "#CFA85D",
+    backgroundColor: "#F8F8F5"
+  }
+};
+var DEFAULT_LIBYAN_CITIES = [
+  "\u0637\u0631\u0627\u0628\u0644\u0633",
+  "\u0628\u0646\u063A\u0627\u0632\u064A",
+  "\u0645\u0635\u0631\u0627\u062A\u0629",
+  "\u0627\u0644\u0632\u0627\u0648\u064A\u0629",
+  "\u0632\u0644\u064A\u062A\u0646",
+  "\u0627\u0644\u062E\u0645\u0633",
+  "\u0633\u0628\u0647\u0627",
+  "\u0627\u0644\u0628\u064A\u0636\u0627\u0621",
+  "\u062F\u0631\u0646\u0629",
+  "\u0635\u0628\u0631\u0627\u062A\u0629",
+  "\u063A\u0631\u064A\u0627\u0646"
+];
+var DEFAULT_QUICK_SERVICES = [
+  { key: "categories", label: "\u062C\u0645\u064A\u0639 \u0627\u0644\u0623\u0642\u0633\u0627\u0645", enabled: true },
+  { key: "wallet", label: "\u0645\u062D\u0641\u0638\u062A\u064A", enabled: true },
+  { key: "deals", label: "\u0639\u0631\u0648\u0636 \u0648\u062E\u062F\u0645\u0627\u062A", enabled: true },
+  { key: "warranty", label: "\u0636\u0645\u0627\u0646 \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A", enabled: true },
+  { key: "support", label: "\u062E\u062F\u0645\u0627\u062A \u0627\u0644\u0632\u0628\u0627\u0626\u0646", enabled: true }
+];
+var DEFAULT_HERO_SLIDES = [
+  {
+    id: "slide-1",
+    badge: "\u0639\u0631\u0648\u0636 \u062D\u0635\u0631\u064A\u0629",
+    titleTop: "\u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641",
+    titleGold: "\u0628\u0623\u0641\u0636\u0644 \u0627\u0644\u0623\u0633\u0639\u0627\u0631",
+    ctaLabel: "\u062A\u0633\u0648\u0642 \u0627\u0644\u0622\u0646",
+    image: "",
+    filterKeyword: "",
+    enabled: true
+  },
+  {
+    id: "slide-2",
+    badge: "\u062A\u0634\u0643\u064A\u0644\u0629 \u0645\u0645\u064A\u0632\u0629",
+    titleTop: "\u0633\u0645\u0627\u0639\u0627\u062A \u0623\u0635\u0644\u064A\u0629",
+    titleGold: "\u0628\u0635\u0648\u062A \u0646\u0642\u064A \u0648\u0639\u0632\u0644 \u0641\u0627\u0626\u0642",
+    ctaLabel: "\u062A\u0633\u0648\u0642 \u0627\u0644\u0622\u0646",
+    image: "",
+    filterKeyword: "\u0633\u0645\u0627\u0639",
+    enabled: true
+  },
+  {
+    id: "slide-3",
+    badge: "\u062C\u0648\u062F\u0629 \u0645\u0636\u0645\u0648\u0646\u0629",
+    titleTop: "\u0633\u0627\u0639\u0627\u062A \u0648\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A",
+    titleGold: "\u062A\u0648\u0627\u0643\u0628 \u064A\u0648\u0645\u0643 \u0628\u062B\u0642\u0629",
+    ctaLabel: "\u062A\u0633\u0648\u0642 \u0627\u0644\u0622\u0646",
+    image: "",
+    filterKeyword: "\u0625\u0644\u0643\u062A\u0631\u0648\u0646",
+    enabled: true
+  }
+];
+function createDefaultStorefrontConfig() {
+  const preset = SHOP_THEME_PRESETS.emerald_gold;
+  return {
+    storeNameOverride: "",
+    brandBadgeText: "\u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644",
+    storeSubtitleOverride: "",
+    logoUrl: "",
+    announcementEnabled: false,
+    announcementText: "\u062A\u0648\u0635\u064A\u0644 \u0633\u0631\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u062F\u0646 \u0627\u0644\u0644\u064A\u0628\u064A\u0629 \u0645\u0639 \u0625\u0645\u0643\u0627\u0646\u064A\u0629 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629 \u0639\u0646\u062F \u0627\u0644\u0627\u0633\u062A\u0644\u0627\u0645",
+    announcementBgColor: "#002A1B",
+    themePreset: "emerald_gold",
+    primaryColor: preset.primaryColor,
+    deepColor: preset.deepColor,
+    accentColor: preset.accentColor,
+    goldColor: preset.goldColor,
+    backgroundColor: preset.backgroundColor,
+    heroSlides: DEFAULT_HERO_SLIDES.map((s) => ({ ...s })),
+    promoBannerEnabled: true,
+    promoBannerTitle: "\u062E\u0635\u0648\u0645\u0627\u062A \u0645\u0645\u064A\u0632\u0629",
+    promoBannerSubtitle: "\u0639\u0644\u0649 \u0645\u062C\u0645\u0648\u0639\u0629 \u0645\u062E\u062A\u0627\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A",
+    promoBannerCta: "\u0627\u0633\u062A\u0639\u0631\u0636 \u0627\u0644\u0639\u0631\u0648\u0636",
+    showQuickServices: true,
+    quickServices: DEFAULT_QUICK_SERVICES.map((q) => ({ ...q })),
+    catalogSectionTitle: "\u0623\u062D\u062F\u062B \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A",
+    initialGridCount: 8,
+    defaultSortMode: "featured",
+    hideOutOfStock: false,
+    showStockBadge: false,
+    categoryOrder: [],
+    hiddenCategories: [],
+    warrantyTitle: "\u0636\u0645\u0627\u0646 \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A \u0648\u0627\u0644\u062C\u0648\u062F\u0629",
+    warrantyItems: [
+      {
+        title: "\u0641\u062D\u0635 \u0648\u0636\u0645\u0627\u0646 \u0627\u0644\u062C\u0648\u062F\u0629 \u0627\u0644\u0623\u0635\u0644\u064A\u0629",
+        body: "\u062C\u0645\u064A\u0639 \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A \u0623\u0635\u0644\u064A\u0629 \u0648\u0645\u0641\u062D\u0648\u0635\u0629 \u0642\u0628\u0644 \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u0639 \u0625\u0645\u0643\u0627\u0646\u064A\u0629 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629 \u0639\u0646\u062F \u0627\u0644\u0627\u0633\u062A\u0644\u0627\u0645."
+      },
+      {
+        title: "\u062A\u0648\u0635\u064A\u0644 \u0622\u0645\u0646 \u0644\u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u062F\u0646 \u0627\u0644\u0644\u064A\u0628\u064A\u0629",
+        body: "\u062A\u063A\u0644\u064A\u0641 \u0645\u062D\u0643\u0645 \u0648\u0634\u062D\u0646 \u0633\u0631\u064A\u0639 \u0645\u0639 \u0631\u0628\u0637 \u0645\u0628\u0627\u0634\u0631 \u0644\u0641\u0648\u0627\u062A\u064A\u0631 \u0627\u0644\u0645\u062A\u062C\u0631 \u0648\u062D\u0627\u0644\u0629 \u0627\u0644\u0637\u0644\u0628."
+      }
+    ],
+    supportPhone: "",
+    supportWhatsapp: "",
+    supportHours: "\u064A\u0648\u0645\u064A\u0627\u064B \u0645\u0646 10:00 \u0635\u0628\u0627\u062D\u0627\u064B \u062D\u062A\u0649 10:00 \u0645\u0633\u0627\u0621\u064B",
+    deliveryFee: 0,
+    freeShippingThreshold: 0,
+    estimatedDeliveryText: "\u0627\u0644\u062A\u0648\u0635\u064A\u0644 \u062E\u0644\u0627\u0644 24 - 48 \u0633\u0627\u0639\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062F\u0646 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629",
+    enabledCities: [...DEFAULT_LIBYAN_CITIES],
+    enabledPaymentMethods: ["wallet", "mypay", "cod"],
+    isStoreOpen: true,
+    maintenanceMessage: "\u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u063A\u0644\u0642 \u0645\u0624\u0642\u062A\u0627\u064B \u0644\u0644\u062A\u062D\u062F\u064A\u062B \u0648\u0627\u0644\u062C\u0631\u062F\u060C \u0646\u0639\u0648\u062F \u0644\u0644\u0639\u0645\u0644 \u0642\u0631\u064A\u0628\u0627\u064B.",
+    updatedAt: 0
+  };
+}
+function sanitizeHexColor(value, fallback) {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) return trimmed.toUpperCase();
+  return fallback;
+}
+function sanitizeStorefrontMediaUrl(value) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/api/shop/media/") || trimmed.startsWith("/") || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+    return trimmed.slice(0, 6e5);
+  }
+  return "";
+}
+function clampString(val, maxLen, fallback = "") {
+  if (typeof val !== "string") return fallback;
+  return val.trim().slice(0, maxLen);
+}
+function sanitizeStorefrontConfig(raw, prev) {
+  const base = prev ? { ...createDefaultStorefrontConfig(), ...prev } : createDefaultStorefrontConfig();
+  if (!raw || typeof raw !== "object") return base;
+  const presetId = raw.themePreset && raw.themePreset in SHOP_THEME_PRESETS ? raw.themePreset : base.themePreset;
+  const validSort = raw.defaultSortMode === "price_asc" || raw.defaultSortMode === "price_desc" || raw.defaultSortMode === "in_stock" || raw.defaultSortMode === "featured" ? raw.defaultSortMode : base.defaultSortMode;
+  const heroSlides = Array.isArray(raw.heroSlides) ? raw.heroSlides.slice(0, 8).map((s, idx) => ({
+    id: clampString(s?.id, 40, `slide-${idx + 1}`),
+    badge: clampString(s?.badge, 40, "\u0639\u0631\u0636 \u062E\u0627\u0635"),
+    titleTop: clampString(s?.titleTop, 80, "\u0639\u0631\u0648\u0636 \u0627\u0644\u0645\u062A\u062C\u0631"),
+    titleGold: clampString(s?.titleGold, 80, ""),
+    ctaLabel: clampString(s?.ctaLabel, 32, "\u062A\u0633\u0648\u0642 \u0627\u0644\u0622\u0646"),
+    image: sanitizeStorefrontMediaUrl(s?.image),
+    filterKeyword: clampString(s?.filterKeyword, 60, ""),
+    enabled: s?.enabled !== false
+  })).filter((s) => s.titleTop.length > 0 || s.titleGold.length > 0) : base.heroSlides;
+  const rawQuickMap = /* @__PURE__ */ new Map();
+  for (const item of base.quickServices) rawQuickMap.set(item.key, { ...item });
+  if (Array.isArray(raw.quickServices)) {
+    for (const q of raw.quickServices) {
+      if (q && rawQuickMap.has(q.key)) {
+        rawQuickMap.set(q.key, {
+          key: q.key,
+          label: clampString(q.label, 30, rawQuickMap.get(q.key).label) || rawQuickMap.get(q.key).label,
+          enabled: q.enabled !== false
+        });
+      }
+    }
+  }
+  const warrantyItems = Array.isArray(raw.warrantyItems) ? raw.warrantyItems.slice(0, 6).map((w) => ({
+    title: clampString(w?.title, 80),
+    body: clampString(w?.body, 280)
+  })).filter((w) => w.title.length > 0 || w.body.length > 0) : base.warrantyItems;
+  const enabledCities = Array.isArray(raw.enabledCities) ? Array.from(
+    new Set(
+      raw.enabledCities.map((c) => clampString(c, 40)).filter(Boolean)
+    )
+  ).slice(0, 30) : base.enabledCities;
+  const rawMethods = Array.isArray(raw.enabledPaymentMethods) ? raw.enabledPaymentMethods.filter(
+    (m) => m === "wallet" || m === "mypay" || m === "cod"
+  ) : base.enabledPaymentMethods;
+  const enabledPaymentMethods = rawMethods.length > 0 ? Array.from(new Set(rawMethods)) : ["wallet", "mypay", "cod"];
+  const deliveryFeeRaw = Number(raw.deliveryFee ?? base.deliveryFee);
+  const freeThresholdRaw = Number(raw.freeShippingThreshold ?? base.freeShippingThreshold);
+  const initialCountRaw = Number(raw.initialGridCount ?? base.initialGridCount);
+  return {
+    storeNameOverride: clampString(raw.storeNameOverride ?? base.storeNameOverride, 80),
+    brandBadgeText: clampString(raw.brandBadgeText ?? base.brandBadgeText, 40) || "\u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644",
+    storeSubtitleOverride: clampString(raw.storeSubtitleOverride ?? base.storeSubtitleOverride, 120),
+    logoUrl: raw.logoUrl !== void 0 ? sanitizeStorefrontMediaUrl(raw.logoUrl) : base.logoUrl,
+    announcementEnabled: raw.announcementEnabled !== void 0 ? Boolean(raw.announcementEnabled) : base.announcementEnabled,
+    announcementText: clampString(raw.announcementText ?? base.announcementText, 180),
+    announcementBgColor: sanitizeHexColor(raw.announcementBgColor, base.announcementBgColor),
+    themePreset: presetId,
+    primaryColor: sanitizeHexColor(raw.primaryColor, base.primaryColor),
+    deepColor: sanitizeHexColor(raw.deepColor, base.deepColor),
+    accentColor: sanitizeHexColor(raw.accentColor, base.accentColor),
+    goldColor: sanitizeHexColor(raw.goldColor, base.goldColor),
+    backgroundColor: sanitizeHexColor(raw.backgroundColor, base.backgroundColor),
+    heroSlides: heroSlides.length > 0 ? heroSlides : base.heroSlides,
+    promoBannerEnabled: raw.promoBannerEnabled !== void 0 ? Boolean(raw.promoBannerEnabled) : base.promoBannerEnabled,
+    promoBannerTitle: clampString(raw.promoBannerTitle ?? base.promoBannerTitle, 60) || "\u062E\u0635\u0648\u0645\u0627\u062A \u0645\u0645\u064A\u0632\u0629",
+    promoBannerSubtitle: clampString(raw.promoBannerSubtitle ?? base.promoBannerSubtitle, 120),
+    promoBannerCta: clampString(raw.promoBannerCta ?? base.promoBannerCta, 32) || "\u0627\u0633\u062A\u0639\u0631\u0636 \u0627\u0644\u0639\u0631\u0648\u0636",
+    showQuickServices: raw.showQuickServices !== void 0 ? Boolean(raw.showQuickServices) : base.showQuickServices,
+    quickServices: Array.from(rawQuickMap.values()),
+    catalogSectionTitle: clampString(raw.catalogSectionTitle ?? base.catalogSectionTitle, 50) || "\u0623\u062D\u062F\u062B \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A",
+    initialGridCount: Number.isFinite(initialCountRaw) && initialCountRaw >= 4 && initialCountRaw <= 100 ? Math.round(initialCountRaw) : base.initialGridCount,
+    defaultSortMode: validSort,
+    hideOutOfStock: raw.hideOutOfStock !== void 0 ? Boolean(raw.hideOutOfStock) : base.hideOutOfStock,
+    showStockBadge: raw.showStockBadge !== void 0 ? Boolean(raw.showStockBadge) : base.showStockBadge,
+    categoryOrder: Array.isArray(raw.categoryOrder) ? Array.from(new Set(raw.categoryOrder.map((c) => clampString(c, 50)).filter(Boolean))).slice(0, 40) : base.categoryOrder,
+    hiddenCategories: Array.isArray(raw.hiddenCategories) ? Array.from(new Set(raw.hiddenCategories.map((c) => clampString(c, 50)).filter(Boolean))).slice(0, 40) : base.hiddenCategories,
+    warrantyTitle: clampString(raw.warrantyTitle ?? base.warrantyTitle, 60) || "\u0636\u0645\u0627\u0646 \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A \u0648\u0627\u0644\u062C\u0648\u062F\u0629",
+    warrantyItems: warrantyItems.length > 0 ? warrantyItems : base.warrantyItems,
+    supportPhone: clampString(raw.supportPhone ?? base.supportPhone, 24),
+    supportWhatsapp: clampString(raw.supportWhatsapp ?? base.supportWhatsapp, 24),
+    supportHours: clampString(raw.supportHours ?? base.supportHours, 80),
+    deliveryFee: Number.isFinite(deliveryFeeRaw) && deliveryFeeRaw >= 0 && deliveryFeeRaw <= 5e3 ? Math.round(deliveryFeeRaw * 100) / 100 : base.deliveryFee,
+    freeShippingThreshold: Number.isFinite(freeThresholdRaw) && freeThresholdRaw >= 0 && freeThresholdRaw <= 1e5 ? Math.round(freeThresholdRaw * 100) / 100 : base.freeShippingThreshold,
+    estimatedDeliveryText: clampString(raw.estimatedDeliveryText ?? base.estimatedDeliveryText, 120),
+    enabledCities: enabledCities.length > 0 ? enabledCities : [...DEFAULT_LIBYAN_CITIES],
+    enabledPaymentMethods,
+    isStoreOpen: raw.isStoreOpen !== void 0 ? Boolean(raw.isStoreOpen) : base.isStoreOpen,
+    maintenanceMessage: clampString(raw.maintenanceMessage ?? base.maintenanceMessage, 200) || base.maintenanceMessage,
+    updatedAt: typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now()
+  };
+}
+
 // src/utils/posEngine.ts
 function round2(value) {
   return Number(value.toFixed(2));
@@ -2258,6 +2515,7 @@ function createEmptyShopDb() {
     excludedProductIds: [],
     listingsInitialized: false,
     nextOrderSeq: 1001,
+    storefrontConfig: createDefaultStorefrontConfig(),
     updatedAt: Date.now()
   };
 }
@@ -2285,7 +2543,8 @@ function readShopDb() {
           )
         ) : [],
         listingsInitialized: Boolean(parsed.listingsInitialized),
-        nextOrderSeq: typeof parsed.nextOrderSeq === "number" && parsed.nextOrderSeq >= 1001 ? parsed.nextOrderSeq : 1001
+        nextOrderSeq: typeof parsed.nextOrderSeq === "number" && parsed.nextOrderSeq >= 1001 ? parsed.nextOrderSeq : 1001,
+        storefrontConfig: sanitizeStorefrontConfig(parsed.storefrontConfig, base.storefrontConfig)
       };
     }
   } catch (err) {
@@ -2401,6 +2660,9 @@ function mergeShopDbFromRemote(remote) {
   const mergedExcludedProductIds = Array.from(
     /* @__PURE__ */ new Set([...remote.excludedProductIds || [], ...local.excludedProductIds || []])
   ).filter((pid) => typeof pid === "string" && pid.length > 0 && !activeListedProductIds.has(pid));
+  const remoteConfig = remote.storefrontConfig ? sanitizeStorefrontConfig(remote.storefrontConfig) : void 0;
+  const localConfig = sanitizeStorefrontConfig(local.storefrontConfig);
+  const mergedConfig = remoteConfig && remoteConfig.updatedAt >= localConfig.updatedAt ? remoteConfig : localConfig;
   const next = {
     ...local,
     customers: mergedCustomers,
@@ -2412,6 +2674,7 @@ function mergeShopDbFromRemote(remote) {
     excludedProductIds: mergedExcludedProductIds,
     listingsInitialized: local.listingsInitialized || Boolean(remote.hasRemoteListings) || mergedListings.length > 0 || mergedExcludedProductIds.length > 0,
     nextOrderSeq: Math.max(local.nextOrderSeq || 1001, nextSeqFromOrders),
+    storefrontConfig: mergedConfig,
     updatedAt: Date.now()
   };
   writeShopDb(next);
@@ -2525,6 +2788,8 @@ function upsertShopListing(posDb, input) {
   const validStatus = input.status === "published" || input.status === "hidden" || input.status === "draft" ? input.status : "draft";
   const existing = (input.id ? shopDb.listings.find((l) => l.id === input.id) : void 0) || shopDb.listings.find((l) => l.productId === input.productId);
   const images = input.images !== void 0 ? sanitizeImageList(input.images) : existing?.images ?? (posProd.image ? [posProd.image] : []);
+  const sanitizedCompareAt = input.compareAtPrice === null ? void 0 : typeof input.compareAtPrice === "number" && Number.isFinite(input.compareAtPrice) && input.compareAtPrice > 0 ? round2(input.compareAtPrice) : existing?.compareAtPrice;
+  const sanitizedBadgeText = input.badgeText !== void 0 ? String(input.badgeText).trim().slice(0, 28) || void 0 : existing?.badgeText;
   shopDb.excludedProductIds = (shopDb.excludedProductIds || []).filter((id) => id !== posProd.id);
   if (existing) {
     existing.description = input.description !== void 0 ? String(input.description).trim() : existing.description;
@@ -2533,6 +2798,15 @@ function upsertShopListing(posDb, input) {
     existing.status = validStatus;
     if (typeof input.sortOrder === "number" && Number.isFinite(input.sortOrder)) {
       existing.sortOrder = Math.trunc(input.sortOrder);
+    }
+    if (input.featured !== void 0) {
+      existing.featured = Boolean(input.featured);
+    }
+    if (input.badgeText !== void 0) {
+      existing.badgeText = sanitizedBadgeText;
+    }
+    if (input.compareAtPrice !== void 0) {
+      existing.compareAtPrice = sanitizedCompareAt;
     }
     existing.updatedAt = now;
     shopDb.listingsInitialized = true;
@@ -2548,6 +2822,9 @@ function upsertShopListing(posDb, input) {
     images,
     status: validStatus,
     sortOrder: typeof input.sortOrder === "number" && Number.isFinite(input.sortOrder) ? Math.trunc(input.sortOrder) : maxOrder + 1,
+    featured: Boolean(input.featured),
+    badgeText: sanitizedBadgeText,
+    compareAtPrice: sanitizedCompareAt,
     createdAt: now,
     updatedAt: now
   };
@@ -2577,9 +2854,79 @@ function updateShopListingById(posDb, listingId, patch) {
   if (typeof patch.sortOrder === "number" && Number.isFinite(patch.sortOrder)) {
     listing.sortOrder = Math.trunc(patch.sortOrder);
   }
+  if (patch.featured !== void 0) {
+    listing.featured = Boolean(patch.featured);
+  }
+  if (patch.badgeText !== void 0) {
+    listing.badgeText = String(patch.badgeText).trim().slice(0, 28) || void 0;
+  }
+  if (patch.compareAtPrice !== void 0) {
+    listing.compareAtPrice = patch.compareAtPrice !== null && typeof patch.compareAtPrice === "number" && Number.isFinite(patch.compareAtPrice) && patch.compareAtPrice > 0 ? round2(patch.compareAtPrice) : void 0;
+  }
   listing.updatedAt = Date.now();
   writeShopDb(shopDb);
   return { ok: true, view: toAdminListingView(listing, posDb.products || []) };
+}
+function getStorefrontConfig() {
+  const shopDb = readShopDb();
+  return sanitizeStorefrontConfig(shopDb.storefrontConfig);
+}
+function updateStorefrontConfig(patch) {
+  const shopDb = readShopDb();
+  const next = sanitizeStorefrontConfig(
+    { ...patch, updatedAt: Date.now() },
+    shopDb.storefrontConfig
+  );
+  shopDb.storefrontConfig = next;
+  writeShopDb(shopDb);
+  return next;
+}
+function bulkUpdateShopListings(posDb, action, orderedIds) {
+  const shopDb = ensureStarterListings(posDb);
+  const posMap = new Map((posDb.products || []).map((p) => [p.id, p]));
+  const now = Date.now();
+  let affectedCount = 0;
+  if (action === "publish_drafts") {
+    for (const l of shopDb.listings) {
+      if (l.status === "draft") {
+        l.status = "published";
+        l.updatedAt = now;
+        affectedCount += 1;
+      }
+    }
+  } else if (action === "hide_out_of_stock") {
+    for (const l of shopDb.listings) {
+      const prod = posMap.get(l.productId);
+      if (l.status === "published" && (!prod || prod.itemType !== "service" && prod.stock <= 0)) {
+        l.status = "hidden";
+        l.updatedAt = now;
+        affectedCount += 1;
+      }
+    }
+  } else if (action === "reorder" && Array.isArray(orderedIds)) {
+    const orderIdx = /* @__PURE__ */ new Map();
+    orderedIds.forEach((id, i) => orderIdx.set(id, i + 1));
+    let tail = orderedIds.length + 1;
+    for (const l of shopDb.listings) {
+      const targetOrder = orderIdx.get(l.id);
+      if (targetOrder !== void 0) {
+        if (l.sortOrder !== targetOrder) {
+          l.sortOrder = targetOrder;
+          l.updatedAt = now;
+          affectedCount += 1;
+        }
+      } else {
+        l.sortOrder = tail++;
+      }
+    }
+  }
+  if (affectedCount > 0) {
+    writeShopDb(shopDb);
+  }
+  return {
+    affectedCount,
+    listings: shopDb.listings.slice().sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt).map((listing) => toAdminListingView(listing, posDb.products || []))
+  };
 }
 function deleteShopListingById(listingId) {
   const shopDb = readShopDb();
@@ -2597,17 +2944,28 @@ function deleteShopListingById(listingId) {
 }
 function buildPublicShopCatalog(posDb) {
   const shopDb = ensureStarterListings(posDb);
+  const config2 = sanitizeStorefrontConfig(shopDb.storefrontConfig);
+  const hiddenCategorySet = new Set(config2.hiddenCategories.map((c) => c.trim()));
   const posMap = /* @__PURE__ */ new Map();
   for (const p of posDb.products || []) {
     if (!p.hidden) posMap.set(p.id, p);
   }
   const publishedRows = [];
-  const orderedListings = shopDb.listings.filter((l) => l.status === "published").sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt);
+  const orderedListings = shopDb.listings.filter((l) => l.status === "published").sort((a, b) => {
+    if (Boolean(a.featured) !== Boolean(b.featured)) {
+      return a.featured ? -1 : 1;
+    }
+    return a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt;
+  });
   for (const listing of orderedListings) {
     const p = posMap.get(listing.productId);
     if (!p) continue;
+    if (config2.hideOutOfStock && p.itemType !== "service" && p.stock <= 0) continue;
     const effectiveCategory = (listing.categoryOverride || p.category || "\u0639\u0627\u0645").trim() || "\u0639\u0627\u0645";
+    if (hiddenCategorySet.has(effectiveCategory)) continue;
     const gallery = listing.images.length > 0 ? listing.images : p.image ? [p.image] : [];
+    const unitPrice = round2(p.price);
+    const compareAtPrice = typeof listing.compareAtPrice === "number" && listing.compareAtPrice > unitPrice ? round2(listing.compareAtPrice) : void 0;
     publishedRows.push({
       id: p.id,
       listingId: listing.id,
@@ -2618,27 +2976,40 @@ function buildPublicShopCatalog(posDb) {
       itemType: p.itemType,
       sku: p.sku,
       barcode: p.barcode,
-      price: round2(p.price),
+      price: unitPrice,
+      compareAtPrice,
       stock: p.stock,
       image: gallery[0],
       images: gallery,
       isShortcut: p.isShortcut,
+      featured: Boolean(listing.featured),
+      badgeText: listing.badgeText || void 0,
       priceTiers: p.priceTiers
     });
   }
-  const categories = Array.from(
+  const rawCategories = Array.from(
     new Set(publishedRows.map((p) => (p.category || "\u0639\u0627\u0645").trim()).filter(Boolean))
   );
-  const rawSubtitle = (posDb.settings.storeSubtitle || "").trim();
+  const orderIdx = new Map(config2.categoryOrder.map((c, idx) => [c.trim(), idx]));
+  const categories = rawCategories.sort((a, b) => {
+    const ia = orderIdx.get(a);
+    const ib = orderIdx.get(b);
+    if (ia !== void 0 && ib !== void 0) return ia - ib;
+    if (ia !== void 0) return -1;
+    if (ib !== void 0) return 1;
+    return 0;
+  });
+  const rawSubtitle = (config2.storeSubtitleOverride || posDb.settings.storeSubtitle || "").trim();
   const publicSubtitle = !rawSubtitle || /نقاط\s*(?:ال)?بيع|إدارة\s*الأعمال|POS/i.test(rawSubtitle) ? "\u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A \u0627\u0644\u0623\u0635\u0644\u064A\u0629 \xB7 \u062C\u0648\u062F\u0629 \u0648\u062B\u0642\u0629" : rawSubtitle;
   return {
     store: {
-      storeName: posDb.settings.storeName || "\u0627\u0644\u0623\u0645\u064A\u0631\u0629 \u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644",
+      storeName: config2.storeNameOverride || posDb.settings.storeName || "\u0627\u0644\u0623\u0645\u064A\u0631\u0629 \u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644",
       storeSubtitle: publicSubtitle,
-      storePhone: posDb.settings.storePhone || "",
+      storePhone: config2.supportPhone || posDb.settings.storePhone || "",
       storeAddress: posDb.settings.storeAddress || "",
       taxEnabled: Boolean(posDb.settings.taxEnabled),
-      taxRate: Number(posDb.settings.taxRate ?? 0.15)
+      taxRate: Number(posDb.settings.taxRate ?? 0.15),
+      storefrontConfig: config2
     },
     categories,
     products: publishedRows
@@ -3006,6 +3377,21 @@ function syncConfirmedOrderIntoPos(order, posDb, options) {
 }
 function placeShopOrder(customerId, input, posDb) {
   const shopDb = ensureStarterListings(posDb);
+  const config2 = sanitizeStorefrontConfig(shopDb.storefrontConfig);
+  if (!config2.isStoreOpen) {
+    return {
+      ok: false,
+      status: 403,
+      error: config2.maintenanceMessage || "\u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u063A\u0644\u0642 \u0645\u0624\u0642\u062A\u0627\u064B \u0644\u0627\u0633\u062A\u0642\u0628\u0627\u0644 \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629"
+    };
+  }
+  if (!config2.enabledPaymentMethods.includes(input.paymentMethod)) {
+    return {
+      ok: false,
+      status: 422,
+      error: "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u062F\u0641\u0639 \u0627\u0644\u0645\u062E\u062A\u0627\u0631\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0644\u0629 \u062D\u0627\u0644\u064A\u0627\u064B \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u062A\u062C\u0631"
+    };
+  }
   const customer = shopDb.customers.find((c) => c.id === customerId);
   if (!customer) {
     return { ok: false, status: 401, error: "\u064A\u062C\u0628 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u0637\u0644\u0628" };
@@ -3064,7 +3450,8 @@ function placeShopOrder(customerId, input, posDb) {
   const taxEnabled = Boolean(posDb.settings.taxEnabled);
   const taxRate = Number(posDb.settings.taxRate ?? 0.15);
   const taxAmount = taxEnabled ? round2(subtotal * taxRate) : 0;
-  const grandTotal = round2(subtotal + taxAmount);
+  const deliveryFee = config2.deliveryFee > 0 && (config2.freeShippingThreshold <= 0 || subtotal < config2.freeShippingThreshold) ? round2(config2.deliveryFee) : 0;
+  const grandTotal = round2(subtotal + taxAmount + deliveryFee);
   if (input.paymentMethod === "wallet" && customer.walletBalance < grandTotal) {
     return {
       ok: false,
@@ -3088,6 +3475,7 @@ function placeShopOrder(customerId, input, posDb) {
     notes: (input.notes || "").trim(),
     items: orderItems,
     subtotal,
+    deliveryFee,
     taxAmount,
     grandTotal,
     paymentMethod: input.paymentMethod,
@@ -3702,6 +4090,7 @@ async function pullShopDbWithSupabase(force = false) {
       updatedAt: Number(r.updated_at || Date.now())
     })) : [];
     const backupPayload = shopMetaRes?.data?.active_invoice ?? null;
+    const remoteStorefrontConfig = backupPayload?.storefrontConfig ? sanitizeStorefrontConfig(backupPayload.storefrontConfig) : void 0;
     const backupExcludedProductIds = Array.isArray(backupPayload?.excludedProductIds) ? Array.from(
       new Set(
         backupPayload.excludedProductIds.filter(
@@ -3720,6 +4109,9 @@ async function pullShopDbWithSupabase(force = false) {
       images: Array.isArray(r.images) ? r.images : [],
       status: String(r.status || "draft") || "draft",
       sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
+      featured: Boolean(r.featured),
+      badgeText: r.badgeText ? String(r.badgeText) : void 0,
+      compareAtPrice: typeof r.compareAtPrice === "number" && Number.isFinite(r.compareAtPrice) && r.compareAtPrice > 0 ? r.compareAtPrice : void 0,
       createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
       updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now())
     })).filter((l) => Boolean(l.id && l.productId)) : [];
@@ -3775,7 +4167,7 @@ async function pullShopDbWithSupabase(force = false) {
       }
     }
     lastShopSupabasePullAt = now;
-    if (customers.length > 0 || walletTransactions.length > 0 || orders.length > 0 || listings.length > 0 || backupExcludedProductIds.length > 0 || hasRemoteListings || walletTopups.length > 0 || Object.keys(otpChallenges).length > 0) {
+    if (customers.length > 0 || walletTransactions.length > 0 || orders.length > 0 || listings.length > 0 || backupExcludedProductIds.length > 0 || hasRemoteListings || Boolean(remoteStorefrontConfig) || walletTopups.length > 0 || Object.keys(otpChallenges).length > 0) {
       return mergeShopDbFromRemote({
         customers,
         walletTransactions,
@@ -3784,7 +4176,8 @@ async function pullShopDbWithSupabase(force = false) {
         orders,
         listings,
         excludedProductIds: backupExcludedProductIds,
-        hasRemoteListings
+        hasRemoteListings,
+        storefrontConfig: remoteStorefrontConfig
       });
     }
   } catch {
@@ -3919,7 +4312,8 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb, options) {
             listings: dedupedListings,
             excludedProductIds: shopDb.excludedProductIds || [],
             listingsUpdatedAt: Date.now(),
-            explicitEmpty: dedupedListings.length === 0 && Boolean(options?.allowEmptyListings)
+            explicitEmpty: dedupedListings.length === 0 && Boolean(options?.allowEmptyListings),
+            storefrontConfig: shopDb.storefrontConfig
           },
           last_device_id: "shop-state-backup",
           revision: Date.now(),
@@ -3933,6 +4327,24 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb, options) {
       } else {
         backupSynced = true;
       }
+    } else if (shopDb.storefrontConfig?.updatedAt) {
+      const { data: existingMeta } = await client.from("pos_sync_meta").select("active_invoice").eq("store_id", `${storeId}::shop_state`).maybeSingle();
+      const prevInv = existingMeta?.active_invoice ?? {};
+      const { error: cfgBackupErr } = await client.from("pos_sync_meta").upsert(
+        {
+          store_id: `${storeId}::shop_state`,
+          active_invoice: {
+            ...prevInv,
+            storefrontConfig: shopDb.storefrontConfig
+          },
+          last_device_id: "shop-state-backup",
+          revision: Date.now(),
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        },
+        { onConflict: "store_id" }
+      );
+      if (!cfgBackupErr) backupSynced = true;
+      tableSynced = true;
     } else {
       tableSynced = true;
     }
@@ -4011,7 +4423,8 @@ async function deleteShopListingFromSupabase(listingId) {
           listings: remaining,
           excludedProductIds: shopSnap.excludedProductIds || [],
           listingsUpdatedAt: Date.now(),
-          explicitEmpty: remaining.length === 0
+          explicitEmpty: remaining.length === 0,
+          storefrontConfig: shopSnap.storefrontConfig
         },
         last_device_id: "shop-state-backup",
         revision: Date.now(),
@@ -4360,6 +4773,54 @@ function createPosExpressApp() {
       cloudWarning: result.syncStatus.warning
     });
   });
+  app2.get("/api/pos/shop-config", async (_req, res) => {
+    await pullShopDbWithSupabase(true);
+    const config2 = getStorefrontConfig();
+    res.json({
+      ok: true,
+      config: config2,
+      supabaseConfigured: isSupabaseConfigured
+    });
+  });
+  app2.put("/api/pos/shop-config", async (req, res) => {
+    const patch = req.body || {};
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const config2 = updateStorefrontConfig(patch);
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { config: config2, syncStatus };
+    });
+    res.json({
+      ok: true,
+      config: result.config,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.cloudSynced,
+      cloudWarning: result.syncStatus.warning
+    });
+  });
+  app2.post("/api/pos/shop-listings/bulk-action", async (req, res) => {
+    const body = req.body || {};
+    if (body.action !== "publish_drafts" && body.action !== "hide_out_of_stock" && body.action !== "reorder") {
+      res.status(400).json({ ok: false, message: "\u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u062C\u0645\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645" });
+      return;
+    }
+    const result = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
+      const out = bulkUpdateShopListings(db, body.action, body.orderedIds);
+      const syncStatus = await flushMirrorToSupabase(db, db);
+      return { ...out, syncStatus };
+    });
+    res.json({
+      ok: true,
+      affectedCount: result.affectedCount,
+      listings: result.listings,
+      supabaseConfigured: isSupabaseConfigured,
+      cloudSynced: result.syncStatus.listingsSynced,
+      cloudWarning: result.syncStatus.warning
+    });
+  });
   app2.post("/api/pos/shop-listings", async (req, res) => {
     const body = req.body || {};
     if (!body.productId) {
@@ -4383,7 +4844,10 @@ function createPosExpressApp() {
         categoryOverride: body.categoryOverride,
         images: body.images,
         status: body.status,
-        sortOrder: body.sortOrder
+        sortOrder: body.sortOrder,
+        featured: body.featured,
+        badgeText: body.badgeText,
+        compareAtPrice: body.compareAtPrice
       });
       if (!upserted.ok) return upserted;
       const syncStatus = await flushMirrorToSupabase(posMutated ? prevDbSnapshot : db, db);
@@ -4538,6 +5002,53 @@ function createPosExpressApp() {
       return;
     }
     res.sendFile(filePath);
+  });
+  app2.get("/api/shop/manifest.webmanifest", (req, res) => {
+    const reqHost = normalizeHostname(
+      req.headers["x-forwarded-host"] || req.headers.host
+    );
+    const shopBase = getShopBasePath(reqHost);
+    const isRootShop = shopBase === "/";
+    const cfg = getStorefrontConfig();
+    const storeName = cfg.storeNameOverride?.trim() || db.settings.storeName?.trim() || "\u0627\u0644\u0623\u0645\u064A\u0631\u0629 \u0644\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0646\u0642\u0627\u0644";
+    const fullName = storeName.includes("\u0645\u062A\u062C\u0631") ? storeName : `\u0645\u062A\u062C\u0631 ${storeName}`;
+    const shortRaw = fullName.length <= 14 ? fullName : storeName.slice(0, 14);
+    const manifestDesc = cfg.storeSubtitleOverride?.trim() || "\u062A\u0633\u0648\u0642 \u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0627\u0644\u0630\u0643\u064A\u0629 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631\u0627\u062A \u0627\u0644\u0623\u0635\u0644\u064A\u0629 \u0645\u0639 \u0627\u0644\u062A\u0648\u0635\u064A\u0644 \u0644\u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u062F\u0646 \u0627\u0644\u0644\u064A\u0628\u064A\u0629 \u0648\u0627\u0644\u062F\u0641\u0639 \u0639\u0628\u0631 \u0627\u0644\u0645\u062D\u0641\u0638\u0629 \u0648 MyPay.";
+    res.status(200).setHeader("Content-Type", "application/manifest+json; charset=utf-8").setHeader("Cache-Control", "no-cache").json({
+      id: isRootShop ? "/?app=shop" : "/shop",
+      name: fullName,
+      short_name: shortRaw,
+      description: manifestDesc,
+      lang: "ar",
+      dir: "rtl",
+      theme_color: cfg.primaryColor || "#003D26",
+      background_color: cfg.deepColor || "#002A1B",
+      display: "standalone",
+      orientation: "portrait",
+      start_url: shopBase,
+      scope: shopBase,
+      categories: ["shopping", "lifestyle"],
+      icons: [
+        {
+          src: "/shop-pwa-192x192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any"
+        },
+        {
+          src: "/shop-pwa-512x512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any"
+        },
+        {
+          src: "/shop-pwa-maskable-512x512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable"
+        }
+      ]
+    });
   });
   app2.get("/api/shop/config", (_req, res) => {
     const mypayCfg = getMyPayConfig();

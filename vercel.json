@@ -11,7 +11,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|src/assets/|logo\\.png|pwa-.*\\.png|apple-touch-icon\\.png|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|sw\\.js|workbox-.*\\.js).*)",
+      "source": "/shop",
+      "destination": "/shop.html"
+    },
+    {
+      "source": "/shop/(.*)",
+      "destination": "/shop.html"
+    },
+    {
+      "source": "/((?!api/|assets/|src/assets/|logo\\.png|pwa-.*\\.png|shop-pwa-.*\\.png|apple-touch-icon\\.png|shop-apple-touch-icon\\.png|favicon\\.ico|icon\\.svg|shop-icon\\.svg|manifest\\.webmanifest|shop-manifest\\.webmanifest|sw\\.js|shop-sw\\.js|workbox-.*\\.js|shop\\.html).*)",
       "destination": "/index.html"
     }
   ],
@@ -26,7 +34,29 @@
       ]
     },
     {
+      "source": "/shop-sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/shop-manifest.webmanifest",
       "headers": [
         {
           "key": "Content-Type",

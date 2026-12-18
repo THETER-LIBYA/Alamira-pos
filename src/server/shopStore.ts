@@ -28,9 +28,14 @@ import type {
   ShopOrderPaymentMethod,
   ShopProductDTO,
   ShopProductListing,
+  ShopStorefrontConfig,
   ShopStoreMeta,
   WalletTransaction,
 } from '../types/pos';
+import {
+  createDefaultStorefrontConfig,
+  sanitizeStorefrontConfig,
+} from '../utils/shopConfigDefaults';
 import {
   calculateInvoiceTotals,
   formatCurrentDate,
@@ -107,6 +112,7 @@ export interface ShopDatabaseState {
   excludedProductIds: string[];
   listingsInitialized: boolean;
   nextOrderSeq: number;
+  storefrontConfig: ShopStorefrontConfig;
   updatedAt: number;
 }
 
@@ -155,6 +161,7 @@ function createEmptyShopDb(): ShopDatabaseState {
     excludedProductIds: [],
     listingsInitialized: false,
     nextOrderSeq: 1001,
+    storefrontConfig: createDefaultStorefrontConfig(),
     updatedAt: Date.now(),
   };
 }
@@ -194,6 +201,7 @@ export function readShopDb(): ShopDatabaseState {
           typeof parsed.nextOrderSeq === 'number' && parsed.nextOrderSeq >= 1001
             ? parsed.nextOrderSeq
             : 1001,
+        storefrontConfig: sanitizeStorefrontConfig(parsed.storefrontConfig, base.storefrontConfig),
       };
     }
   } catch (err) {
@@ -257,6 +265,7 @@ export function mergeShopDbFromRemote(remote: {
   listings?: ShopProductListing[];
   excludedProductIds?: string[];
   hasRemoteListings?: boolean;
+  storefrontConfig?: ShopStorefrontConfig;
 }): ShopDatabaseState {
   const local = readShopDb();
 
@@ -334,6 +343,13 @@ export function mergeShopDbFromRemote(remote: {
     new Set([...(remote.excludedProductIds || []), ...(local.excludedProductIds || [])])
   ).filter((pid) => typeof pid === 'string' && pid.length > 0 && !activeListedProductIds.has(pid));
 
+  const remoteConfig = remote.storefrontConfig
+    ? sanitizeStorefrontConfig(remote.storefrontConfig)
+    : undefined;
+  const localConfig = sanitizeStorefrontConfig(local.storefrontConfig);
+  const mergedConfig =
+    remoteConfig && remoteConfig.updatedAt >= localConfig.updatedAt ? remoteConfig : localConfig;
+
   const next: ShopDatabaseState = {
     ...local,
     customers: mergedCustomers,
@@ -349,6 +365,7 @@ export function mergeShopDbFromRemote(remote: {
       mergedListings.length > 0 ||
       mergedExcludedProductIds.length > 0,
     nextOrderSeq: Math.max(local.nextOrderSeq || 1001, nextSeqFromOrders),
+    storefrontConfig: mergedConfig,
     updatedAt: Date.now(),
   };
   writeShopDb(next);
@@ -517,6 +534,9 @@ export function upsertShopListing(
     images?: string[];
     status?: ShopListingStatus;
     sortOrder?: number;
+    featured?: boolean;
+    badgeText?: string;
+    compareAtPrice?: number | null;
   }
 ):
   | { ok: true; view: ShopAdminListingView; isNew: boolean }
@@ -542,6 +562,20 @@ export function upsertShopListing(
       ? sanitizeImageList(input.images)
       : existing?.images ?? (posProd.image ? [posProd.image] : []);
 
+  const sanitizedCompareAt =
+    input.compareAtPrice === null
+      ? undefined
+      : typeof input.compareAtPrice === 'number' &&
+        Number.isFinite(input.compareAtPrice) &&
+        input.compareAtPrice > 0
+      ? round2(input.compareAtPrice)
+      : existing?.compareAtPrice;
+
+  const sanitizedBadgeText =
+    input.badgeText !== undefined
+      ? String(input.badgeText).trim().slice(0, 28) || undefined
+      : existing?.badgeText;
+
   // Explicitly adding/saving a listing clears any prior storefront exclusion for this productId
   shopDb.excludedProductIds = (shopDb.excludedProductIds || []).filter((id) => id !== posProd.id);
 
@@ -556,6 +590,15 @@ export function upsertShopListing(
     existing.status = validStatus;
     if (typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)) {
       existing.sortOrder = Math.trunc(input.sortOrder);
+    }
+    if (input.featured !== undefined) {
+      existing.featured = Boolean(input.featured);
+    }
+    if (input.badgeText !== undefined) {
+      existing.badgeText = sanitizedBadgeText;
+    }
+    if (input.compareAtPrice !== undefined) {
+      existing.compareAtPrice = sanitizedCompareAt;
     }
     existing.updatedAt = now;
     shopDb.listingsInitialized = true;
@@ -575,6 +618,9 @@ export function upsertShopListing(
       typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
         ? Math.trunc(input.sortOrder)
         : maxOrder + 1,
+    featured: Boolean(input.featured),
+    badgeText: sanitizedBadgeText,
+    compareAtPrice: sanitizedCompareAt,
     createdAt: now,
     updatedAt: now,
   };
@@ -594,6 +640,9 @@ export function updateShopListingById(
     images?: string[];
     status?: ShopListingStatus;
     sortOrder?: number;
+    featured?: boolean;
+    badgeText?: string;
+    compareAtPrice?: number | null;
   }
 ): { ok: true; view: ShopAdminListingView } | { ok: false; status: number; error: string } {
   const shopDb = ensureStarterListings(posDb);
@@ -621,9 +670,100 @@ export function updateShopListingById(
   if (typeof patch.sortOrder === 'number' && Number.isFinite(patch.sortOrder)) {
     listing.sortOrder = Math.trunc(patch.sortOrder);
   }
+  if (patch.featured !== undefined) {
+    listing.featured = Boolean(patch.featured);
+  }
+  if (patch.badgeText !== undefined) {
+    listing.badgeText = String(patch.badgeText).trim().slice(0, 28) || undefined;
+  }
+  if (patch.compareAtPrice !== undefined) {
+    listing.compareAtPrice =
+      patch.compareAtPrice !== null &&
+      typeof patch.compareAtPrice === 'number' &&
+      Number.isFinite(patch.compareAtPrice) &&
+      patch.compareAtPrice > 0
+        ? round2(patch.compareAtPrice)
+        : undefined;
+  }
   listing.updatedAt = Date.now();
   writeShopDb(shopDb);
   return { ok: true, view: toAdminListingView(listing, posDb.products || []) };
+}
+
+export function getStorefrontConfig(): ShopStorefrontConfig {
+  const shopDb = readShopDb();
+  return sanitizeStorefrontConfig(shopDb.storefrontConfig);
+}
+
+export function updateStorefrontConfig(
+  patch: Partial<ShopStorefrontConfig>
+): ShopStorefrontConfig {
+  const shopDb = readShopDb();
+  const next = sanitizeStorefrontConfig(
+    { ...patch, updatedAt: Date.now() },
+    shopDb.storefrontConfig
+  );
+  shopDb.storefrontConfig = next;
+  writeShopDb(shopDb);
+  return next;
+}
+
+export function bulkUpdateShopListings(
+  posDb: PosDatabaseBridge,
+  action: 'publish_drafts' | 'hide_out_of_stock' | 'reorder',
+  orderedIds?: string[]
+): { affectedCount: number; listings: ShopAdminListingView[] } {
+  const shopDb = ensureStarterListings(posDb);
+  const posMap = new Map((posDb.products || []).map((p) => [p.id, p]));
+  const now = Date.now();
+  let affectedCount = 0;
+
+  if (action === 'publish_drafts') {
+    for (const l of shopDb.listings) {
+      if (l.status === 'draft') {
+        l.status = 'published';
+        l.updatedAt = now;
+        affectedCount += 1;
+      }
+    }
+  } else if (action === 'hide_out_of_stock') {
+    for (const l of shopDb.listings) {
+      const prod = posMap.get(l.productId);
+      if (l.status === 'published' && (!prod || (prod.itemType !== 'service' && prod.stock <= 0))) {
+        l.status = 'hidden';
+        l.updatedAt = now;
+        affectedCount += 1;
+      }
+    }
+  } else if (action === 'reorder' && Array.isArray(orderedIds)) {
+    const orderIdx = new Map<string, number>();
+    orderedIds.forEach((id, i) => orderIdx.set(id, i + 1));
+    let tail = orderedIds.length + 1;
+    for (const l of shopDb.listings) {
+      const targetOrder = orderIdx.get(l.id);
+      if (targetOrder !== undefined) {
+        if (l.sortOrder !== targetOrder) {
+          l.sortOrder = targetOrder;
+          l.updatedAt = now;
+          affectedCount += 1;
+        }
+      } else {
+        l.sortOrder = tail++;
+      }
+    }
+  }
+
+  if (affectedCount > 0) {
+    writeShopDb(shopDb);
+  }
+
+  return {
+    affectedCount,
+    listings: shopDb.listings
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
+      .map((listing) => toAdminListingView(listing, posDb.products || [])),
+  };
 }
 
 export function deleteShopListingById(
@@ -654,6 +794,8 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
   products: ShopProductDTO[];
 } {
   const shopDb = ensureStarterListings(posDb);
+  const config = sanitizeStorefrontConfig(shopDb.storefrontConfig);
+  const hiddenCategorySet = new Set(config.hiddenCategories.map((c) => c.trim()));
   const posMap = new Map<string, Product>();
   for (const p of posDb.products || []) {
     if (!p.hidden) posMap.set(p.id, p);
@@ -662,13 +804,25 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
   const publishedRows: ShopProductDTO[] = [];
   const orderedListings = shopDb.listings
     .filter((l) => l.status === 'published')
-    .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt);
+    .sort((a, b) => {
+      if (Boolean(a.featured) !== Boolean(b.featured)) {
+        return a.featured ? -1 : 1;
+      }
+      return a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt;
+    });
 
   for (const listing of orderedListings) {
     const p = posMap.get(listing.productId);
     if (!p) continue;
+    if (config.hideOutOfStock && p.itemType !== 'service' && p.stock <= 0) continue;
     const effectiveCategory = (listing.categoryOverride || p.category || 'عام').trim() || 'عام';
+    if (hiddenCategorySet.has(effectiveCategory)) continue;
     const gallery = listing.images.length > 0 ? listing.images : p.image ? [p.image] : [];
+    const unitPrice = round2(p.price);
+    const compareAtPrice =
+      typeof listing.compareAtPrice === 'number' && listing.compareAtPrice > unitPrice
+        ? round2(listing.compareAtPrice)
+        : undefined;
     publishedRows.push({
       id: p.id,
       listingId: listing.id,
@@ -679,20 +833,32 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
       itemType: p.itemType,
       sku: p.sku,
       barcode: p.barcode,
-      price: round2(p.price),
+      price: unitPrice,
+      compareAtPrice,
       stock: p.stock,
       image: gallery[0],
       images: gallery,
       isShortcut: p.isShortcut,
+      featured: Boolean(listing.featured),
+      badgeText: listing.badgeText || undefined,
       priceTiers: p.priceTiers,
     });
   }
 
-  const categories = Array.from(
+  const rawCategories = Array.from(
     new Set(publishedRows.map((p) => (p.category || 'عام').trim()).filter(Boolean))
   );
+  const orderIdx = new Map(config.categoryOrder.map((c, idx) => [c.trim(), idx]));
+  const categories = rawCategories.sort((a, b) => {
+    const ia = orderIdx.get(a);
+    const ib = orderIdx.get(b);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
 
-  const rawSubtitle = (posDb.settings.storeSubtitle || '').trim();
+  const rawSubtitle = (config.storeSubtitleOverride || posDb.settings.storeSubtitle || '').trim();
   const publicSubtitle =
     !rawSubtitle || /نقاط\s*(?:ال)?بيع|إدارة\s*الأعمال|POS/i.test(rawSubtitle)
       ? 'أحدث الهواتف والإكسسوارات الأصلية · جودة وثقة'
@@ -700,12 +866,13 @@ export function buildPublicShopCatalog(posDb: PosDatabaseBridge): {
 
   return {
     store: {
-      storeName: posDb.settings.storeName || 'الأميرة للهاتف النقال',
+      storeName: config.storeNameOverride || posDb.settings.storeName || 'الأميرة للهاتف النقال',
       storeSubtitle: publicSubtitle,
-      storePhone: posDb.settings.storePhone || '',
+      storePhone: config.supportPhone || posDb.settings.storePhone || '',
       storeAddress: posDb.settings.storeAddress || '',
       taxEnabled: Boolean(posDb.settings.taxEnabled),
       taxRate: Number(posDb.settings.taxRate ?? 0.15),
+      storefrontConfig: config,
     },
     categories,
     products: publishedRows,
@@ -1191,6 +1358,22 @@ export function placeShopOrder(
   posDb: PosDatabaseBridge
 ): { ok: true; order: ShopOrder; posMutated: boolean } | { ok: false; status: number; error: string } {
   const shopDb = ensureStarterListings(posDb);
+  const config = sanitizeStorefrontConfig(shopDb.storefrontConfig);
+  if (!config.isStoreOpen) {
+    return {
+      ok: false,
+      status: 403,
+      error: config.maintenanceMessage || 'المتجر مغلق مؤقتاً لاستقبال الطلبات الجديدة',
+    };
+  }
+  if (!config.enabledPaymentMethods.includes(input.paymentMethod)) {
+    return {
+      ok: false,
+      status: 422,
+      error: 'طريقة الدفع المختارة غير مفعلة حالياً في إعدادات المتجر',
+    };
+  }
+
   const customer = shopDb.customers.find((c) => c.id === customerId);
   if (!customer) {
     return { ok: false, status: 401, error: 'يجب تسجيل الدخول أولاً لإتمام الطلب' };
@@ -1258,7 +1441,12 @@ export function placeShopOrder(
   const taxEnabled = Boolean(posDb.settings.taxEnabled);
   const taxRate = Number(posDb.settings.taxRate ?? 0.15);
   const taxAmount = taxEnabled ? round2(subtotal * taxRate) : 0;
-  const grandTotal = round2(subtotal + taxAmount);
+  const deliveryFee =
+    config.deliveryFee > 0 &&
+    (config.freeShippingThreshold <= 0 || subtotal < config.freeShippingThreshold)
+      ? round2(config.deliveryFee)
+      : 0;
+  const grandTotal = round2(subtotal + taxAmount + deliveryFee);
 
   if (input.paymentMethod === 'wallet' && customer.walletBalance < grandTotal) {
     return {
@@ -1285,6 +1473,7 @@ export function placeShopOrder(
     notes: (input.notes || '').trim(),
     items: orderItems,
     subtotal,
+    deliveryFee,
     taxAmount,
     grandTotal,
     paymentMethod: input.paymentMethod,

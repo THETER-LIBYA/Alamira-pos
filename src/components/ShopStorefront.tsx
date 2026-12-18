@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   Banknote,
   Bell,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   Flame,
   Gift,
@@ -15,6 +17,7 @@ import {
   Home,
   LayoutGrid,
   MapPin,
+  MessageCircle,
   Minus,
   PackageCheck,
   Phone,
@@ -49,8 +52,15 @@ import {
   fetchPublicCatalogFromBrowserFallback,
   sanitizePublicStoreSubtitle,
 } from '../utils/shopCloudFallback';
+import {
+  createDefaultStorefrontConfig,
+  DEFAULT_LIBYAN_CITIES,
+  sanitizeStorefrontConfig,
+} from '../utils/shopConfigDefaults';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
+import { PWAInstallButton } from './PWAInstallBanner';
+import { useOnlineStatus } from '../hooks/usePWAInstall';
 import {
   ShopAuthModal,
   ShopGatewayOption,
@@ -73,20 +83,6 @@ interface CartEntry {
 type CatalogSortMode = 'featured' | 'price_asc' | 'price_desc' | 'in_stock';
 type BottomNavTab = 'wishlist' | 'categories' | 'home' | 'cart' | 'account';
 
-const LIBYAN_CITIES = [
-  'طرابلس',
-  'بنغازي',
-  'مصراتة',
-  'الزاوية',
-  'زليتن',
-  'الخمس',
-  'سبها',
-  'البيضاء',
-  'درنة',
-  'صبراتة',
-  'غريان',
-];
-
 const DEFAULT_GATEWAYS: ShopGatewayOption[] = [
   { alias: 'moamalat', label: 'بطاقة معاملات / مصرفية (Moamalat)' },
   { alias: 'sadad', label: 'سداد (Sadad)' },
@@ -99,41 +95,34 @@ const DEFAULT_GATEWAYS: ShopGatewayOption[] = [
 
 const WISHLIST_STORAGE_KEY = 'alamira_shop_wishlist_v1';
 const CART_STORAGE_KEY = 'alamira_shop_cart_v1';
+const FALLBACK_HERO_IMAGES = [
+  shopHeroSmartphonesImg,
+  shopEditorialAudioImg,
+  shopEditorialWearablesImg,
+];
 
-interface HeroSlideItem {
-  badge: string;
-  titleTop: string;
-  titleGold: string;
-  ctaLabel: string;
-  image: string;
-  filterKeyword?: string;
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const r = parseInt(full.slice(0, 2), 16) || 0;
+  const g = parseInt(full.slice(2, 4), 16) || 0;
+  const b = parseInt(full.slice(4, 6), 16) || 0;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-const HERO_SLIDES: HeroSlideItem[] = [
-  {
-    badge: 'عروض حصرية',
-    titleTop: 'أحدث الهواتف',
-    titleGold: 'بأفضل الأسعار',
-    ctaLabel: 'تسوق الآن',
-    image: shopHeroSmartphonesImg,
-  },
-  {
-    badge: 'تشكيلة مميزة',
-    titleTop: 'سماعات أصلية',
-    titleGold: 'بصوت نقي وعزل فائق',
-    ctaLabel: 'تسوق الآن',
-    image: shopEditorialAudioImg,
-    filterKeyword: 'سماع',
-  },
-  {
-    badge: 'جودة مضمونة',
-    titleTop: 'ساعات وإكسسوارات',
-    titleGold: 'تواكب يومك بثقة',
-    ctaLabel: 'تسوق الآن',
-    image: shopEditorialWearablesImg,
-    filterKeyword: 'إلكترون',
-  },
-];
+function buildWhatsappUrl(phoneOrWa: string): string {
+  const digits = phoneOrWa.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('09') && digits.length === 10) return `https://wa.me/218${digits.slice(1)}`;
+  if (digits.startsWith('218')) return `https://wa.me/${digits}`;
+  return `https://wa.me/${digits}`;
+}
 
 function resolveShopUnitPrice(product: ShopProductDTO, qty: number): number {
   if (!product.priceTiers || product.priceTiers.length === 0) return product.price;
@@ -157,6 +146,7 @@ export const ShopStorefront: React.FC = () => {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [brokenImgIds, setBrokenImgIds] = useState<Record<string, boolean>>({});
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const isShopOnline = useOnlineStatus();
 
   // Customer session (HttpOnly server cookie + in-memory React state)
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -218,6 +208,74 @@ export const ShopStorefront: React.FC = () => {
 
   const catalogGridRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const userChangedSortRef = useRef(false);
+
+  const cfg = useMemo(
+    () => sanitizeStorefrontConfig(storeMeta.storefrontConfig),
+    [storeMeta.storefrontConfig]
+  );
+
+  const resolvedHeroSlides = useMemo(() => {
+    const enabled = cfg.heroSlides.filter((s) => s.enabled !== false);
+    const list = enabled.length > 0 ? enabled : createDefaultStorefrontConfig().heroSlides;
+    return list.map((s, idx) => ({
+      ...s,
+      image: s.image || FALLBACK_HERO_IMAGES[idx % FALLBACK_HERO_IMAGES.length],
+    }));
+  }, [cfg.heroSlides]);
+
+  const citiesList = useMemo(
+    () => (cfg.enabledCities.length > 0 ? cfg.enabledCities : DEFAULT_LIBYAN_CITIES),
+    [cfg.enabledCities]
+  );
+
+  const enabledPaymentMethods = useMemo(
+    () =>
+      cfg.enabledPaymentMethods.length > 0
+        ? cfg.enabledPaymentMethods
+        : (['wallet', 'mypay', 'cod'] as ShopOrderPaymentMethod[]),
+    [cfg.enabledPaymentMethods]
+  );
+
+  const isCustomTheme = useMemo(
+    () =>
+      cfg.themePreset !== 'emerald_gold' ||
+      cfg.primaryColor !== '#003D26' ||
+      cfg.deepColor !== '#002A1B' ||
+      cfg.accentColor !== '#087A43' ||
+      cfg.goldColor !== '#D6B66D' ||
+      cfg.backgroundColor !== '#F5F7F8',
+    [cfg]
+  );
+
+  const themeStyles = useMemo(() => {
+    if (!isCustomTheme) return null;
+    return {
+      atmos: {
+        background: `radial-gradient(ellipse 85% 65% at 85% 5%, ${hexToRgba(cfg.accentColor, 0.42)} 0%, transparent 60%), radial-gradient(ellipse 70% 55% at 15% 18%, ${hexToRgba(cfg.goldColor, 0.18)} 0%, transparent 58%), linear-gradient(180deg, ${cfg.deepColor} 0%, ${cfg.primaryColor} 78%, ${cfg.backgroundColor} 100%)`,
+      },
+      hero: {
+        background: `radial-gradient(circle at 26% 52%, ${hexToRgba(cfg.goldColor, 0.34)} 0%, ${hexToRgba(cfg.accentColor, 0.25)} 36%, transparent 64%), radial-gradient(ellipse 90% 80% at 80% 25%, ${hexToRgba(cfg.accentColor, 0.45)} 0%, transparent 60%), linear-gradient(135deg, ${cfg.deepColor} 0%, ${cfg.primaryColor} 58%, ${cfg.deepColor} 100%)`,
+      },
+      promo: {
+        background: `radial-gradient(circle at 22% 50%, ${hexToRgba(cfg.goldColor, 0.28)} 0%, transparent 55%), radial-gradient(ellipse 75% 90% at 78% 15%, ${hexToRgba(cfg.accentColor, 0.48)} 0%, transparent 62%), linear-gradient(118deg, ${cfg.deepColor} 0%, ${cfg.primaryColor} 55%, ${cfg.accentColor} 100%)`,
+      },
+      dock: {
+        background: `linear-gradient(180deg, ${cfg.primaryColor} 0%, ${cfg.deepColor} 100%)`,
+        boxShadow: `0 14px 36px -6px ${hexToRgba(cfg.deepColor, 0.45)}, inset 0 1px 0 rgba(255, 255, 255, 0.18)`,
+      },
+      orb: {
+        background: `radial-gradient(circle at 35% 25%, ${cfg.accentColor} 0%, ${cfg.primaryColor} 65%, ${cfg.deepColor} 100%)`,
+        boxShadow: `0 0 22px ${hexToRgba(cfg.accentColor, 0.52)}, 0 6px 16px ${hexToRgba(cfg.deepColor, 0.45)}`,
+      },
+      primaryBtn: {
+        background: `linear-gradient(180deg, ${cfg.accentColor} 0%, ${cfg.primaryColor} 100%)`,
+      },
+      goldPill: {
+        background: `linear-gradient(180deg, ${hexToRgba(cfg.goldColor, 0.85)} 0%, ${cfg.goldColor} 100%)`,
+      },
+    };
+  }, [cfg, isCustomTheme]);
 
   const showBanner = useCallback(
     (text: string, type: 'success' | 'error' | 'info' = 'info') => {
@@ -228,6 +286,36 @@ export const ShopStorefront: React.FC = () => {
     },
     []
   );
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && storeMeta.storeName) {
+      document.title = storeMeta.storeName;
+    }
+  }, [storeMeta.storeName]);
+
+  useEffect(() => {
+    if (!userChangedSortRef.current) {
+      setSortMode(cfg.defaultSortMode);
+    }
+  }, [cfg.defaultSortMode]);
+
+  useEffect(() => {
+    if (!enabledPaymentMethods.includes(paymentMethod)) {
+      setPaymentMethod(enabledPaymentMethods[0]);
+    }
+  }, [enabledPaymentMethods, paymentMethod]);
+
+  useEffect(() => {
+    if (!citiesList.includes(checkoutCity)) {
+      setCheckoutCity(citiesList[0] || 'طرابلس');
+    }
+  }, [citiesList, checkoutCity]);
+
+  useEffect(() => {
+    if (heroSlideIdx >= resolvedHeroSlides.length) {
+      setHeroSlideIdx(0);
+    }
+  }, [heroSlideIdx, resolvedHeroSlides.length]);
 
   useEffect(() => {
     try {
@@ -246,11 +334,12 @@ export const ShopStorefront: React.FC = () => {
   }, [cart]);
 
   useEffect(() => {
+    if (resolvedHeroSlides.length <= 1) return;
     const timer = window.setInterval(() => {
-      setHeroSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+      setHeroSlideIdx((prev) => (prev + 1) % resolvedHeroSlides.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [resolvedHeroSlides.length]);
 
   const loadCatalogAndConfig = useCallback(async () => {
     try {
@@ -453,16 +542,33 @@ export const ShopStorefront: React.FC = () => {
       return sum + unit * item.quantity;
     }, 0);
     const taxAmount = storeMeta.taxEnabled ? subtotal * storeMeta.taxRate : 0;
-    const grandTotal = subtotal + taxAmount;
+    const qualifiesFreeShipping =
+      cfg.freeShippingThreshold > 0 && subtotal >= cfg.freeShippingThreshold;
+    const deliveryFee =
+      resolvedCart.length > 0 && cfg.deliveryFee > 0 && !qualifiesFreeShipping
+        ? cfg.deliveryFee
+        : 0;
+    const grandTotal = subtotal + taxAmount + deliveryFee;
+    const remainingForFreeShipping =
+      cfg.freeShippingThreshold > 0 && subtotal < cfg.freeShippingThreshold
+        ? Number((cfg.freeShippingThreshold - subtotal).toFixed(2))
+        : 0;
     return {
       subtotal: Number(subtotal.toFixed(2)),
       taxAmount: Number(taxAmount.toFixed(2)),
+      deliveryFee: Number(deliveryFee.toFixed(2)),
+      qualifiesFreeShipping,
+      remainingForFreeShipping,
       grandTotal: Number(grandTotal.toFixed(2)),
     };
-  }, [resolvedCart, storeMeta.taxEnabled, storeMeta.taxRate]);
+  }, [resolvedCart, storeMeta.taxEnabled, storeMeta.taxRate, cfg.deliveryFee, cfg.freeShippingThreshold]);
 
   const hasActiveFilter = Boolean(
-    wishlistOnly || dealsOnly || selectedCategory !== 'الكل' || searchQuery.trim() || sortMode !== 'featured'
+    wishlistOnly ||
+      dealsOnly ||
+      selectedCategory !== 'الكل' ||
+      searchQuery.trim() ||
+      sortMode !== cfg.defaultSortMode
   );
 
   const filteredProducts = useMemo(() => {
@@ -473,7 +579,8 @@ export const ShopStorefront: React.FC = () => {
         const hasDiscountTier = Boolean(
           p.priceTiers && p.priceTiers.some((t) => t.price < p.price)
         );
-        if (!hasDiscountTier && !p.isShortcut) return false;
+        const hasCompareDeal = Boolean(p.compareAtPrice && p.compareAtPrice > p.price);
+        if (!hasDiscountTier && !hasCompareDeal && !p.isShortcut && !p.badgeText) return false;
       }
       if (selectedCategory !== 'الكل' && p.category !== selectedCategory) return false;
       if (!q) return true;
@@ -495,8 +602,8 @@ export const ShopStorefront: React.FC = () => {
 
   const displayedProducts = useMemo(() => {
     if (hasActiveFilter || showAllProducts) return filteredProducts;
-    return filteredProducts.slice(0, 8);
-  }, [filteredProducts, hasActiveFilter, showAllProducts]);
+    return filteredProducts.slice(0, cfg.initialGridCount || 8);
+  }, [filteredProducts, hasActiveFilter, showAllProducts, cfg.initialGridCount]);
 
   const toggleWishlist = (productId: string) => {
     setWishlistIds((prev) =>
@@ -679,24 +786,31 @@ export const ShopStorefront: React.FC = () => {
     setWishlistOnly(false);
     setDealsOnly(false);
     setSearchQuery('');
-    setSortMode('featured');
+    userChangedSortRef.current = false;
+    setSortMode(cfg.defaultSortMode);
     setActiveBottomTab('home');
   };
 
-  const activeSlide = HERO_SLIDES[heroSlideIdx] || HERO_SLIDES[0];
+  const activeSlide = resolvedHeroSlides[heroSlideIdx] || resolvedHeroSlides[0];
 
   // Extract main store word & subtitle word cleanly (e.g., "الأميرة" + "للهاتف النقال")
   const brandParts = useMemo(() => {
     const trimmed = storeMeta.storeName.trim() || 'الأميرة للهاتف النقال';
+    if (cfg.brandBadgeText && cfg.brandBadgeText !== 'للهاتف النقال') {
+      return {
+        main: trimmed,
+        sub: cfg.brandBadgeText,
+      };
+    }
     const words = trimmed.split(/\s+/);
     if (words.length <= 1) {
-      return { main: trimmed, sub: 'للهاتف النقال' };
+      return { main: trimmed, sub: cfg.brandBadgeText || 'للهاتف النقال' };
     }
     return {
       main: words[0],
       sub: words.slice(1).join(' '),
     };
-  }, [storeMeta.storeName]);
+  }, [storeMeta.storeName, cfg.brandBadgeText]);
 
   const activeOrdersCount = useMemo(
     () => orders.filter((o) => o.fulfillmentStatus !== 'delivered' && o.fulfillmentStatus !== 'cancelled').length,
@@ -716,11 +830,16 @@ export const ShopStorefront: React.FC = () => {
       .filter((t) => t.price < product.price && t.price > 0)
       .sort((a, b) => a.price - b.price);
     const bestDealTier = lowerTiers[0] ?? null;
-    const discountPct = bestDealTier
-      ? Math.round(((product.price - bestDealTier.price) / product.price) * 100)
-      : 0;
     const displayPrice = bestDealTier ? bestDealTier.price : product.price;
-    const strikePrice = bestDealTier ? product.price : null;
+    const explicitCompare =
+      product.compareAtPrice && product.compareAtPrice > displayPrice
+        ? product.compareAtPrice
+        : null;
+    const strikePrice = explicitCompare ?? (bestDealTier ? product.price : null);
+    const discountPct =
+      strikePrice && strikePrice > displayPrice
+        ? Math.round(((strikePrice - displayPrice) / strikePrice) * 100)
+        : 0;
 
     return (
       <motion.article
@@ -730,9 +849,10 @@ export const ShopStorefront: React.FC = () => {
         transition={{ duration: 0.24, delay: Math.min(index * 0.035, 0.22) }}
         className="group relative bg-white rounded-[20px] border border-[#EAEEF0] shop-card-elevation overflow-hidden flex flex-col justify-between p-2.5 sm:p-3 transition-shadow duration-200 hover:shadow-[0_14px_30px_-8px_rgba(0,61,38,0.14)]"
       >
-        {/* Subtle signature emerald corner curve matching the reference cards */}
+        {/* Subtle signature accent corner curve */}
         <span
           aria-hidden="true"
+          style={isCustomTheme ? { borderColor: hexToRgba(cfg.accentColor, 0.8) } : undefined}
           className="pointer-events-none absolute bottom-1.5 right-1.5 h-4 w-4 rounded-br-xl border-b-[2.5px] border-r-[2.5px] border-[#087A43]/80"
         />
 
@@ -760,7 +880,7 @@ export const ShopStorefront: React.FC = () => {
               />
             </motion.button>
 
-            {/* Top-Left Badge: Out of Stock OR Discount -XX% OR Best Seller */}
+            {/* Top-Left Badge: Out of Stock OR Discount -XX% OR Custom Badge OR Best Seller */}
             {outOfStock ? (
               <span className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#101820] px-2.5 py-0.5 text-[10px] font-bold text-white">
                 نفذت الكمية
@@ -769,12 +889,32 @@ export const ShopStorefront: React.FC = () => {
               <span className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#EF2B2D] px-2.5 py-0.5 text-[10.5px] font-extrabold text-white tabular-nums shadow-xs">
                 -{discountPct}%
               </span>
+            ) : product.badgeText ? (
+              <span
+                style={
+                  isCustomTheme
+                    ? { backgroundColor: cfg.primaryColor, color: cfg.goldColor }
+                    : undefined
+                }
+                className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#003D26] px-2.5 py-0.5 text-[10px] font-extrabold text-[#E4C57A] inline-flex items-center gap-1 shadow-xs"
+              >
+                <span>{product.badgeText}</span>
+              </span>
             ) : product.isShortcut ? (
-              <span className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#003D26] px-2.5 py-0.5 text-[10px] font-extrabold text-white inline-flex items-center gap-1 shadow-xs">
+              <span
+                style={isCustomTheme ? { backgroundColor: cfg.primaryColor } : undefined}
+                className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#003D26] px-2.5 py-0.5 text-[10px] font-extrabold text-white inline-flex items-center gap-1 shadow-xs"
+              >
                 <Flame className="h-3 w-3 text-[#F59E0B] fill-[#F59E0B]" />
                 <span>الأكثر مبيعاً</span>
               </span>
             ) : null}
+
+            {cfg.showStockBadge && !outOfStock && (
+              <span className="absolute bottom-1.5 left-1.5 z-10 rounded-full bg-[#F5F7F8]/95 border border-[#E2E8F0] px-2 py-0.5 text-[9.5px] font-bold text-[#475569] tabular-nums">
+                متوفر {product.stock}
+              </span>
+            )}
 
             {hasValidImg ? (
               <>
@@ -821,7 +961,10 @@ export const ShopStorefront: React.FC = () => {
             </button>
 
             <div className="flex flex-wrap items-baseline justify-center gap-2 tabular-nums">
-              <span className="text-[15.5px] sm:text-[16.5px] font-extrabold text-[#087A43]">
+              <span
+                style={isCustomTheme ? { color: cfg.accentColor } : undefined}
+                className="text-[15.5px] sm:text-[16.5px] font-extrabold text-[#087A43]"
+              >
                 {formatMoney(displayPrice)}{' '}
                 <span className="text-[11.5px] font-bold">د.ل</span>
               </span>
@@ -834,7 +977,7 @@ export const ShopStorefront: React.FC = () => {
           </div>
         </div>
 
-        {/* Deep Emerald Pill CTA Button (or direct stepper if already in cart) */}
+        {/* Primary Pill CTA Button (or direct stepper if already in cart) */}
         {inCartQty > 0 && !outOfStock ? (
           <div className="mt-1 h-9 rounded-full border border-[#087A43] bg-[#EFF7F2] flex items-center justify-between px-1">
             <motion.button
@@ -843,6 +986,7 @@ export const ShopStorefront: React.FC = () => {
               onClick={() => updateCartQty(product.id, 1, product.stock)}
               disabled={inCartQty >= product.stock}
               aria-label={`زيادة كمية ${product.name}`}
+              style={isCustomTheme ? { backgroundColor: cfg.primaryColor } : undefined}
               className="h-7 w-7 rounded-full bg-[#003D26] hover:bg-[#087A43] text-white flex items-center justify-center disabled:opacity-40 transition-colors shrink-0"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -850,6 +994,7 @@ export const ShopStorefront: React.FC = () => {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
+              style={isCustomTheme ? { color: cfg.primaryColor } : undefined}
               className="flex-1 text-center text-[11.5px] font-extrabold text-[#003D26] tabular-nums whitespace-nowrap px-1"
             >
               في السلة ({inCartQty})
@@ -875,6 +1020,11 @@ export const ShopStorefront: React.FC = () => {
             disabled={outOfStock}
             onClick={() => addToCart(product, 1)}
             aria-label={`أضف ${product.name} للسلة`}
+            style={
+              !outOfStock && !wasJustAdded && themeStyles
+                ? themeStyles.primaryBtn
+                : undefined
+            }
             className={`mt-1 w-full h-9 rounded-full text-[12px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all disabled:bg-[#EAEEF0] disabled:text-[#858B91] ${
               wasJustAdded
                 ? 'bg-[#087A43] text-white shadow-sm'
@@ -901,12 +1051,29 @@ export const ShopStorefront: React.FC = () => {
   return (
     <div
       dir="rtl"
+      style={isCustomTheme ? { backgroundColor: cfg.backgroundColor } : undefined}
       className="min-h-[100dvh] bg-[#F5F7F8] text-[#101820] flex flex-col overflow-x-clip pb-[96px] lg:pb-10"
     >
+      {/* OPTIONAL TOP ANNOUNCEMENT STRIP */}
+      {cfg.announcementEnabled && cfg.announcementText.trim() && (
+        <div
+          style={{ backgroundColor: cfg.announcementBgColor || cfg.deepColor }}
+          className="px-3 py-1.5 text-center text-[11.5px] font-bold text-white border-b border-white/15"
+        >
+          <div className="max-w-[1180px] mx-auto flex items-center justify-center gap-2">
+            <Truck className="h-3.5 w-3.5 text-[#D6B66D] shrink-0" />
+            <span className="truncate">{cfg.announcementText}</span>
+          </div>
+        </div>
+      )}
+
       {/* ========================================================================
-       * TOP ATMOSPHERIC EMERALD ZONE (Header + Search + Hero Backdrop)
+       * TOP ATMOSPHERIC BRAND ZONE (Header + Search + Hero Backdrop)
        * ======================================================================== */}
-      <div className="shop-emerald-atmos relative pb-4">
+      <div
+        style={themeStyles?.atmos}
+        className="shop-emerald-atmos relative pb-4"
+      >
         <div className="max-w-[1180px] mx-auto px-3.5 sm:px-6 pt-[max(env(safe-area-inset-top),12px)] flex flex-col gap-3">
           {/* 1. LUXURY CENTERED BRAND HEADER */}
           <header className="relative flex items-center justify-between gap-2 min-h-[54px]">
@@ -935,6 +1102,8 @@ export const ShopStorefront: React.FC = () => {
                   </>
                 )}
               </motion.button>
+
+              <PWAInstallButton variant="shopHeader" />
 
               {/* Compact Desktop Links */}
               <nav
@@ -971,7 +1140,7 @@ export const ShopStorefront: React.FC = () => {
               </nav>
             </div>
 
-            {/* Center Brand Wordmark with Gold Crown & Tapered Wings */}
+            {/* Center Brand Wordmark with Gold Crown / Custom Store Logo */}
             <a
               href="#top"
               onClick={(e) => {
@@ -981,13 +1150,27 @@ export const ShopStorefront: React.FC = () => {
               }}
               className="flex flex-col items-center justify-center text-center select-none focus-visible:outline-none"
             >
-              <AmiraCrownSvg className="w-7 h-4.5 sm:w-8 sm:h-5 -mb-0.5 drop-shadow-[0_2px_6px_rgba(214,182,109,0.45)]" />
-              <span className="font-[Tajawal] text-[22px] sm:text-[25px] font-extrabold leading-[1.05] text-white tracking-tight">
+              {cfg.logoUrl ? (
+                <div className="h-9 w-9 rounded-full bg-white/95 border border-[#D6B66D]/60 p-0.5 mb-0.5 shadow-sm overflow-hidden">
+                  <img
+                    src={cfg.logoUrl}
+                    alt={storeMeta.storeName}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-full object-contain"
+                  />
+                </div>
+              ) : (
+                <AmiraCrownSvg className="w-7 h-4.5 sm:w-8 sm:h-5 -mb-0.5 drop-shadow-[0_2px_6px_rgba(214,182,109,0.45)]" />
+              )}
+              <span className="font-[Tajawal] text-[20px] sm:text-[24px] font-extrabold leading-[1.08] text-white tracking-tight max-w-[190px] sm:max-w-none truncate">
                 {brandParts.main}
               </span>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="h-[1.5px] w-7 sm:w-10 bg-gradient-to-l from-[#D6B66D] to-transparent rounded-full" />
-                <span className="text-[10px] sm:text-[11px] font-bold text-[#E6CB88] whitespace-nowrap">
+                <span
+                  style={isCustomTheme ? { color: cfg.goldColor } : undefined}
+                  className="text-[10px] sm:text-[11px] font-bold text-[#E6CB88] whitespace-nowrap"
+                >
                   {brandParts.sub}
                 </span>
                 <span className="h-[1.5px] w-7 sm:w-10 bg-gradient-to-r from-[#D6B66D] to-transparent rounded-full" />
@@ -1027,6 +1210,7 @@ export const ShopStorefront: React.FC = () => {
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={() => setCartOpen(true)}
+                style={themeStyles?.goldPill}
                 className="hidden lg:flex h-10 px-4 rounded-full shop-gold-pill text-[#052316] text-[12.5px] font-extrabold items-center gap-2"
               >
                 <ShoppingCart className="h-4 w-4" />
@@ -1078,9 +1262,10 @@ export const ShopStorefront: React.FC = () => {
             </button>
           </motion.div>
 
-          {/* 3. CINEMATIC EMERALD & CHAMPAGNE-GOLD HERO BANNER */}
+          {/* 3. CINEMATIC HERO BANNER CAROUSEL */}
           <section
             aria-label="العروض الرئيسية"
+            style={themeStyles?.hero}
             className="relative overflow-hidden rounded-[24px] shop-hero-surface border border-white/15 shadow-[0_18px_40px_rgba(0,30,18,0.28)] min-h-[214px] sm:min-h-[260px] lg:min-h-[310px]"
           >
             {/* Subtle Gold Halo & Podium Reflection on Left Side (RTL) */}
@@ -1098,7 +1283,7 @@ export const ShopStorefront: React.FC = () => {
               <div className="col-span-7 sm:col-span-6 p-4 pb-9 sm:p-8 lg:p-10 flex flex-col items-start justify-center gap-2.5 sm:gap-3.5">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={heroSlideIdx}
+                    key={`${activeSlide.id}-${heroSlideIdx}`}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
@@ -1112,7 +1297,14 @@ export const ShopStorefront: React.FC = () => {
 
                     <h1 className="font-[Tajawal] text-[22px] sm:text-[32px] lg:text-[38px] font-extrabold leading-[1.16] text-white [text-wrap:balance]">
                       {activeSlide.titleTop}
-                      <span className="block text-[#E4C57A] mt-0.5">{activeSlide.titleGold}</span>
+                      {activeSlide.titleGold && (
+                        <span
+                          style={isCustomTheme ? { color: cfg.goldColor } : undefined}
+                          className="block text-[#E4C57A] mt-0.5"
+                        >
+                          {activeSlide.titleGold}
+                        </span>
+                      )}
                     </h1>
                   </motion.div>
                 </AnimatePresence>
@@ -1156,41 +1348,47 @@ export const ShopStorefront: React.FC = () => {
             </div>
 
             {/* Bottom Carousel Arrows & Pagination Dots */}
-            <div className="absolute inset-x-3 bottom-2.5 z-20 flex items-center justify-between pointer-events-none">
-              <button
-                type="button"
-                aria-label="الشريحة السابقة"
-                onClick={() =>
-                  setHeroSlideIdx((idx) => (idx - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
-                }
-                className="pointer-events-auto h-7 w-7 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+            {resolvedHeroSlides.length > 1 && (
+              <div className="absolute inset-x-3 bottom-2.5 z-20 flex items-center justify-between pointer-events-none">
+                <button
+                  type="button"
+                  aria-label="الشريحة السابقة"
+                  onClick={() =>
+                    setHeroSlideIdx(
+                      (idx) => (idx - 1 + resolvedHeroSlides.length) % resolvedHeroSlides.length
+                    )
+                  }
+                  className="pointer-events-auto h-7 w-7 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
 
-              <div className="pointer-events-auto flex items-center gap-1.5">
-                {HERO_SLIDES.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    aria-label={`الشريحة ${idx + 1}`}
-                    onClick={() => setHeroSlideIdx(idx)}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === heroSlideIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
-                    }`}
-                  />
-                ))}
+                <div className="pointer-events-auto flex items-center gap-1.5">
+                  {resolvedHeroSlides.map((sl, idx) => (
+                    <button
+                      key={sl.id || idx}
+                      type="button"
+                      aria-label={`الشريحة ${idx + 1}`}
+                      onClick={() => setHeroSlideIdx(idx)}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === heroSlideIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="الشريحة التالية"
+                  onClick={() =>
+                    setHeroSlideIdx((idx) => (idx + 1) % resolvedHeroSlides.length)
+                  }
+                  className="pointer-events-auto h-7 w-7 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
               </div>
-
-              <button
-                type="button"
-                aria-label="الشريحة التالية"
-                onClick={() => setHeroSlideIdx((idx) => (idx + 1) % HERO_SLIDES.length)}
-                className="pointer-events-auto h-7 w-7 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            )}
           </section>
         </div>
       </div>
@@ -1227,129 +1425,141 @@ export const ShopStorefront: React.FC = () => {
         id="top"
         className="max-w-[1180px] w-full mx-auto px-3.5 sm:px-6 -mt-1 flex flex-col gap-4 sm:gap-5"
       >
-        {/* 4. FIVE QUICK ACCESS SERVICES GLASS CARD */}
-        <section
-          aria-label="الخدمات السريعة"
-          className="bg-white/95 backdrop-blur-md rounded-[22px] border border-white shadow-[0_10px_28px_rgba(0,42,27,0.08)] py-2.5 sm:py-3 px-1 grid grid-cols-5 divide-x divide-x-reverse divide-[#E9ECEE]"
-        >
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => {
-              setActiveBottomTab('categories');
-              setShowCategoriesBar((v) => !v);
-              scrollToCatalog(selectedCategory, { showCategories: true });
-            }}
-            className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
-          >
-            <div className="h-10 w-10 rounded-full bg-[#EDF5F1] border border-[#DCEBE3] text-[#087A43] flex items-center justify-center shadow-2xs">
-              <LayoutGrid className="h-4.5 w-4.5" />
+        {/* STORE MAINTENANCE / PAUSED BANNER */}
+        {!cfg.isStoreOpen && (
+          <div className="rounded-[20px] border border-[#FECACA] bg-[#FEF2F2] p-3.5 flex items-center gap-3 text-[#991B1B] shadow-xs">
+            <AlertTriangle className="h-5 w-5 text-[#DC2626] shrink-0" />
+            <div className="text-[12.5px] font-bold leading-relaxed">
+              {cfg.maintenanceMessage}
             </div>
-            <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
-              جميع الأقسام
-            </span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => (customer ? setWalletModalOpen(true) : setAuthModalOpen('login'))}
-            className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
-          >
-            <div className="h-10 w-10 rounded-full bg-[#EDF5F1] border border-[#DCEBE3] text-[#087A43] flex items-center justify-center shadow-2xs">
-              <Wallet className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
-              محفظتي
-            </span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => {
-              setDealsOnly((prev) => !prev);
-              setWishlistOnly(false);
-              scrollToCatalog('الكل', { deals: !dealsOnly });
-            }}
-            className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
-          >
-            <div
-              className={`h-10 w-10 rounded-full border flex items-center justify-center shadow-2xs transition-colors ${
-                dealsOnly
-                  ? 'bg-[#003D26] border-[#003D26] text-[#D6B66D]'
-                  : 'bg-[#EDF5F1] border-[#DCEBE3] text-[#087A43]'
-              }`}
-            >
-              <Gift className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
-              عروض وخدمات
-            </span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => setInfoSheet('warranty')}
-            className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
-          >
-            <div className="h-10 w-10 rounded-full bg-[#EDF5F1] border border-[#DCEBE3] text-[#087A43] flex items-center justify-center shadow-2xs">
-              <ShieldCheck className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
-              ضمان المنتجات
-            </span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => setInfoSheet('support')}
-            className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
-          >
-            <div className="h-10 w-10 rounded-full bg-[#EDF5F1] border border-[#DCEBE3] text-[#087A43] flex items-center justify-center shadow-2xs">
-              <Headphones className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
-              خدمات الزبائن
-            </span>
-          </motion.button>
-        </section>
-
-        {/* 5. EMERALD & CHAMPAGNE-GOLD PROMOTIONAL GIFT BANNER */}
-        <section
-          aria-label="خصومات مميزة"
-          className="relative overflow-hidden rounded-[22px] shop-promo-surface border border-[#D6B66D]/30 shadow-[0_12px_28px_rgba(0,42,27,0.16)] min-h-[118px] sm:min-h-[136px] grid grid-cols-12 items-center"
-        >
-          {/* Right Side Copy & Gold CTA (RTL Start) */}
-          <div className="col-span-7 sm:col-span-7 p-4 sm:px-7 flex flex-col items-start justify-center gap-1.5 z-10">
-            <h2 className="font-[Tajawal] text-[19px] sm:text-[24px] font-extrabold text-white leading-tight">
-              خصومات مميزة
-            </h2>
-            <p className="text-[11px] sm:text-[12.5px] font-medium text-[#D5E6DD]">
-              على مجموعة مختارة من المنتجات
-            </p>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                setDealsOnly(true);
-                setWishlistOnly(false);
-                scrollToCatalog('الكل', { deals: true });
-              }}
-              className="mt-1 h-8.5 sm:h-9 px-4 rounded-full shop-gold-pill text-[#052316] text-[12px] font-extrabold inline-flex items-center gap-1"
-            >
-              <span>استعرض العروض</span>
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </motion.button>
           </div>
+        )}
 
-          {/* Left Side Gift Box & % Artwork */}
-          <div className="col-span-5 sm:col-span-5 h-[118px] sm:h-[136px] flex items-center justify-center pl-1 sm:pl-4">
-            <PromoGiftBoxArtwork className="w-full max-w-[205px] h-full" />
-          </div>
-        </section>
+        {/* 4. QUICK ACCESS SERVICES GLASS CARD */}
+        {cfg.showQuickServices &&
+          cfg.quickServices.some((q) => q.enabled !== false) && (() => {
+            const enabledServices = cfg.quickServices.filter((q) => q.enabled !== false);
+            const gridColsClass =
+              enabledServices.length === 1
+                ? 'grid-cols-1'
+                : enabledServices.length === 2
+                ? 'grid-cols-2'
+                : enabledServices.length === 3
+                ? 'grid-cols-3'
+                : enabledServices.length === 4
+                ? 'grid-cols-4'
+                : 'grid-cols-5';
+            return (
+              <section
+                aria-label="الخدمات السريعة"
+                className={`bg-white/95 backdrop-blur-md rounded-[22px] border border-white shadow-[0_10px_28px_rgba(0,42,27,0.08)] py-2.5 sm:py-3 px-1 grid ${gridColsClass} divide-x divide-x-reverse divide-[#E9ECEE]`}
+              >
+                {enabledServices.map((svc) => {
+                  const iconStyle =
+                    svc.key === 'deals' && dealsOnly
+                      ? isCustomTheme
+                        ? { backgroundColor: cfg.primaryColor, borderColor: cfg.primaryColor, color: cfg.goldColor }
+                        : undefined
+                      : isCustomTheme
+                      ? { color: cfg.accentColor }
+                      : undefined;
+                  const iconNode =
+                    svc.key === 'categories' ? (
+                      <LayoutGrid className="h-4.5 w-4.5" />
+                    ) : svc.key === 'wallet' ? (
+                      <Wallet className="h-4.5 w-4.5" />
+                    ) : svc.key === 'deals' ? (
+                      <Gift className="h-4.5 w-4.5" />
+                    ) : svc.key === 'warranty' ? (
+                      <ShieldCheck className="h-4.5 w-4.5" />
+                    ) : (
+                      <Headphones className="h-4.5 w-4.5" />
+                    );
+                  const handleSvcClick = () => {
+                    if (svc.key === 'categories') {
+                      setActiveBottomTab('categories');
+                      setShowCategoriesBar((v) => !v);
+                      scrollToCatalog(selectedCategory, { showCategories: true });
+                    } else if (svc.key === 'wallet') {
+                      if (customer) setWalletModalOpen(true);
+                      else setAuthModalOpen('login');
+                    } else if (svc.key === 'deals') {
+                      setDealsOnly((prev) => !prev);
+                      setWishlistOnly(false);
+                      scrollToCatalog('الكل', { deals: !dealsOnly });
+                    } else if (svc.key === 'warranty') {
+                      setInfoSheet('warranty');
+                    } else {
+                      setInfoSheet('support');
+                    }
+                  };
+                  return (
+                    <motion.button
+                      key={svc.key}
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      onClick={handleSvcClick}
+                      className="flex flex-col items-center justify-start gap-1.5 px-1 text-center focus-visible:outline-none"
+                    >
+                      <div
+                        style={iconStyle}
+                        className={`h-10 w-10 rounded-full border flex items-center justify-center shadow-2xs transition-colors ${
+                          svc.key === 'deals' && dealsOnly
+                            ? 'bg-[#003D26] border-[#003D26] text-[#D6B66D]'
+                            : 'bg-[#EDF5F1] border-[#DCEBE3] text-[#087A43]'
+                        }`}
+                      >
+                        {iconNode}
+                      </div>
+                      <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#101820] leading-tight">
+                        {svc.label}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </section>
+            );
+          })()}
+
+        {/* 5. PROMOTIONAL GIFT BANNER */}
+        {cfg.promoBannerEnabled && (
+          <section
+            aria-label={cfg.promoBannerTitle}
+            style={themeStyles?.promo}
+            className="relative overflow-hidden rounded-[22px] shop-promo-surface border border-[#D6B66D]/30 shadow-[0_12px_28px_rgba(0,42,27,0.16)] min-h-[118px] sm:min-h-[136px] grid grid-cols-12 items-center"
+          >
+            {/* Right Side Copy & Gold CTA (RTL Start) */}
+            <div className="col-span-7 sm:col-span-7 p-4 sm:px-7 flex flex-col items-start justify-center gap-1.5 z-10">
+              <h2 className="font-[Tajawal] text-[19px] sm:text-[24px] font-extrabold text-white leading-tight">
+                {cfg.promoBannerTitle}
+              </h2>
+              {cfg.promoBannerSubtitle && (
+                <p className="text-[11px] sm:text-[12.5px] font-medium text-[#D5E6DD]">
+                  {cfg.promoBannerSubtitle}
+                </p>
+              )}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                style={themeStyles?.goldPill}
+                onClick={() => {
+                  setDealsOnly(true);
+                  setWishlistOnly(false);
+                  scrollToCatalog('الكل', { deals: true });
+                }}
+                className="mt-1 h-8.5 sm:h-9 px-4 rounded-full shop-gold-pill text-[#052316] text-[12px] font-extrabold inline-flex items-center gap-1"
+              >
+                <span>{cfg.promoBannerCta}</span>
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </motion.button>
+            </div>
+
+            {/* Left Side Gift Box & % Artwork */}
+            <div className="col-span-5 sm:col-span-5 h-[118px] sm:h-[136px] flex items-center justify-center pl-1 sm:pl-4">
+              <PromoGiftBoxArtwork className="w-full max-w-[205px] h-full" />
+            </div>
+          </section>
+        )}
 
         {/* 6. INTERACTIVE CATEGORY & FILTER STRIP (Revealed when browsing categories or filtering) */}
         <AnimatePresence>
@@ -1367,6 +1577,7 @@ export const ShopStorefront: React.FC = () => {
                     <button
                       key={cat}
                       type="button"
+                      style={active && isCustomTheme ? { backgroundColor: cfg.primaryColor } : undefined}
                       onClick={() => {
                         setSelectedCategory(cat);
                         setWishlistOnly(false);
@@ -1386,7 +1597,10 @@ export const ShopStorefront: React.FC = () => {
                     <SlidersHorizontal className="h-3 w-3 text-[#858B91] pointer-events-none absolute right-2.5" />
                     <select
                       value={sortMode}
-                      onChange={(e) => setSortMode(e.target.value as CatalogSortMode)}
+                      onChange={(e) => {
+                        userChangedSortRef.current = true;
+                        setSortMode(e.target.value as CatalogSortMode);
+                      }}
                       aria-label="ترتيب المنتجات"
                       className="h-8.5 rounded-full bg-white border border-[#E2E6EA] pr-7 pl-3 text-[11.5px] font-bold text-[#101820] focus:outline-none focus:border-[#087A43]"
                     >
@@ -1413,11 +1627,12 @@ export const ShopStorefront: React.FC = () => {
 
         {/* 7. PRODUCT GRID SECTION */}
         <section ref={catalogGridRef} id="shop-catalog-grid" className="flex flex-col gap-3">
-          {/* Exact Section Header: Vertical Emerald Bar + Title on Right, Light-Emerald Pill on Left */}
+          {/* Exact Section Header: Vertical Accent Bar + Title on Right, Light Pill on Left */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 aria-hidden="true"
+                style={isCustomTheme ? { backgroundColor: cfg.accentColor } : undefined}
                 className="h-5 w-1 rounded-full bg-[#087A43] shrink-0"
               />
               <h2 className="font-[Tajawal] text-[18px] sm:text-[21px] font-extrabold text-[#101820] truncate">
@@ -1429,7 +1644,7 @@ export const ShopStorefront: React.FC = () => {
                   ? `${selectedCategory} (${filteredProducts.length})`
                   : searchQuery.trim()
                   ? `نتائج البحث (${filteredProducts.length})`
-                  : 'أحدث المنتجات'}
+                  : cfg.catalogSectionTitle || 'أحدث المنتجات'}
               </h2>
             </div>
 
@@ -1489,25 +1704,61 @@ export const ShopStorefront: React.FC = () => {
           )}
         </section>
 
+        {!isShopOnline && (
+          <div className="rounded-2xl border border-[#FCD39D] bg-[#FFF8EB] px-3.5 py-2 text-[12px] font-bold text-[#9A5B13] text-center">
+            أنت تتصفح المتجر الآن دون اتصال — المنتجات المحفوظة متاحة للاستعراض
+          </div>
+        )}
+
+        <PWAInstallButton variant="shopCard" />
+
         {/* Quiet Store Footer */}
         <footer className="mt-2 rounded-[20px] bg-white border border-[#EAEEF0] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11.5px] text-[#858B91]">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1.5 font-extrabold text-[13px] text-[#101820]">
-              <ShieldCheck className="h-4 w-4 text-[#087A43]" />
+              <ShieldCheck
+                style={isCustomTheme ? { color: cfg.accentColor } : undefined}
+                className="h-4 w-4 text-[#087A43]"
+              />
               <span>{storeMeta.storeName}</span>
             </div>
-            <span>الدفع عبر المحفظة · معاملات · سداد · إدفع لي · موبي كاش · الدفع عند الاستلام</span>
+            <span>
+              {[
+                enabledPaymentMethods.includes('wallet') ? 'محفظة المتجر' : null,
+                enabledPaymentMethods.includes('mypay') ? 'معاملات · سداد · إدفع لي · موبي كاش' : null,
+                enabledPaymentMethods.includes('cod') ? 'الدفع عند الاستلام' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-bold text-[#101820]">
-            {storeMeta.storePhone && (
+            {(cfg.supportPhone || storeMeta.storePhone) && (
               <span className="flex items-center gap-1 tabular-nums" dir="ltr">
-                <Phone className="h-3.5 w-3.5 text-[#087A43]" />
-                {storeMeta.storePhone}
+                <Phone
+                  style={isCustomTheme ? { color: cfg.accentColor } : undefined}
+                  className="h-3.5 w-3.5 text-[#087A43]"
+                />
+                {cfg.supportPhone || storeMeta.storePhone}
               </span>
+            )}
+            {cfg.supportWhatsapp && (
+              <a
+                href={buildWhatsappUrl(cfg.supportWhatsapp)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#087A43] hover:underline"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>واتساب الدعم</span>
+              </a>
             )}
             {storeMeta.storeAddress && (
               <span className="flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5 text-[#087A43]" />
+                <MapPin
+                  style={isCustomTheme ? { color: cfg.accentColor } : undefined}
+                  className="h-3.5 w-3.5 text-[#087A43]"
+                />
                 {storeMeta.storeAddress}
               </span>
             )}
@@ -1516,10 +1767,11 @@ export const ShopStorefront: React.FC = () => {
       </main>
 
       {/* ========================================================================
-       * FLOATING DARK-EMERALD BOTTOM NAVIGATION BAR (With Elevated Center Orb)
+       * FLOATING BOTTOM NAVIGATION BAR (With Elevated Center Orb)
        * ======================================================================== */}
       <nav
         aria-label="تنقل المتجر"
+        style={themeStyles?.dock}
         className="lg:hidden fixed bottom-[max(env(safe-area-inset-bottom),10px)] inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[440px] z-30 h-[62px] rounded-[28px] shop-dock-surface border border-[#246A4B]/55 px-1.5 grid grid-cols-5 items-center text-[10.5px] font-bold text-white/85"
       >
         {/* 1. المفضلة (Rightmost in RTL) */}
@@ -1564,7 +1816,7 @@ export const ShopStorefront: React.FC = () => {
           <span>الأقسام</span>
         </motion.button>
 
-        {/* 3. الرئيسية (CENTER ELEVATED GLOWING EMERALD ORB) */}
+        {/* 3. الرئيسية (CENTER ELEVATED GLOWING ORB) */}
         <div className="flex items-center justify-center h-full">
           <motion.button
             type="button"
@@ -1573,6 +1825,9 @@ export const ShopStorefront: React.FC = () => {
               clearAllFilters();
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            style={
+              activeBottomTab === 'home' && !wishlistOnly ? themeStyles?.orb : undefined
+            }
             className={`relative flex flex-col items-center justify-center transition-all ${
               activeBottomTab === 'home' && !wishlistOnly
                 ? 'shop-dock-orb -mt-5 h-[58px] w-[58px] rounded-full border-2 border-[#A7F3D0]/55 text-white'
@@ -1652,7 +1907,14 @@ export const ShopStorefront: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6ECE9] shadow-2xl overflow-hidden"
             >
-              <div className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 py-4 text-white flex items-center justify-between">
+              <div
+                style={
+                  isCustomTheme
+                    ? { background: `linear-gradient(to left, ${cfg.deepColor}, ${cfg.primaryColor})` }
+                    : undefined
+                }
+                className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 py-4 text-white flex items-center justify-between"
+              >
                 <div className="flex items-center gap-2.5">
                   {infoSheet === 'warranty' ? (
                     <ShieldCheck className="h-5 w-5 text-[#D6B66D]" />
@@ -1660,7 +1922,9 @@ export const ShopStorefront: React.FC = () => {
                     <Headphones className="h-5 w-5 text-[#D6B66D]" />
                   )}
                   <h3 className="text-[15px] font-extrabold">
-                    {infoSheet === 'warranty' ? 'ضمان المنتجات والجودة' : 'خدمات الزبائن والدعم المباشر'}
+                    {infoSheet === 'warranty'
+                      ? cfg.warrantyTitle || 'ضمان المنتجات والجودة'
+                      : 'خدمات الزبائن والدعم المباشر'}
                   </h3>
                 </div>
                 <button
@@ -1675,24 +1939,24 @@ export const ShopStorefront: React.FC = () => {
               <div className="p-5 pb-[max(env(safe-area-inset-bottom),20px)] flex flex-col gap-3 text-[13px] text-[#101820]">
                 {infoSheet === 'warranty' ? (
                   <>
-                    <div className="rounded-2xl bg-[#F5F7F8] border border-[#E6ECE9] p-3.5 flex items-start gap-2.5">
-                      <CheckCircle2 className="h-5 w-5 text-[#087A43] shrink-0 mt-0.5" />
-                      <div>
-                        <div className="font-extrabold">فحص وضمان {storeMeta.storeName}</div>
-                        <p className="text-[12px] text-[#858B91] mt-0.5 leading-relaxed">
-                          جميع الهواتف والإكسسوارات أصلية ومفحوصة قبل التسليم مع إمكانية المعاينة عند الاستلام.
-                        </p>
+                    {cfg.warrantyItems.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-2xl bg-[#F5F7F8] border border-[#E6ECE9] p-3.5 flex items-start gap-2.5"
+                      >
+                        {idx === 0 ? (
+                          <CheckCircle2 className="h-5 w-5 text-[#087A43] shrink-0 mt-0.5" />
+                        ) : (
+                          <Truck className="h-5 w-5 text-[#087A43] shrink-0 mt-0.5" />
+                        )}
+                        <div>
+                          <div className="font-extrabold">{item.title}</div>
+                          <p className="text-[12px] text-[#858B91] mt-0.5 leading-relaxed">
+                            {item.body}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-2xl bg-[#F5F7F8] border border-[#E6ECE9] p-3.5 flex items-start gap-2.5">
-                      <Truck className="h-5 w-5 text-[#087A43] shrink-0 mt-0.5" />
-                      <div>
-                        <div className="font-extrabold">توصيل آمن لجميع المدن الليبية</div>
-                        <p className="text-[12px] text-[#858B91] mt-0.5 leading-relaxed">
-                          تغليف محكم وشحن سريع مع ربط مباشر لفواتير المتجر وحالة الطلب.
-                        </p>
-                      </div>
-                    </div>
+                    ))}
                   </>
                 ) : (
                   <>
@@ -1700,14 +1964,47 @@ export const ShopStorefront: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="text-[#858B91] font-bold">هاتف خدمة الزبائن</span>
                         <span className="font-extrabold text-[#003D26] tabular-nums" dir="ltr">
-                          {storeMeta.storePhone || '091-0000000'}
+                          {cfg.supportPhone || storeMeta.storePhone || '091-0000000'}
                         </span>
                       </div>
+                      {cfg.supportHours && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#858B91] font-bold flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5" />
+                            <span>ساعات العمل</span>
+                          </span>
+                          <span className="font-extrabold text-[12px] text-left">
+                            {cfg.supportHours}
+                          </span>
+                        </div>
+                      )}
+                      {cfg.estimatedDeliveryText && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#858B91] font-bold flex items-center gap-1">
+                            <Truck className="h-3.5 w-3.5" />
+                            <span>التوصيل</span>
+                          </span>
+                          <span className="font-extrabold text-[12px] text-left">
+                            {cfg.estimatedDeliveryText}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between">
                         <span className="text-[#858B91] font-bold">العنوان</span>
                         <span className="font-extrabold">{storeMeta.storeAddress || 'ليبيا'}</span>
                       </div>
                     </div>
+                    {cfg.supportWhatsapp && (
+                      <a
+                        href={buildWhatsappUrl(cfg.supportWhatsapp)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-10.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>تواصل مباشرة عبر واتساب</span>
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1718,6 +2015,7 @@ export const ShopStorefront: React.FC = () => {
                           setAuthModalOpen('login');
                         }
                       }}
+                      style={themeStyles?.primaryBtn}
                       className="h-10.5 rounded-full bg-[#003D26] hover:bg-[#087A43] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 transition-colors"
                     >
                       <PackageCheck className="h-4 w-4" />
@@ -1868,7 +2166,7 @@ export const ShopStorefront: React.FC = () => {
                               onChange={(e) => setCheckoutCity(e.target.value)}
                               className="w-full h-9 rounded-xl border border-[#D1D5DB] bg-white px-2.5 text-[12.5px] font-semibold"
                             >
-                              {LIBYAN_CITIES.map((c) => (
+                              {citiesList.map((c) => (
                                 <option key={c} value={c}>
                                   {c}
                                 </option>
@@ -1919,106 +2217,119 @@ export const ShopStorefront: React.FC = () => {
                             className="w-full h-9 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[12px]"
                           />
                         </div>
+
+                        {cfg.estimatedDeliveryText && (
+                          <div className="text-[11px] font-semibold text-[#003D26] flex items-center gap-1.5 pt-0.5">
+                            <Truck className="h-3.5 w-3.5 text-[#087A43] shrink-0" />
+                            <span>{cfg.estimatedDeliveryText}</span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="rounded-2xl bg-[#F5F7F8] border border-[#E6ECE9] p-3.5 flex flex-col gap-2">
                         <div className="text-[13px] font-extrabold text-[#101820]">طريقة الدفع</div>
 
-                        <label
-                          className={`rounded-xl border p-2.5 flex items-center justify-between cursor-pointer ${
-                            paymentMethod === 'wallet'
-                              ? 'bg-white border-[#087A43]'
-                              : 'bg-white/60 border-[#E5E7EB]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="radio"
-                              name="shopPaymentMethod"
-                              checked={paymentMethod === 'wallet'}
-                              onChange={() => setPaymentMethod('wallet')}
-                              className="accent-[#003D26]"
-                            />
-                            <div>
-                              <div className="text-[12.5px] font-bold text-[#101820] flex items-center gap-1.5">
-                                <Wallet className="h-3.5 w-3.5 text-[#087A43]" />
-                                <span>الدفع من محفظة المتجر</span>
-                              </div>
-                              <div className="text-[11px] text-[#858B91] tabular-nums">
-                                {customer
-                                  ? `رصيدك المتاح: ${formatMoney(customer.walletBalance)} د.ل`
-                                  : 'سجّل الدخول لعرض رصيدك أو شحنه'}
+                        {enabledPaymentMethods.includes('wallet') && (
+                          <label
+                            className={`rounded-xl border p-2.5 flex items-center justify-between cursor-pointer ${
+                              paymentMethod === 'wallet'
+                                ? 'bg-white border-[#087A43]'
+                                : 'bg-white/60 border-[#E5E7EB]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="radio"
+                                name="shopPaymentMethod"
+                                checked={paymentMethod === 'wallet'}
+                                onChange={() => setPaymentMethod('wallet')}
+                                className="accent-[#003D26]"
+                              />
+                              <div>
+                                <div className="text-[12.5px] font-bold text-[#101820] flex items-center gap-1.5">
+                                  <Wallet className="h-3.5 w-3.5 text-[#087A43]" />
+                                  <span>الدفع من محفظة المتجر</span>
+                                </div>
+                                <div className="text-[11px] text-[#858B91] tabular-nums">
+                                  {customer
+                                    ? `رصيدك المتاح: ${formatMoney(customer.walletBalance)} د.ل`
+                                    : 'سجّل الدخول لعرض رصيدك أو شحنه'}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          {customer && customer.walletBalance < cartTotals.grandTotal && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                setWalletModalOpen(true);
-                              }}
-                              className="text-[11px] font-extrabold text-[#087A43] underline"
-                            >
-                              شحن المحفظة
-                            </button>
-                          )}
-                        </label>
+                            {customer && customer.walletBalance < cartTotals.grandTotal && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  setWalletModalOpen(true);
+                                }}
+                                className="text-[11px] font-extrabold text-[#087A43] underline"
+                              >
+                                شحن المحفظة
+                              </button>
+                            )}
+                          </label>
+                        )}
 
-                        <label
-                          className={`rounded-xl border p-2.5 flex flex-col gap-2 cursor-pointer ${
-                            paymentMethod === 'mypay'
-                              ? 'bg-white border-[#087A43]'
-                              : 'bg-white/60 border-[#E5E7EB]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
+                        {enabledPaymentMethods.includes('mypay') && (
+                          <label
+                            className={`rounded-xl border p-2.5 flex flex-col gap-2 cursor-pointer ${
+                              paymentMethod === 'mypay'
+                                ? 'bg-white border-[#087A43]'
+                                : 'bg-white/60 border-[#E5E7EB]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="radio"
+                                name="shopPaymentMethod"
+                                checked={paymentMethod === 'mypay'}
+                                onChange={() => setPaymentMethod('mypay')}
+                                className="accent-[#003D26]"
+                              />
+                              <div className="text-[12.5px] font-bold text-[#101820] flex items-center gap-1.5">
+                                <CreditCard className="h-3.5 w-3.5 text-[#101820]" />
+                                <span>دفع إلكتروني مباشر (MyPay)</span>
+                              </div>
+                            </div>
+                            {paymentMethod === 'mypay' && (
+                              <select
+                                value={selectedGateway}
+                                onChange={(e) => setSelectedGateway(e.target.value as MyPayGatewayAlias)}
+                                className="w-full h-9 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-bold"
+                              >
+                                {gateways.map((g) => (
+                                  <option key={g.alias} value={g.alias}>
+                                    {g.label}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </label>
+                        )}
+
+                        {enabledPaymentMethods.includes('cod') && (
+                          <label
+                            className={`rounded-xl border p-2.5 flex items-center gap-2 cursor-pointer ${
+                              paymentMethod === 'cod'
+                                ? 'bg-white border-[#087A43]'
+                                : 'bg-white/60 border-[#E5E7EB]'
+                            }`}
+                          >
                             <input
                               type="radio"
                               name="shopPaymentMethod"
-                              checked={paymentMethod === 'mypay'}
-                              onChange={() => setPaymentMethod('mypay')}
+                              checked={paymentMethod === 'cod'}
+                              onChange={() => setPaymentMethod('cod')}
                               className="accent-[#003D26]"
                             />
                             <div className="text-[12.5px] font-bold text-[#101820] flex items-center gap-1.5">
-                              <CreditCard className="h-3.5 w-3.5 text-[#101820]" />
-                              <span>دفع إلكتروني مباشر (MyPay)</span>
+                              <Banknote className="h-3.5 w-3.5 text-[#B45309]" />
+                              <span>الدفع نقداً عند الاستلام</span>
                             </div>
-                          </div>
-                          {paymentMethod === 'mypay' && (
-                            <select
-                              value={selectedGateway}
-                              onChange={(e) => setSelectedGateway(e.target.value as MyPayGatewayAlias)}
-                              className="w-full h-9 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-bold"
-                            >
-                              {gateways.map((g) => (
-                                <option key={g.alias} value={g.alias}>
-                                  {g.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </label>
-
-                        <label
-                          className={`rounded-xl border p-2.5 flex items-center gap-2 cursor-pointer ${
-                            paymentMethod === 'cod'
-                              ? 'bg-white border-[#087A43]'
-                              : 'bg-white/60 border-[#E5E7EB]'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="shopPaymentMethod"
-                            checked={paymentMethod === 'cod'}
-                            onChange={() => setPaymentMethod('cod')}
-                            className="accent-[#003D26]"
-                          />
-                          <div className="text-[12.5px] font-bold text-[#101820] flex items-center gap-1.5">
-                            <Banknote className="h-3.5 w-3.5 text-[#B45309]" />
-                            <span>الدفع نقداً عند الاستلام</span>
-                          </div>
-                        </label>
+                          </label>
+                        )}
                       </div>
                     </form>
                   </>
@@ -2027,6 +2338,12 @@ export const ShopStorefront: React.FC = () => {
 
               {resolvedCart.length > 0 && (
                 <div className="border-t border-[#EAEEF0] bg-white p-4 sm:p-5 pb-[max(env(safe-area-inset-bottom),16px)] flex flex-col gap-3">
+                  {cfg.deliveryFee > 0 && cartTotals.remainingForFreeShipping > 0 && (
+                    <div className="rounded-xl bg-[#EDF5F1] border border-[#DCEBE3] px-3 py-1.5 text-[11px] font-bold text-[#003D26] text-center tabular-nums">
+                      أضف منتجات بقيمة {formatMoney(cartTotals.remainingForFreeShipping)} د.ل للحصول على توصيل مجاني!
+                    </div>
+                  )}
+
                   <div className="text-[12.5px] flex flex-col gap-1">
                     <div className="flex justify-between text-[#858B91]">
                       <span>المجموع الفرعي</span>
@@ -2038,23 +2355,43 @@ export const ShopStorefront: React.FC = () => {
                         <span className="font-bold tabular-nums">{formatMoney(cartTotals.taxAmount)} د.ل</span>
                       </div>
                     )}
+                    {cfg.deliveryFee > 0 && (
+                      <div className="flex justify-between text-[#858B91]">
+                        <span>رسوم التوصيل</span>
+                        <span className="font-bold tabular-nums text-[#087A43]">
+                          {cartTotals.deliveryFee === 0 ? 'مجاني' : `${formatMoney(cartTotals.deliveryFee)} د.ل`}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-[16px] font-extrabold text-[#101820] pt-1.5 border-t border-[#F3F4F6]">
                       <span>الإجمالي النهائي</span>
-                      <span className="text-[#087A43] tabular-nums">
+                      <span
+                        style={isCustomTheme ? { color: cfg.accentColor } : undefined}
+                        className="text-[#087A43] tabular-nums"
+                      >
                         {formatMoney(cartTotals.grandTotal)} د.ل
                       </span>
                     </div>
                   </div>
 
+                  {!cfg.isStoreOpen && (
+                    <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-[11.5px] font-bold text-[#DC2626] text-center">
+                      {cfg.maintenanceMessage}
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     form="shop-checkout-form"
-                    disabled={placingOrder}
+                    disabled={placingOrder || !cfg.isStoreOpen}
+                    style={themeStyles?.primaryBtn}
                     className="h-11 rounded-full bg-gradient-to-b from-[#075D3A] to-[#003D26] hover:from-[#087A43] hover:to-[#004A2E] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60 transition-all shadow-md"
                   >
                     <CheckCircle2 className="h-4.5 w-4.5" />
                     <span>
-                      {placingOrder
+                      {!cfg.isStoreOpen
+                        ? 'استقبال الطلبات متوقف مؤقتاً'
+                        : placingOrder
                         ? 'جاري تأكيد الطلب...'
                         : paymentMethod === 'mypay'
                         ? 'المتابعة للدفع عبر MyPay'
@@ -2072,6 +2409,8 @@ export const ShopStorefront: React.FC = () => {
       {authModalOpen && (
         <ShopAuthModal
           initialMode={authModalOpen}
+          cities={citiesList}
+          storeName={storeMeta.storeName}
           onAuthenticated={({
             sessionToken: tok,
             customer: c,
@@ -2083,7 +2422,7 @@ export const ShopStorefront: React.FC = () => {
             setCustomer(c);
             setWalletTransactions(tx);
             setOrders(ord);
-            setCheckoutCity((prev) => prev || c.city || 'طرابلس');
+            setCheckoutCity((prev) => prev || c.city || citiesList[0] || 'طرابلس');
             setAuthModalOpen(null);
             showBanner(
               isNew

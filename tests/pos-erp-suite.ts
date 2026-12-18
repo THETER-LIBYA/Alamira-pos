@@ -2060,6 +2060,195 @@ async function main() {
     }
   });
 
+  /* ============================================================================
+   * 24. Storefront Customization Center, Merchandising & Checkout Rules
+   * ============================================================================ */
+  await runTest('24. لوحة تخصيص المتجر المتقدمة (المظهر، التمييز، الشحن، بوابات الدفع، الإغلاق المؤقت)', async () => {
+    const dataDir = path.resolve(process.cwd(), 'data');
+    const posDbPath = path.join(dataDir, 'pos-db.json');
+    const shopDbPath = path.join(dataDir, 'shop-db.json');
+
+    const hadPos = fs.existsSync(posDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const hadShop = fs.existsSync(shopDbPath);
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    if (hadPos) fs.unlinkSync(posDbPath);
+    if (hadShop) fs.unlinkSync(shopDbPath);
+
+    const server = http.createServer(createPosExpressApp());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Fetch & update storefront configuration
+      const getCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`);
+      assert.equal(getCfgRes.status, 200);
+
+      const putCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeNameOverride: 'متجر الأميرة الذهبي',
+          brandBadgeText: 'الأجهزة الفاخرة',
+          themePreset: 'obsidian_gold',
+          primaryColor: '#14171F',
+          deepColor: '#0B0D12',
+          deliveryFee: 20,
+          freeShippingThreshold: 500,
+          enabledCities: ['طرابلس', 'بنغازي'],
+          enabledPaymentMethods: ['wallet', 'cod'],
+          isStoreOpen: true,
+        }),
+      });
+      assert.equal(putCfgRes.status, 200);
+      const putCfgJson = (await putCfgRes.json()) as {
+        ok: boolean;
+        config: { storeNameOverride: string; deliveryFee: number };
+      };
+      assert.equal(putCfgJson.ok, true);
+      assert.equal(putCfgJson.config.storeNameOverride, 'متجر الأميرة الذهبي');
+      assert.equal(putCfgJson.config.deliveryFee, 20);
+
+      // 2. Dynamic PWA manifest reflects customized store name and theme color
+      const manifestRes = await fetch(`${baseUrl}/api/shop/manifest.webmanifest`);
+      assert.equal(manifestRes.status, 200);
+      const manifestJson = (await manifestRes.json()) as {
+        name: string;
+        short_name: string;
+        theme_color: string;
+      };
+      assert.equal(manifestJson.name, 'متجر الأميرة الذهبي');
+      assert.equal(manifestJson.short_name, 'متجر الأميرة ا');
+      assert.equal(manifestJson.theme_color, '#14171F');
+
+      // 3. Publish product with merchandising badge, compareAtPrice, featured
+      const listRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: 'prod-1',
+          description: 'وصف مخصص للمنتج المميز',
+          featured: true,
+          badgeText: 'عرض خاص',
+          compareAtPrice: 180,
+          status: 'published',
+        }),
+      });
+      assert.ok(listRes.status === 200 || listRes.status === 201);
+
+      const catRes = await fetch(`${baseUrl}/api/shop/catalog`);
+      const catJson = (await catRes.json()) as {
+        store: { storeName: string; storefrontConfig?: { deliveryFee: number } };
+        products: {
+          id: string;
+          featured?: boolean;
+          badgeText?: string;
+          compareAtPrice?: number;
+          price: number;
+        }[];
+      };
+      assert.equal(catJson.store.storeName, 'متجر الأميرة الذهبي');
+      assert.equal(catJson.store.storefrontConfig?.deliveryFee, 20);
+      const featuredItem = catJson.products.find((p) => p.id === 'prod-1');
+      assert.ok(featuredItem);
+      assert.equal(featuredItem!.featured, true);
+      assert.equal(featuredItem!.badgeText, 'عرض خاص');
+      assert.equal(featuredItem!.compareAtPrice, 180);
+
+      // 4. Bulk action: publish drafts & reorder
+      const bulkRes = await fetch(`${baseUrl}/api/pos/shop-listings/bulk-action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'publish_drafts' }),
+      });
+      assert.equal(bulkRes.status, 200);
+
+      // 5. Authenticate customer & verify deliveryFee + disabled payment method guard + free shipping
+      const custPhone = '218917778899';
+      saveOtpChallenge(custPhone, '246810', 'otp-cfg-1');
+      const authRes = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraShop' },
+        body: JSON.stringify({
+          phone: custPhone,
+          code: '246810',
+          fullName: 'سالم المختار',
+          city: 'طرابلس',
+          isRegistration: true,
+        }),
+      });
+      const authJson = (await authRes.json()) as {
+        sessionToken: string;
+        customer: { id: string };
+      };
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authJson.sessionToken}`,
+        'X-Requested-With': 'AlamiraShop',
+      };
+
+      // MyPay is disabled in enabledPaymentMethods above -> rejected 422
+      const blockedPayRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: [{ productId: 'prod-1', quantity: 1 }],
+          paymentMethod: 'mypay',
+          city: 'طرابلس',
+          shippingAddress: 'قرقارش',
+        }),
+      });
+      assert.equal(blockedPayRes.status, 422);
+
+      // COD under 500 threshold (120 subtotal) -> adds 20 LYD deliveryFee
+      const codWithFeeRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: [{ productId: 'prod-1', quantity: 1 }],
+          paymentMethod: 'cod',
+          city: 'طرابلس',
+          shippingAddress: 'قرقارش',
+        }),
+      });
+      assert.equal(codWithFeeRes.status, 201);
+      const codWithFeeJson = (await codWithFeeRes.json()) as {
+        order: { subtotal: number; deliveryFee?: number; grandTotal: number };
+      };
+      assert.equal(codWithFeeJson.order.deliveryFee, 20);
+      assert.ok(codWithFeeJson.order.grandTotal >= codWithFeeJson.order.subtotal + 20);
+
+      // Pause store -> rejects new orders with 403
+      await fetch(`${baseUrl}/api/pos/shop-config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isStoreOpen: false, maintenanceMessage: 'جرد سنوي' }),
+      });
+      const pausedOrderRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: [{ productId: 'prod-1', quantity: 1 }],
+          paymentMethod: 'cod',
+          city: 'طرابلس',
+          shippingAddress: 'قرقارش',
+        }),
+      });
+      assert.equal(pausedOrderRes.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
   const passedCount = results.filter((r) => r.passed).length;
   const failedCount = results.length - passedCount;
   console.log(`\n📊 النتيجة النهائية: ${passedCount}/${results.length} اختبارات ناجحة`);

@@ -70,14 +70,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePop);
   }, []);
 
-  const navigatePath = (nextPath: string) => {
-    const normalizedNext = normalizePathname(nextPath);
-    if (typeof window !== 'undefined' && normalizePathname(window.location.pathname) !== normalizedNext) {
-      window.history.pushState({}, '', normalizedNext);
-      setPathname(normalizedNext);
-    }
-  };
-
   const shopOnlyDomain =
     typeof window !== 'undefined' ? isShopOnlyHost(window.location.hostname) : false;
   const isShopRoute = shopOnlyDomain || pathname === '/shop' || pathname.startsWith('/shop/');
@@ -91,11 +83,17 @@ export default function App() {
     }
   }, [isShopRoute]);
 
+  const openShopPage = () => {
+    if (typeof window !== 'undefined') {
+      window.location.assign('/shop');
+    }
+  };
+
   if (isShopRoute) {
     return <ShopStorefront />;
   }
 
-  return <PosWorkspace onOpenShop={() => navigatePath('/shop')} />;
+  return <PosWorkspace onOpenShop={openShopPage} />;
 }
 
 function PosWorkspace({ onOpenShop }: { onOpenShop: () => void }) {

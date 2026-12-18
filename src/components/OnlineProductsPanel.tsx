@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Barcode,
   Boxes,
   Camera,
@@ -13,11 +15,16 @@ import {
   Globe,
   ImagePlus,
   Layers,
+  Megaphone,
   Package,
+  Palette,
   Plus,
   RefreshCw,
   Search,
+  Share2,
   ShoppingBag,
+  Sliders,
+  Smartphone,
   Star,
   Store,
   Trash2,
@@ -31,15 +38,20 @@ import type {
   ShopAdminListingView,
   ShopListingStatus,
   ShopProductListing,
+  ShopStorefrontConfig,
 } from '../types/pos';
+import { createDefaultStorefrontConfig } from '../utils/shopConfigDefaults';
 import {
   buildAdminViewsFromPos,
   pullBrowserShopListingsRaw,
+  pullBrowserStorefrontConfig,
   pushBrowserShopListings,
+  pushBrowserStorefrontConfig,
   uploadBrowserShopImageFallback,
 } from '../utils/shopCloudFallback';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
+import { ShopSettingsCustomizer, ShopCustomizerTab } from './ShopSettingsCustomizer';
 
 interface OnlineProductsPanelProps {
   posProducts: Product[];
@@ -152,6 +164,17 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     null
   );
 
+  // Control Center Tabs + Storefront Config Customization State
+  const [panelTab, setPanelTab] = useState<'products' | ShopCustomizerTab>('products');
+  const [storeConfig, setStoreConfig] = useState<ShopStorefrontConfig>(() =>
+    createDefaultStorefrontConfig()
+  );
+  const [savedConfigSnapshot, setSavedConfigSnapshot] = useState<string>('');
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewStamp, setPreviewStamp] = useState(() => Date.now());
+  const [bulkBusy, setBulkBusy] = useState(false);
+
   // Filters for the managed listings table
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ShopListingStatus>('all');
@@ -173,6 +196,9 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
   const [setupDescription, setSetupDescription] = useState('');
   const [setupImages, setSetupImages] = useState<string[]>([]);
   const [setupStatus, setSetupStatus] = useState<ShopListingStatus>('published');
+  const [setupFeatured, setSetupFeatured] = useState(false);
+  const [setupBadgeText, setSetupBadgeText] = useState('');
+  const [setupCompareAtPrice, setSetupCompareAtPrice] = useState('');
   const [manualImageUrl, setManualImageUrl] = useState('');
   const [uploadingImages, setUploadingImages] = useState(false);
   const [savingListing, setSavingListing] = useState(false);
@@ -246,9 +272,43 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     }
   }, [showToastBanner]);
 
+  const loadStoreConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/pos/shop-config', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          config?: ShopStorefrontConfig;
+        };
+        if (data.ok && data.config) {
+          let resolved = data.config;
+          if (isSupabaseConfigured) {
+            const browserCfg = await pullBrowserStorefrontConfig();
+            if (browserCfg && browserCfg.updatedAt > resolved.updatedAt) {
+              resolved = browserCfg;
+            }
+          }
+          setStoreConfig(resolved);
+          setSavedConfigSnapshot(JSON.stringify(resolved));
+          return;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    if (isSupabaseConfigured) {
+      const browserCfg = await pullBrowserStorefrontConfig();
+      if (browserCfg) {
+        setStoreConfig(browserCfg);
+        setSavedConfigSnapshot(JSON.stringify(browserCfg));
+      }
+    }
+  }, []);
+
   useEffect(() => {
     void loadListings();
-  }, [loadListings]);
+    void loadStoreConfig();
+  }, [loadListings, loadStoreConfig]);
 
   // Overlay latest live POS product prices & stock onto listings so UI stays unified immediately
   const unifiedListings = useMemo(() => {
@@ -398,6 +458,11 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         : []
     );
     setSetupStatus(existing?.listing.status ?? 'published');
+    setSetupFeatured(Boolean(existing?.listing.featured));
+    setSetupBadgeText(existing?.listing.badgeText || '');
+    setSetupCompareAtPrice(
+      existing?.listing.compareAtPrice ? String(existing.listing.compareAtPrice) : ''
+    );
     setManualImageUrl('');
     setSetupError(null);
     setPickerOpen(false);
@@ -423,6 +488,11 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     setSetupDescription(item.listing.description || '');
     setSetupImages(item.listing.images || []);
     setSetupStatus(item.listing.status);
+    setSetupFeatured(Boolean(item.listing.featured));
+    setSetupBadgeText(item.listing.badgeText || '');
+    setSetupCompareAtPrice(
+      item.listing.compareAtPrice ? String(item.listing.compareAtPrice) : ''
+    );
     setManualImageUrl('');
     setSetupError(null);
   };
@@ -537,6 +607,11 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
 
     try {
       const fullPos = posProducts.find((p) => p.id === setupProduct.id);
+      const parsedCompareAt = Number(setupCompareAtPrice);
+      const compareAtPrice =
+        setupCompareAtPrice.trim() && Number.isFinite(parsedCompareAt) && parsedCompareAt > 0
+          ? parsedCompareAt
+          : null;
       const payload = {
         productId: setupProduct.id,
         description: setupDescription.trim(),
@@ -546,6 +621,9 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             ? setupCategory.trim()
             : setupCategory.trim() || undefined,
         status: targetStatus,
+        featured: setupFeatured,
+        badgeText: setupBadgeText.trim(),
+        compareAtPrice,
         productSnapshot: fullPos ?? {
           ...setupProduct,
           itemType: 'goods' as const,
@@ -688,12 +766,172 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     }
   };
 
+  const handleToggleFeatured = async (item: ShopAdminListingView) => {
+    const nextFeatured = !item.listing.featured;
+    setBusyListingId(item.listing.id);
+    try {
+      const res = await fetch(
+        `/api/pos/shop-listings/${encodeURIComponent(item.listing.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featured: nextFeatured }),
+        }
+      );
+      const data = (await res.json()) as {
+        ok?: boolean;
+        listing?: ShopAdminListingView;
+        cloudSynced?: boolean;
+      };
+      if (!res.ok || !data.ok) {
+        showToastBanner('error', 'تعذر تحديث حالة التمييز');
+        return;
+      }
+      if (!data.cloudSynced && isSupabaseConfigured && data.listing) {
+        const nextViews = listings.map((l) =>
+          l.listing.id === data.listing!.listing.id ? data.listing! : l
+        );
+        await pushBrowserShopListings(nextViews.map((v) => v.listing));
+      }
+      await loadListings();
+      showToastBanner(
+        'success',
+        nextFeatured
+          ? `تم تثبيت "${item.name}" ضمن المنتجات المميزة أولاً`
+          : `تمت إزالة التثبيت المميز عن "${item.name}"`
+      );
+    } catch {
+      showToastBanner('error', 'تعذر الاتصال بالخادم');
+    } finally {
+      setBusyListingId(null);
+    }
+  };
+
+  const handleMoveListingOrder = async (listingId: string, dir: -1 | 1) => {
+    const orderedIds = unifiedListings.map((u) => u.listing.id);
+    const idx = orderedIds.indexOf(listingId);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= orderedIds.length) return;
+    const [picked] = orderedIds.splice(idx, 1);
+    orderedIds.splice(target, 0, picked);
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/pos/shop-listings/bulk-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reorder', orderedIds }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        listings?: ShopAdminListingView[];
+        cloudSynced?: boolean;
+      };
+      if (res.ok && data.ok && data.listings) {
+        setListings(data.listings);
+        if (!data.cloudSynced && isSupabaseConfigured) {
+          await pushBrowserShopListings(data.listings.map((v) => v.listing));
+        }
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkAction = async (action: 'publish_drafts' | 'hide_out_of_stock') => {
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/pos/shop-listings/bulk-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        affectedCount?: number;
+        listings?: ShopAdminListingView[];
+        cloudSynced?: boolean;
+      };
+      if (!res.ok || !data.ok) {
+        showToastBanner('error', 'تعذر تنفيذ الإجراء الجماعي');
+        return;
+      }
+      if (data.listings) {
+        setListings(data.listings);
+        if (!data.cloudSynced && isSupabaseConfigured) {
+          await pushBrowserShopListings(data.listings.map((v) => v.listing));
+        }
+      }
+      showToastBanner(
+        'success',
+        action === 'publish_drafts'
+          ? `تم نشر (${data.affectedCount ?? 0}) من المسودات بنجاح`
+          : `تم إخفاء (${data.affectedCount ?? 0}) من الأصناف النافدة`
+      );
+    } catch {
+      showToastBanner('error', 'تعذر الاتصال بالخادم');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleSaveStoreConfig = async (cfgToSave?: ShopStorefrontConfig) => {
+    const target = cfgToSave ?? storeConfig;
+    setSavingConfig(true);
+    try {
+      const res = await fetch('/api/pos/shop-config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(target),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        config?: ShopStorefrontConfig;
+        cloudSynced?: boolean;
+      };
+      if (!res.ok || !data.ok || !data.config) {
+        if (isSupabaseConfigured) {
+          const okFallback = await pushBrowserStorefrontConfig(target);
+          if (okFallback) {
+            setSavedConfigSnapshot(JSON.stringify(target));
+            setPreviewStamp(Date.now());
+            showToastBanner('success', 'تم حفظ تخصيصات المتجر على السحابة بنجاح');
+            return;
+          }
+        }
+        showToastBanner('error', 'تعذر حفظ تخصيصات المتجر');
+        return;
+      }
+      if (!data.cloudSynced && isSupabaseConfigured) {
+        await pushBrowserStorefrontConfig(data.config);
+      }
+      setStoreConfig(data.config);
+      setSavedConfigSnapshot(JSON.stringify(data.config));
+      setPreviewStamp(Date.now());
+      showToastBanner('success', 'تم حفظ ونشر جميع تخصيصات المتجر الإلكتروني بنجاح');
+    } catch {
+      showToastBanner('error', 'تعذر الاتصال بالخادم لحفظ التخصيصات');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleResetStoreConfig = async () => {
+    const fresh = createDefaultStorefrontConfig();
+    setStoreConfig(fresh);
+    await handleSaveStoreConfig(fresh);
+  };
+
   const handleRefreshAll = async () => {
     if (onReloadFromServerState) {
       await onReloadFromServerState();
     }
-    await loadListings();
+    await Promise.all([loadListings(), loadStoreConfig()]);
   };
+
+  const hasUnsavedConfigChanges = useMemo(() => {
+    if (!savedConfigSnapshot) return false;
+    return JSON.stringify(storeConfig) !== savedConfigSnapshot;
+  }, [storeConfig, savedConfigSnapshot]);
 
   const availableCategories = useMemo(() => {
     return Array.from(
@@ -711,10 +949,10 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         <div className="min-w-0">
           <h2 className="text-[16px] sm:text-[17px] font-extrabold text-[#17182D] flex items-center gap-2">
             <Layers className="h-5 w-5 text-[#633BFA] shrink-0" />
-            <span className="truncate">إدارة منتجات المتجر</span>
+            <span className="truncate">لوحة تحكم وتخصيص المتجر الإلكتروني</span>
           </h2>
           <p className="text-[11.5px] text-[#7C81AC] mt-0.5">
-            نشر وإعداد منتجات المتجر الإلكتروني مرتبطة مباشرة بأصناف وأسعار ومخزون منظومة المبيعات
+            إدارة المنتجات، الألوان والهوية، البنرات الترويجية، رسوم التوصيل وبوابات الدفع من مكان واحد
           </p>
         </div>
 
@@ -729,6 +967,18 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>إضافة منتج</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewStamp(Date.now());
+              setPreviewOpen(true);
+            }}
+            className="h-9 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#E9EDFF]"
+          >
+            <Smartphone className="h-3.5 w-3.5 shrink-0" />
+            <span>معاينة حية</span>
           </button>
 
           {onNavigate && (
@@ -773,6 +1023,37 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         </div>
       </div>
 
+      {/* Professional Control Center Navigation Tabs */}
+      <div className="bg-white rounded-2xl border border-[#E2E5F8] p-1.5 flex items-center gap-1.5 overflow-x-auto pos-scroll">
+        {(
+          [
+            { id: 'products', label: 'المنتجات والترتيب', icon: ShoppingBag },
+            { id: 'appearance', label: 'المظهر والهوية', icon: Palette },
+            { id: 'banners', label: 'البنرات والعروض', icon: Megaphone },
+            { id: 'operations', label: 'التوصيل والدفع والأقسام', icon: Sliders },
+            { id: 'share', label: 'الرابط والتطبيق والدومين', icon: Share2 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = panelTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setPanelTab(tab.id)}
+              className={`h-9.5 px-3.5 rounded-xl text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                active
+                  ? 'pos-gradient-primary text-white shadow-xs'
+                  : 'text-[#565A85] hover:bg-[#F4F6FF] hover:text-[#17182D]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {feedback && (
         <div
           className={`rounded-2xl px-3.5 py-2.5 text-[12.5px] font-bold border ${
@@ -784,6 +1065,25 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           {feedback.text}
         </div>
       )}
+
+      {panelTab !== 'products' ? (
+        <ShopSettingsCustomizer
+          activeTab={panelTab}
+          config={storeConfig}
+          categories={availableCategories}
+          saving={savingConfig}
+          hasUnsavedChanges={hasUnsavedConfigChanges}
+          onChange={setStoreConfig}
+          onSave={handleSaveStoreConfig}
+          onResetDefaults={handleResetStoreConfig}
+          onOpenShop={onOpenShop}
+          onPreviewLive={() => {
+            setPreviewStamp(Date.now());
+            setPreviewOpen(true);
+          }}
+        />
+      ) : (
+        <>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -828,9 +1128,9 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         </div>
       </div>
 
-      {/* Filters Bar */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1 min-w-0">
+      {/* Filters & Bulk Controls Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
           <Search className="h-4 w-4 text-[#8589B5] absolute right-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -851,6 +1151,28 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           <option value="draft">مسودة</option>
           <option value="hidden">مخفي</option>
         </select>
+
+        {stats.draftsOrHidden > 0 && (
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => void handleBulkAction('publish_drafts')}
+            className="h-10 px-3 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12px] font-extrabold whitespace-nowrap disabled:opacity-50"
+          >
+            نشر المسودات
+          </button>
+        )}
+
+        {stats.outOfStock > 0 && (
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => void handleBulkAction('hide_out_of_stock')}
+            className="h-10 px-3 rounded-xl bg-[#FFF5E8] border border-[#FDE1B6] text-[#B45309] text-[12px] font-extrabold whitespace-nowrap disabled:opacity-50"
+          >
+            إخفاء النافد ({stats.outOfStock})
+          </button>
+        )}
       </div>
 
       {/* Managed Listings Table (Desktop) + Cards (Mobile) */}
@@ -943,7 +1265,15 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3 font-extrabold text-[#17182D] tabular-nums whitespace-nowrap">
-                          {item.productExists ? `${formatMoney(item.price)} د.ل` : '—'}
+                          <div>
+                            {item.productExists ? `${formatMoney(item.price)} د.ل` : '—'}
+                          </div>
+                          {item.listing.compareAtPrice &&
+                            item.listing.compareAtPrice > item.price && (
+                              <div className="text-[10.5px] font-bold text-[#94A3B8] line-through">
+                                {formatMoney(item.listing.compareAtPrice)} د.ل
+                              </div>
+                            )}
                         </td>
 
                         <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
@@ -961,12 +1291,19 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-extrabold ${st.badgeCls}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${st.dotCls}`} />
-                            {st.label}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-extrabold ${st.badgeCls}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${st.dotCls}`} />
+                              {st.label}
+                            </span>
+                            {item.listing.badgeText && (
+                              <span className="rounded-md bg-[#EEF2FF] px-1.5 py-0.5 text-[10px] font-bold text-[#3155F5]">
+                                {item.listing.badgeText}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="py-2.5 px-3 text-[11.5px] text-[#565A85] tabular-nums whitespace-nowrap">
@@ -974,7 +1311,46 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                         </td>
 
                         <td className="py-2.5 px-3.5 text-left whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!item.productExists || busy}
+                              onClick={() => void handleToggleFeatured(item)}
+                              title={item.listing.featured ? 'إزالة التمييز' : 'تمييز في أول القائمة'}
+                              aria-label="تمييز المنتج"
+                              className={`h-8 w-8 rounded-xl border flex items-center justify-center transition-colors disabled:opacity-50 ${
+                                item.listing.featured
+                                  ? 'bg-[#FEF3C7] border-[#FCD34D] text-[#D97706]'
+                                  : 'bg-white border-[#DDE0F5] text-[#94A3B8] hover:text-[#D97706]'
+                              }`}
+                            >
+                              <Star
+                                className={`h-3.5 w-3.5 ${item.listing.featured ? 'fill-[#D97706]' : ''}`}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={bulkBusy}
+                              onClick={() => void handleMoveListingOrder(item.listing.id, -1)}
+                              title="تقديم للأعلى"
+                              aria-label="تقديم للأعلى"
+                              className="h-8 w-7 rounded-xl bg-white border border-[#DDE0F5] text-[#475569] flex items-center justify-center hover:bg-[#F8F9FF] disabled:opacity-40"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={bulkBusy}
+                              onClick={() => void handleMoveListingOrder(item.listing.id, 1)}
+                              title="تأخير للأسفل"
+                              aria-label="تأخير للأسفل"
+                              className="h-8 w-7 rounded-xl bg-white border border-[#DDE0F5] text-[#475569] flex items-center justify-center hover:bg-[#F8F9FF] disabled:opacity-40"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+
                             <button
                               type="button"
                               disabled={!item.productExists || busy}
@@ -1137,6 +1513,8 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
               );
             })}
           </div>
+        </>
+      )}
         </>
       )}
 
@@ -1400,6 +1778,56 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                 </div>
               </div>
 
+              {/* Merchandising Controls: Compare-At Price, Custom Badge & Featured */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-[#E2E5F8] bg-[#FAFBFD] p-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#211C50] mb-1">
+                    السعر قبل الخصم (اختياري)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={setupCompareAtPrice}
+                    onChange={(e) => setSetupCompareAtPrice(e.target.value)}
+                    placeholder="أكبر من السعر الحالي"
+                    className="w-full h-9 rounded-xl border border-[#DDE0F5] bg-white px-2.5 text-[12.5px] font-bold tabular-nums focus:outline-none focus:border-[#633BFA]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#211C50] mb-1">
+                    شارة ترويجية (مثال: الأكثر مبيعاً)
+                  </label>
+                  <input
+                    type="text"
+                    value={setupBadgeText}
+                    onChange={(e) => setSetupBadgeText(e.target.value)}
+                    placeholder="جديد / الأكثر مبيعاً..."
+                    className="w-full h-9 rounded-xl border border-[#DDE0F5] bg-white px-2.5 text-[12.5px] font-semibold focus:outline-none focus:border-[#633BFA]"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <label className="w-full h-9 rounded-xl border border-[#DDE0F5] bg-white px-3 flex items-center justify-between cursor-pointer text-[12px] font-extrabold text-[#17182D]">
+                    <span className="flex items-center gap-1.5">
+                      <Star
+                        className={`h-3.5 w-3.5 ${
+                          setupFeatured ? 'text-[#D97706] fill-[#D97706]' : 'text-[#94A3B8]'
+                        }`}
+                      />
+                      منتج مميز
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={setupFeatured}
+                      onChange={(e) => setSetupFeatured(e.target.checked)}
+                      className="h-4 w-4 accent-[#D97706]"
+                    />
+                  </label>
+                </div>
+              </div>
+
               {/* Independent Marketing Description */}
               <div>
                 <label className="block text-[12px] font-bold text-[#211C50] mb-1">
@@ -1640,6 +2068,49 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           }}
           onClose={() => setScannerOpen(false)}
         />
+      )}
+
+      {/* Live Mobile Storefront Preview Modal */}
+      {previewOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17182D]/65 backdrop-blur-xs p-3 sm:p-5"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[430px] h-[88dvh] rounded-[32px] bg-[#101820] p-2.5 shadow-2xl border-4 border-[#273142] flex flex-col overflow-hidden"
+          >
+            <div className="px-3 py-2 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-4 w-4 text-[#D6B66D]" />
+                <span className="text-[12.5px] font-extrabold">معاينة حية للمتجر (شاشة الزبون)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewStamp(Date.now())}
+                  className="h-7 px-2 rounded-lg bg-white/15 text-[11px] font-bold hover:bg-white/25"
+                >
+                  تحديث
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(false)}
+                  aria-label="إغلاق المعاينة"
+                  className="h-7 w-7 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              key={previewStamp}
+              title="معاينة المتجر الإلكتروني"
+              src={`/shop?preview=${previewStamp}`}
+              className="flex-1 w-full rounded-[22px] bg-white border-0"
+            />
+          </div>
+        </div>
       )}
     </div>
   );

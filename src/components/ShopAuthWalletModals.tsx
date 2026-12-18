@@ -64,6 +64,8 @@ const ORDER_STATUS_META: Record<ShopOrderFulfillmentStatus, { label: string; cls
  * ============================================================================ */
 export const ShopAuthModal: React.FC<{
   initialMode?: 'login' | 'register';
+  cities?: string[];
+  storeName?: string;
   onAuthenticated: (payload: {
     sessionToken: string;
     customer: ShopCustomerProfile;
@@ -72,12 +74,13 @@ export const ShopAuthModal: React.FC<{
     isNew: boolean;
   }) => void;
   onClose: () => void;
-}> = ({ initialMode = 'login', onAuthenticated, onClose }) => {
+}> = ({ initialMode = 'login', cities, storeName, onAuthenticated, onClose }) => {
+  const cityOptions = cities && cities.length > 0 ? cities : LIBYAN_CITIES;
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
-  const [city, setCity] = useState('طرابلس');
+  const [city, setCity] = useState(cityOptions[0] || 'طرابلس');
   const [otpCode, setOtpCode] = useState('');
   const [needsProfileInfo, setNeedsProfileInfo] = useState(initialMode === 'register');
   const [senderName, setSenderName] = useState<string | null>(null);
@@ -217,7 +220,7 @@ export const ShopAuthModal: React.FC<{
               </div>
               <div>
                 <h3 className="text-[15.5px] font-extrabold tracking-tight">
-                  متجر الأميرة للهاتف النقال
+                  {storeName ? `متجر ${storeName}` : 'متجر الأميرة للهاتف النقال'}
                 </h3>
                 <p className="text-[11.5px] text-white/75 flex items-center gap-1.5 mt-0.5">
                   <MessageSquare className="h-3.5 w-3.5 text-[#D6B66D]" />
@@ -305,7 +308,7 @@ export const ShopAuthModal: React.FC<{
                       onChange={(e) => setCity(e.target.value)}
                       className="w-full h-10 rounded-xl border border-[#CBD5E1] px-3 text-[13px] font-semibold bg-white focus:outline-none focus:border-[#159447]"
                     >
-                      {LIBYAN_CITIES.map((c) => (
+                      {cityOptions.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -379,7 +382,7 @@ export const ShopAuthModal: React.FC<{
                       onChange={(e) => setCity(e.target.value)}
                       className="w-full h-10 rounded-xl border border-[#CBD5E1] px-2.5 text-[12.5px] bg-white"
                     >
-                      {LIBYAN_CITIES.map((c) => (
+                      {cityOptions.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -734,6 +737,12 @@ export const ShopProductModal: React.FC<{
           .find((t) => qty >= t.minQty)
       : undefined;
   const activeUnitPrice = matchedTier ? matchedTier.price : product.price;
+  const strikeUnitPrice =
+    product.compareAtPrice && product.compareAtPrice > activeUnitPrice
+      ? product.compareAtPrice
+      : activeUnitPrice < product.price
+      ? product.price
+      : null;
 
   return (
     <div
@@ -844,9 +853,14 @@ export const ShopProductModal: React.FC<{
                       {formatMoney(activeUnitPrice)}{' '}
                       <span className="text-[13px] font-semibold text-[#858B91]">د.ل</span>
                     </div>
-                    {activeUnitPrice < product.price && (
+                    {strikeUnitPrice && (
                       <span className="text-[12px] text-[#858B91] line-through tabular-nums">
-                        {formatMoney(product.price)} د.ل
+                        {formatMoney(strikeUnitPrice)} د.ل
+                      </span>
+                    )}
+                    {product.badgeText && (
+                      <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#003D26] text-[#E4C57A]">
+                        {product.badgeText}
                       </span>
                     )}
                   </div>
@@ -1082,6 +1096,12 @@ export const ShopOrdersModal: React.FC<{
                         </span>
                       </div>
                     ))}
+                    {typeof ord.deliveryFee === 'number' && ord.deliveryFee > 0 && (
+                      <div className="flex items-center justify-between gap-2 text-[#64748B] pt-1 border-t border-dashed border-[#E2E8F0]">
+                        <span>رسوم التوصيل</span>
+                        <span className="font-bold tabular-nums">{formatMoney(ord.deliveryFee)} د.ل</span>
+                      </div>
+                    )}
                   </div>
 
                   {ord.paymentStatus === 'awaiting_payment' && (

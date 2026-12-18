@@ -5,6 +5,8 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const SHOP_DOMAIN_HEAD_SCRIPT = `<script>(function(){try{var h=(window.location.hostname||'').toLowerCase().split(':')[0];var p=(window.location.pathname||'/').toLowerCase();var s=!h||h==='localhost'||h==='127.0.0.1'||h.endsWith('.vercel.app')||h.endsWith('.run.app');var pos=/^(pos|admin|erp|cashier|system)\\./.test(h);var shopDom=!s&&!pos;var shopPath=p==='/shop'||p.indexOf('/shop/')===0;if(shopDom||shopPath){var t=document.getElementById('app-theme-color');var at=document.getElementById('app-apple-title');var ai=document.getElementById('app-apple-icon');var si=document.getElementById('app-svg-icon');if(t)t.setAttribute('content','#003D26');if(at)at.setAttribute('content','متجر الأميرة');if(ai)ai.setAttribute('href','/shop-apple-touch-icon.png');if(si)si.setAttribute('href','/shop-icon.svg');var mh=shopDom?'/api/shop/manifest.webmanifest':'/shop-manifest.webmanifest';var links=document.querySelectorAll('link[rel="manifest"]');if(links.length>0){links[0].setAttribute('href',mh);for(var i=1;i<links.length;i++){links[i].parentNode&&links[i].parentNode.removeChild(links[i]);}}else{var l=document.createElement('link');l.rel='manifest';l.href=mh;document.head.appendChild(l);}}}catch(e){}})();</script>`;
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -20,11 +22,16 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'shop-apple-touch-icon.png',
+          'shop-icon.svg',
+          'shop-pwa-192x192.png',
+          'shop-pwa-512x512.png',
+          'shop-pwa-maskable-512x512.png',
         ],
         manifest: {
           id: '/',
-          name: 'الأميرة للهاتف النقال',
-          short_name: 'الأميرة',
+          name: 'الأميرة للهاتف النقال | المنظومة',
+          short_name: 'منظومة POS',
           description:
             'نظام الأميرة للهاتف النقال لنقاط البيع وإدارة المبيعات والمخزون والعملاء والحسابات.',
           lang: 'ar',
@@ -85,7 +92,15 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          globIgnores: ['**/shop-sw.js', '**/shop-manifest.webmanifest', '**/shop.html'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/shop(\/|$)/,
+            /^\/shop\.html$/,
+            /^\/shop-manifest\.webmanifest$/,
+            /^\/shop-sw\.js$/,
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -139,6 +154,39 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Keep POS manifest (/manifest.webmanifest) strictly on index.html and
+      // Shop manifest (/shop-manifest.webmanifest) strictly on shop.html.
+      {
+        name: 'dual-pwa-html-isolation',
+        enforce: 'post',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html, ctx) {
+            const isShopEntry =
+              ctx.filename?.endsWith('shop.html') ||
+              ctx.path === '/shop.html' ||
+              ctx.originalUrl?.startsWith('/shop');
+            if (isShopEntry) {
+              const stripped = html.replace(
+                /<link[^>]*href=["']\/manifest\.webmanifest["'][^>]*>\s*/gi,
+                ''
+              );
+              if (/href=["']\/shop-manifest\.webmanifest["']/i.test(stripped)) {
+                return stripped;
+              }
+              return stripped.replace(
+                /<\/head>/i,
+                '  <link rel="manifest" href="/shop-manifest.webmanifest" id="app-manifest-link" />\n  </head>'
+              );
+            }
+            // For index.html, ensure custom-domain Shop PWA detection runs AFTER VitePWA injects manifest
+            if (!html.includes('app-manifest-link') || html.includes('href="/manifest.webmanifest"')) {
+              return html.replace(/<\/head>/i, `  ${SHOP_DOMAIN_HEAD_SCRIPT}\n  </head>`);
+            }
+            return html;
+          },
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -158,6 +206,14 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          shop: path.resolve(__dirname, 'shop.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { createPosExpressApp, type PosDatabaseState } from './src/server/apiApp';
+import { isShopOnlyHost } from './src/utils/domainRouting';
 
 export { createPosExpressApp, type PosDatabaseState };
 
@@ -24,12 +26,45 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // Serve isolated shop.html for /shop routes and shop-only custom domains in dev
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET') return next();
+      const reqPath = (req.path || '/').toLowerCase();
+      if (
+        reqPath.startsWith('/api/') ||
+        reqPath.startsWith('/@') ||
+        reqPath.startsWith('/src/') ||
+        reqPath.startsWith('/node_modules/') ||
+        reqPath.includes('.')
+      ) {
+        return next();
+      }
+      const isShopRequest =
+        reqPath === '/shop' ||
+        reqPath.startsWith('/shop/') ||
+        isShopOnlyHost(req.hostname);
+      if (!isShopRequest) return next();
+      try {
+        const shopHtmlPath = path.resolve(process.cwd(), 'shop.html');
+        const rawHtml = fs.readFileSync(shopHtmlPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get(/.*/, (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.get(/^\/shop(\/.*)?$/, (_req, res) => {
+      res.sendFile(path.join(distPath, 'shop.html'));
+    });
+    app.get(/.*/, (req, res) => {
+      const targetHtml = isShopOnlyHost(req.hostname) ? 'shop.html' : 'index.html';
+      res.sendFile(path.join(distPath, targetHtml));
     });
   }
 
