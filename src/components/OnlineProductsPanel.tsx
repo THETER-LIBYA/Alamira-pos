@@ -946,25 +946,25 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
   return (
     <div className="px-3 sm:px-5 pt-3.5 pb-6 flex flex-col gap-3.5 min-w-0">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+        <div className="min-w-0 max-w-full">
           <h2 className="text-[16px] sm:text-[17px] font-extrabold text-[#17182D] flex items-center gap-2">
             <Layers className="h-5 w-5 text-[#633BFA] shrink-0" />
             <span className="truncate">لوحة تحكم وتخصيص المتجر الإلكتروني</span>
           </h2>
-          <p className="text-[11.5px] text-[#7C81AC] mt-0.5">
+          <p className="text-[11.5px] text-[#7C81AC] mt-0.5 leading-snug">
             إدارة المنتجات، الألوان والهوية، البنرات الترويجية، رسوم التوصيل وبوابات الدفع من مكان واحد
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0 max-w-full">
           <button
             type="button"
             onClick={() => {
               setPickerQuery('');
               setPickerOpen(true);
             }}
-            className="h-9 px-3.5 rounded-xl pos-gradient-primary pos-purple-shadow text-white text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="h-9.5 sm:h-9 px-3.5 rounded-xl pos-gradient-primary pos-purple-shadow text-white text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>إضافة منتج</span>
@@ -976,7 +976,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
               setPreviewStamp(Date.now());
               setPreviewOpen(true);
             }}
-            className="h-9 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#E9EDFF]"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap hover:bg-[#E9EDFF]"
           >
             <Smartphone className="h-3.5 w-3.5 shrink-0" />
             <span>معاينة حية</span>
@@ -986,7 +986,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('online_orders')}
-              className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#F8F9FF]"
+              className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap hover:bg-[#F8F9FF]"
             >
               <Globe className="h-3.5 w-3.5 text-[#159447] shrink-0" />
               <span>طلبات المتجر</span>
@@ -997,7 +997,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             <button
               type="button"
               onClick={onOpenShop}
-              className="h-9 px-3 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#DCF4E5]"
+              className="h-9.5 sm:h-9 px-3 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap hover:bg-[#DCF4E5]"
             >
               <Store className="h-4 w-4 shrink-0" />
               <span>فتح المتجر</span>
@@ -1007,7 +1007,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           <button
             type="button"
             onClick={() => void handleRefreshAll()}
-            className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap"
           >
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
             <span>تحديث</span>
@@ -1016,7 +1016,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           <button
             type="button"
             onClick={onBackToSales}
-            className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1 whitespace-nowrap"
           >
             <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             <span>شاشة البيع</span>
@@ -1025,7 +1025,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
       </div>
 
       {/* Professional Control Center Navigation Tabs */}
-      <div className="bg-white rounded-2xl border border-[#E2E5F8] p-1.5 flex items-center gap-1.5 overflow-x-auto pos-scroll">
+      <div className="bg-white rounded-2xl border border-[#E2E5F8] p-1.5 flex flex-wrap items-center gap-1.5">
         {(
           [
             { id: 'products', label: 'المنتجات والترتيب', icon: ShoppingBag },
@@ -1042,7 +1042,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setPanelTab(tab.id)}
-              className={`h-9.5 px-3.5 rounded-xl text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+              className={`h-9.5 px-3 rounded-xl text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap transition-all ${
                 active
                   ? 'pos-gradient-primary text-white shadow-xs'
                   : 'text-[#565A85] hover:bg-[#F4F6FF] hover:text-[#17182D]'
@@ -1131,7 +1131,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
 
       {/* Filters & Bulk Controls Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px]">
+        <div className="relative flex-1 min-w-[180px] w-full sm:w-auto">
           <Search className="h-4 w-4 text-[#8589B5] absolute right-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -1472,12 +1472,46 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-[#F1F2FF]">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#F1F2FF]">
+                    <button
+                      type="button"
+                      disabled={!item.productExists || busy}
+                      onClick={() => void handleToggleFeatured(item)}
+                      title={item.listing.featured ? 'إزالة التمييز' : 'تمييز في أول القائمة'}
+                      aria-label="تمييز المنتج"
+                      className={`h-8 w-8 rounded-xl border flex items-center justify-center transition-colors disabled:opacity-50 ${
+                        item.listing.featured
+                          ? 'bg-[#FEF3C7] border-[#FCD34D] text-[#D97706]'
+                          : 'bg-white border-[#DDE0F5] text-[#94A3B8]'
+                      }`}
+                    >
+                      <Star
+                        className={`h-3.5 w-3.5 ${item.listing.featured ? 'fill-[#D97706]' : ''}`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => void handleMoveListingOrder(item.listing.id, -1)}
+                      aria-label="تقديم للأعلى"
+                      className="h-8 w-8 rounded-xl bg-white border border-[#DDE0F5] text-[#475569] flex items-center justify-center disabled:opacity-40"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => void handleMoveListingOrder(item.listing.id, 1)}
+                      aria-label="تأخير للأسفل"
+                      className="h-8 w-8 rounded-xl bg-white border border-[#DDE0F5] text-[#475569] flex items-center justify-center disabled:opacity-40"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       disabled={!item.productExists || busy}
                       onClick={() => openSetupForExistingListing(item)}
-                      className="flex-1 h-8 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[11.5px] font-bold flex items-center justify-center gap-1"
+                      className="flex-1 min-w-[78px] h-8 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[11.5px] font-bold flex items-center justify-center gap-1"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>تعديل</span>
@@ -1486,7 +1520,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
                       type="button"
                       disabled={!item.productExists || busy}
                       onClick={() => void handleQuickToggleStatus(item)}
-                      className="flex-1 h-8 rounded-xl bg-[#F8F9FF] border border-[#DDE0F5] text-[#211C50] text-[11.5px] font-bold flex items-center justify-center gap-1"
+                      className="flex-1 min-w-[78px] h-8 rounded-xl bg-[#F8F9FF] border border-[#DDE0F5] text-[#211C50] text-[11.5px] font-bold flex items-center justify-center gap-1"
                     >
                       {item.listing.status === 'published' ? (
                         <>

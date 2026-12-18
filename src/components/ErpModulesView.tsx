@@ -185,11 +185,11 @@ const SectionBar: React.FC<{
   onBack: () => void;
   actions?: React.ReactNode;
 }> = ({ title, onBack, actions }) => (
-  <div className="flex items-center justify-between gap-2 mb-3 min-w-0">
+  <div className="flex flex-wrap items-center justify-between gap-2 mb-3 min-w-0">
     <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#17182D] min-w-0 flex-1 truncate">
       {title}
     </h2>
-    <div className="flex items-center gap-1.5 shrink-0">
+    <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
       {actions}
       <button
         type="button"

@@ -144,23 +144,23 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
   return (
     <div className="px-3 sm:px-5 pt-3.5 pb-6 flex flex-col gap-3.5 min-w-0">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="min-w-0 max-w-full">
           <h2 className="text-[16px] sm:text-[17px] font-extrabold text-[#17182D] flex items-center gap-2">
             <Globe className="h-5 w-5 text-[#159447] shrink-0" />
             <span className="truncate">طلبات المتجر الإلكتروني</span>
           </h2>
-          <p className="text-[11.5px] text-[#7C81AC] mt-0.5">
+          <p className="text-[11.5px] text-[#7C81AC] mt-0.5 leading-snug">
             متابعة طلبات الزبائن الواردة من المتجر (/shop) مع خصم المخزون وتقييد الفواتير تلقائياً
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0 max-w-full">
           {onNavigate && (
             <button
               type="button"
               onClick={() => onNavigate('online_products')}
-              className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#F8F9FF]"
+              className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap hover:bg-[#F8F9FF]"
             >
               <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
               <span>إدارة منتجات المتجر</span>
@@ -170,7 +170,7 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
             <button
               type="button"
               onClick={onOpenShop}
-              className="h-9 px-3 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#DCF4E5]"
+              className="h-9.5 sm:h-9 px-3 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12px] font-extrabold flex items-center gap-1.5 whitespace-nowrap hover:bg-[#DCF4E5]"
             >
               <Store className="h-4 w-4 shrink-0" />
               <span>فتح المتجر</span>
@@ -179,7 +179,7 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
           <button
             type="button"
             onClick={() => void loadOrders()}
-            className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#211C50] text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap"
           >
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loadingOrders ? 'animate-spin' : ''}`} />
             <span>تحديث</span>
@@ -187,7 +187,7 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
           <button
             type="button"
             onClick={onBackToSales}
-            className="h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#E1E4FC] text-[#633BFA] text-[12px] font-bold flex items-center gap-1 whitespace-nowrap"
           >
             <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             <span>شاشة البيع</span>

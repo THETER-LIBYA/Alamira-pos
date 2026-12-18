@@ -436,8 +436,8 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
   return (
     <div className="flex flex-col gap-3 px-3 sm:px-5 pt-3 sm:pt-4 pb-6 min-w-0 w-full">
       {/* Top Search + New Item Card + Stocktaking Actions */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex-1 min-w-0 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+        <div className="basis-full sm:basis-auto flex-1 min-w-0 bg-white rounded-[18px] h-11 px-3 border border-[#E1E4FC] pos-card-shadow flex items-center gap-2">
           <Search className="h-4 w-4 text-[#8589B5] shrink-0" />
           <input
             type="text"
@@ -459,7 +459,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
         <button
           type="button"
           onClick={() => setSmartCaptureOpen(true)}
-          className="h-11 px-3 sm:px-3.5 rounded-[16px] bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] hover:bg-[#DCF4E5] text-[12px] sm:text-[12.5px] font-extrabold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          className="h-11 px-3 sm:px-3.5 rounded-[16px] bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] hover:bg-[#DCF4E5] text-[12px] sm:text-[12.5px] font-extrabold flex items-center justify-center gap-1.5 flex-1 sm:flex-initial shrink-0 whitespace-nowrap"
           title="تصوير علبة المنتج لتعبئة الاسم والباركود والموديل تلقائياً"
         >
           <Sparkles className="h-4 w-4 shrink-0" />
@@ -468,7 +468,7 @@ export const ItemCardPanel: React.FC<ItemCardPanelProps> = ({
         <button
           type="button"
           onClick={resetFormToNew}
-          className="pos-gradient-primary pos-purple-shadow h-11 px-3 sm:px-3.5 rounded-[16px] text-white text-[12px] sm:text-[12.5px] font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          className="pos-gradient-primary pos-purple-shadow h-11 px-3 sm:px-3.5 rounded-[16px] text-white text-[12px] sm:text-[12.5px] font-bold flex items-center justify-center gap-1.5 flex-1 sm:flex-initial shrink-0 whitespace-nowrap"
         >
           <Plus className="h-4 w-4 shrink-0" />
           <span>بطاقة صنف</span>

@@ -276,16 +276,16 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
   return (
     <div className="flex flex-col gap-4">
       {/* Sticky Top Action Bar */}
-      <div className="bg-white rounded-2xl border border-[#DDE0F5] p-3.5 flex flex-wrap items-center justify-between gap-2.5 pos-card-shadow">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="bg-white rounded-2xl border border-[#DDE0F5] p-3.5 flex flex-wrap items-center justify-between gap-2.5 pos-card-shadow min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
             className="h-9 w-9 rounded-xl flex items-center justify-center text-white shrink-0"
             style={{ backgroundColor: config.primaryColor }}
           >
             <Sparkles className="h-4.5 w-4.5" style={{ color: config.goldColor }} />
           </div>
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-extrabold text-[#17182D] flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13.5px] font-extrabold text-[#17182D] flex flex-wrap items-center gap-2">
               <span>تخصيص واجهة وإعدادات المتجر الإلكتروني</span>
               {hasUnsavedChanges && (
                 <span className="text-[10.5px] font-bold text-[#B45309] bg-[#FFF5E8] border border-[#FDE1B6] px-2 py-0.5 rounded-lg">
@@ -293,19 +293,19 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-[#7C81AC] truncate">
+            <p className="text-[11px] text-[#7C81AC] leading-snug mt-0.5">
               أي تعديل تحفظه ينعكس مباشرة على المتجر العام وملف تثبيت التطبيق (PWA) مع المزامنة السحابية
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0 max-w-full">
           <button
             type="button"
             onClick={onPreviewLive}
-            className="h-9 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 hover:bg-[#E9EDFF]"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 hover:bg-[#E9EDFF] whitespace-nowrap"
           >
-            <Smartphone className="h-3.5 w-3.5" />
+            <Smartphone className="h-3.5 w-3.5 shrink-0" />
             <span>معاينة حية</span>
           </button>
 
@@ -313,9 +313,9 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
             type="button"
             disabled={saving}
             onClick={() => void onResetDefaults()}
-            className="h-9 px-3 rounded-xl bg-white border border-[#DDE0F5] text-[#565A85] text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#F8F9FF] disabled:opacity-50"
+            className="h-9.5 sm:h-9 px-3 rounded-xl bg-white border border-[#DDE0F5] text-[#565A85] text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#F8F9FF] disabled:opacity-50 whitespace-nowrap"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             <span>استعادة الافتراضي</span>
           </button>
 
@@ -323,9 +323,9 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
             type="button"
             disabled={saving}
             onClick={() => void onSave(config)}
-            className="h-9 px-4 rounded-xl bg-[#159447] hover:bg-[#117A3B] text-white text-[12.5px] font-extrabold flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+            className="h-9.5 sm:h-9 px-4 rounded-xl bg-[#159447] hover:bg-[#117A3B] text-white text-[12.5px] font-extrabold flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 flex-1 sm:flex-initial whitespace-nowrap"
           >
-            <Save className="h-3.5 w-3.5" />
+            <Save className="h-3.5 w-3.5 shrink-0" />
             <span>{saving ? 'جاري الحفظ...' : 'حفظ ونشر التخصيصات'}</span>
           </button>
         </div>
@@ -1390,8 +1390,8 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
               <h3 className="text-[14px] font-extrabold text-[#17182D]">رابط المتجر العام وتطبيق الزبائن</h3>
             </div>
 
-            <div className="rounded-xl bg-[#F8F9FF] border border-[#DDE0F5] p-3 flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-mono font-bold text-[#211C50] truncate" dir="ltr">
+            <div className="rounded-xl bg-[#F8F9FF] border border-[#DDE0F5] p-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <span className="text-[12.5px] font-mono font-bold text-[#211C50] truncate min-w-0 flex-1" dir="ltr">
                 {shopPublicUrl}
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1445,6 +1445,28 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
               </li>
             </ul>
           </div>
+        </div>
+      )}
+
+      {activeTab !== 'share' && (
+        <div className="bg-white rounded-2xl border border-[#DDE0F5] p-3 flex flex-wrap items-center justify-end gap-2 pos-card-shadow">
+          <button
+            type="button"
+            onClick={onPreviewLive}
+            className="h-9.5 px-3 rounded-xl bg-[#F4F6FF] border border-[#DDE0F5] text-[#3155F5] text-[12px] font-extrabold flex items-center gap-1.5 hover:bg-[#E9EDFF]"
+          >
+            <Smartphone className="h-3.5 w-3.5 shrink-0" />
+            <span>معاينة حية</span>
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void onSave(config)}
+            className="h-9.5 px-4 rounded-xl bg-[#159447] hover:bg-[#117A3B] text-white text-[12.5px] font-extrabold flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 flex-1 sm:flex-initial"
+          >
+            <Save className="h-3.5 w-3.5 shrink-0" />
+            <span>{saving ? 'جاري الحفظ...' : 'حفظ ونشر التخصيصات'}</span>
+          </button>
         </div>
       )}
     </div>
