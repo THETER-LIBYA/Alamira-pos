@@ -41,6 +41,7 @@ import type {
   ShopStorefrontConfig,
 } from '../types/pos';
 import { createDefaultStorefrontConfig } from '../utils/shopConfigDefaults';
+import { posFetch } from '../utils/posAuthClient';
 import {
   buildAdminViewsFromPos,
   pullBrowserShopListingsRaw,
@@ -219,7 +220,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
   const loadListings = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/pos/shop-listings', { cache: 'no-store' });
+      const res = await posFetch('/api/pos/shop-listings', { cache: 'no-store' });
       if (!res.ok) {
         if (isSupabaseConfigured) {
           const browserListings = await pullBrowserShopListingsRaw();
@@ -274,7 +275,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
 
   const loadStoreConfig = useCallback(async () => {
     try {
-      const res = await fetch('/api/pos/shop-config', { cache: 'no-store' });
+      const res = await posFetch('/api/pos/shop-config', { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as {
           ok?: boolean;
@@ -398,7 +399,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         });
 
       try {
-        const res = await fetch(
+        const res = await posFetch(
           `/api/pos/shop-products-search?q=${encodeURIComponent(queryText.trim())}`
         );
         if (res.ok) {
@@ -510,7 +511,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
           continue;
         }
         const prepared = await prepareUploadDataUrl(file);
-        const res = await fetch('/api/pos/shop-images', {
+        const res = await posFetch('/api/pos/shop-images', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -631,7 +632,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
         },
       };
 
-      const res = await fetch('/api/pos/shop-listings', {
+      const res = await posFetch('/api/pos/shop-listings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -689,7 +690,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
       item.listing.status === 'published' ? 'hidden' : 'published';
     setBusyListingId(item.listing.id);
     try {
-      const res = await fetch(
+      const res = await posFetch(
         `/api/pos/shop-listings/${encodeURIComponent(item.listing.id)}`,
         {
           method: 'PATCH',
@@ -732,7 +733,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     const targetListingId = confirmDeleteListing.listing.id;
     setBusyListingId(targetListingId);
     try {
-      const res = await fetch(
+      const res = await posFetch(
         `/api/pos/shop-listings/${encodeURIComponent(targetListingId)}`,
         { method: 'DELETE' }
       );
@@ -770,7 +771,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     const nextFeatured = !item.listing.featured;
     setBusyListingId(item.listing.id);
     try {
-      const res = await fetch(
+      const res = await posFetch(
         `/api/pos/shop-listings/${encodeURIComponent(item.listing.id)}`,
         {
           method: 'PATCH',
@@ -816,7 +817,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     orderedIds.splice(target, 0, picked);
     setBulkBusy(true);
     try {
-      const res = await fetch('/api/pos/shop-listings/bulk-action', {
+      const res = await posFetch('/api/pos/shop-listings/bulk-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reorder', orderedIds }),
@@ -840,7 +841,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
   const handleBulkAction = async (action: 'publish_drafts' | 'hide_out_of_stock') => {
     setBulkBusy(true);
     try {
-      const res = await fetch('/api/pos/shop-listings/bulk-action', {
+      const res = await posFetch('/api/pos/shop-listings/bulk-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -878,7 +879,7 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     const target = cfgToSave ?? storeConfig;
     setSavingConfig(true);
     try {
-      const res = await fetch('/api/pos/shop-config', {
+      const res = await posFetch('/api/pos/shop-config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(target),

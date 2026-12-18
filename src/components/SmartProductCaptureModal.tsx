@@ -18,6 +18,7 @@ import {
   decodeBarcodeFromVideoFrame,
   requestContinuousCameraFocus,
 } from '../utils/barcodeScanner';
+import { posFetch } from '../utils/posAuthClient';
 
 export interface SmartCapturedProductFields {
   name: string;
@@ -347,7 +348,7 @@ export const SmartProductCaptureModal: React.FC<SmartProductCaptureModalProps> =
       const bestBarcode = capturedLiveBarcode || barcodeHint;
       setPreviewUrl(dataUrl);
 
-      const res = await fetch('/api/pos/smart-analyze-product', {
+      const res = await posFetch('/api/pos/smart-analyze-product', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

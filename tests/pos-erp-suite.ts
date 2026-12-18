@@ -67,7 +67,11 @@ import { createPosExpressApp } from '../src/server/apiApp';
 import {
   buildPublicShopCatalog,
   createPendingTopup,
+  createPosSessionToken,
+  createShopSessionToken,
+  createSignedOtpChallengeToken,
   placeShopOrder,
+  readShopDb,
   saveOtpChallenge,
   settleWalletTopupIdempotent,
   updateShopOrderStatusByPos,
@@ -106,6 +110,27 @@ function assertClose(actual: number, expected: number, label: string) {
 
 function cloneSeed(): PersistedState {
   return getDefaultSeedState();
+}
+
+async function loginPosForTest(
+  baseUrl: string,
+  userId = 'usr-1',
+  pin = '1234'
+): Promise<Record<string, string>> {
+  const res = await fetch(`${baseUrl}/api/pos/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraPos' },
+    body: JSON.stringify({ userId, pin }),
+  });
+  const json = (await res.json()) as { ok?: boolean; sessionToken?: string; error?: string };
+  if (!res.ok || !json.ok || !json.sessionToken) {
+    throw new Error(`POS login failed (${res.status}): ${json.error || 'unknown'}`);
+  }
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${json.sessionToken}`,
+    'X-Requested-With': 'AlamiraPos',
+  };
 }
 
 async function main() {
@@ -492,19 +517,23 @@ async function main() {
     const healthJson = (await healthRes.json()) as { ok: boolean };
     assert.equal(healthJson.ok, true);
 
-    const backupRes = await fetch(`${baseUrl}/api/pos/state`);
+    const posHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+    const backupRes = await fetch(`${baseUrl}/api/pos/state`, { headers: posHeaders });
     assert.equal(backupRes.status, 200);
     const backupState = await backupRes.json();
 
     try {
       // 1. Reset endpoint
-      const resetRes = await fetch(`${baseUrl}/api/pos/reset`, { method: 'POST' });
+      const resetRes = await fetch(`${baseUrl}/api/pos/reset`, {
+        method: 'POST',
+        headers: posHeaders,
+      });
       assert.equal(resetRes.status, 200);
 
       // 2. Create product via POST /api/pos/products
       const createProdRes = await fetch(`${baseUrl}/api/pos/products`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           name: 'شاشة اختبار 24 بوصة',
           category: 'إلكترونيات',
@@ -521,7 +550,7 @@ async function main() {
       // 3. Patch product via PATCH /api/pos/products/:id
       const patchRes = await fetch(`${baseUrl}/api/pos/products/${createdProd.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({ price: 475, stock: 14 }),
       });
       assert.equal(patchRes.status, 200);
@@ -532,13 +561,14 @@ async function main() {
       // 4. Delete test product
       const delRes = await fetch(`${baseUrl}/api/pos/products/${createdProd.id}`, {
         method: 'DELETE',
+        headers: posHeaders,
       });
       assert.equal(delRes.status, 200);
 
       // 5. Reject invalid PUT /api/pos/state
       const badPut = await fetch(`${baseUrl}/api/pos/state`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({ invalid: true }),
       });
       assert.equal(badPut.status, 400);
@@ -554,12 +584,12 @@ async function main() {
 
       const putRes = await fetch(`${baseUrl}/api/pos/state`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify(testState),
       });
       assert.equal(putRes.status, 200);
 
-      const verifyRes = await fetch(`${baseUrl}/api/pos/state`);
+      const verifyRes = await fetch(`${baseUrl}/api/pos/state`, { headers: posHeaders });
       const reloaded = (await verifyRes.json()) as PersistedState;
       assert.equal(reloaded.completedInvoices[0].number, '#000130');
       assertClose(
@@ -571,7 +601,7 @@ async function main() {
       // Always restore original live state
       await fetch(`${baseUrl}/api/pos/state`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify(backupState),
       });
     }
@@ -776,11 +806,12 @@ async function main() {
 
     // Verify /api/pos/summary matches client calculateFinancialSummary
     const baseUrl = 'http://127.0.0.1:3000';
-    const stateRes = await fetch(`${baseUrl}/api/pos/state`);
+    const posHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+    const stateRes = await fetch(`${baseUrl}/api/pos/state`, { headers: posHeaders });
     assert.equal(stateRes.status, 200);
     const liveState = (await stateRes.json()) as PersistedState;
 
-    const sumRes = await fetch(`${baseUrl}/api/pos/summary`);
+    const sumRes = await fetch(`${baseUrl}/api/pos/summary`, { headers: posHeaders });
     assert.equal(sumRes.status, 200);
     const serverSummary = (await sumRes.json()) as {
       cashDrawerBalance: number;
@@ -1674,10 +1705,12 @@ async function main() {
     const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
+      const posHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+
       // 1. Add a new headphone in POS with quantity = 10
       const createdProdRes = await fetch(`${baseUrl}/api/pos/products`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           id: 'prod-headphone-acc',
           name: 'سماعة أذن لاسلكية اختبارية',
@@ -1705,7 +1738,8 @@ async function main() {
 
       // 2. Search in Store Management by barcode
       const searchRes = await fetch(
-        `${baseUrl}/api/pos/shop-products-search?q=${encodeURIComponent('6287776665554')}`
+        `${baseUrl}/api/pos/shop-products-search?q=${encodeURIComponent('6287776665554')}`,
+        { headers: posHeaders }
       );
       assert.equal(searchRes.status, 200);
       const searchJson = (await searchRes.json()) as {
@@ -1720,7 +1754,7 @@ async function main() {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
       const uploadRes = await fetch(`${baseUrl}/api/pos/shop-images`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           productId: 'prod-headphone-acc',
           filename: 'headphone.png',
@@ -1734,7 +1768,7 @@ async function main() {
 
       const publishRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           productId: 'prod-headphone-acc',
           description: 'سماعة أذن لاسلكية بعزل ضوضاء وبطارية تدوم طويلاً',
@@ -1796,7 +1830,9 @@ async function main() {
       };
 
       // Credit customer wallet via idempotent settlement helper
-      const stateSnap = (await (await fetch(`${baseUrl}/api/pos/state`)).json()) as PersistedState & {
+      const stateSnap = (await (
+        await fetch(`${baseUrl}/api/pos/state`, { headers: posHeaders })
+      ).json()) as PersistedState & {
         updatedAt: number;
       };
       const summaryBeforeOrder = calculateFinancialSummary(stateSnap);
@@ -1830,7 +1866,7 @@ async function main() {
       assert.equal(order2Json.ok, true);
 
       // Verify order in admin list, stock dropped 10 -> 8 in POS and /shop, profit recorded
-      const adminOrdersRes = await fetch(`${baseUrl}/api/pos/shop-orders`);
+      const adminOrdersRes = await fetch(`${baseUrl}/api/pos/shop-orders`, { headers: posHeaders });
       const adminOrders = (await adminOrdersRes.json()) as { orders: { id: string }[] };
       assert.ok(adminOrders.orders.some((o) => o.id === order2Json.order.id));
 
@@ -1839,7 +1875,9 @@ async function main() {
       };
       assert.equal(catAfter2.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 8);
 
-      const summaryAfter2 = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+      const summaryAfter2 = (await (
+        await fetch(`${baseUrl}/api/pos/summary`, { headers: posHeaders })
+      ).json()) as {
         netProfit: number;
         grossSales: number;
       };
@@ -1851,7 +1889,9 @@ async function main() {
       );
 
       // 5. Direct POS sale of 1 unit -> stock drops 8 -> 7 in POS & /shop
-      let posState = (await (await fetch(`${baseUrl}/api/pos/state`)).json()) as PersistedState;
+      let posState = (await (
+        await fetch(`${baseUrl}/api/pos/state`, { headers: posHeaders })
+      ).json()) as PersistedState;
       const headPos = posState.products.find((p) => p.id === 'prod-headphone-acc')!;
       assert.equal(headPos.stock, 8);
       posState.activeInvoice = createBlankInvoice(posState.nextInvoiceSeq, posState.settings.taxRate);
@@ -1863,7 +1903,7 @@ async function main() {
 
       const putPosRes = await fetch(`${baseUrl}/api/pos/state`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify(posState),
       });
       assert.equal(putPosRes.status, 200);
@@ -1905,7 +1945,9 @@ async function main() {
       assert.equal(catAfterConc.products.find((p) => p.id === 'prod-headphone-acc')!.stock, 2);
 
       // 7. COD order rule: deducting remaining 2 units as COD must NOT mark payment as collected until delivered
-      const summaryBeforeCod = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+      const summaryBeforeCod = (await (
+        await fetch(`${baseUrl}/api/pos/summary`, { headers: posHeaders })
+      ).json()) as {
         grossSales: number;
       };
       const codRes = await fetch(`${baseUrl}/api/shop/orders`, {
@@ -1924,7 +1966,9 @@ async function main() {
       };
       assert.equal(codJson.order.paymentStatus, 'unpaid');
 
-      const summaryAfterCodPlace = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+      const summaryAfterCodPlace = (await (
+        await fetch(`${baseUrl}/api/pos/summary`, { headers: posHeaders })
+      ).json()) as {
         grossSales: number;
       };
       assertClose(
@@ -1938,12 +1982,14 @@ async function main() {
         `${baseUrl}/api/pos/shop-orders/${codJson.order.id}/status`,
         {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: posHeaders,
           body: JSON.stringify({ status: 'delivered' }),
         }
       );
       assert.equal(codDeliverRes.status, 200);
-      const summaryAfterCodDeliver = (await (await fetch(`${baseUrl}/api/pos/summary`)).json()) as {
+      const summaryAfterCodDeliver = (await (
+        await fetch(`${baseUrl}/api/pos/summary`, { headers: posHeaders })
+      ).json()) as {
         grossSales: number;
       };
       assertClose(
@@ -1957,7 +2003,7 @@ async function main() {
         `${baseUrl}/api/pos/shop-orders/${order2Json.order.id}/status`,
         {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: posHeaders,
           body: JSON.stringify({ status: 'cancelled' }),
         }
       );
@@ -1970,7 +2016,7 @@ async function main() {
       // 9. Hide, republish, and delete storefront listing without deleting original POS product
       const hideRes = await fetch(`${baseUrl}/api/pos/shop-listings/${listingId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({ status: 'hidden' }),
       });
       assert.equal(hideRes.status, 200);
@@ -1981,10 +2027,13 @@ async function main() {
 
       const delListingRes = await fetch(`${baseUrl}/api/pos/shop-listings/${listingId}`, {
         method: 'DELETE',
+        headers: posHeaders,
       });
       assert.equal(delListingRes.status, 200);
 
-      const posProductsAfterDel = (await (await fetch(`${baseUrl}/api/pos/products`)).json()) as {
+      const posProductsAfterDel = (await (
+        await fetch(`${baseUrl}/api/pos/products`, { headers: posHeaders })
+      ).json()) as {
         id: string;
       }[];
       assert.equal(
@@ -1997,7 +2046,7 @@ async function main() {
       const publishAllAfterDel = (await (
         await fetch(`${baseUrl}/api/pos/shop-listings/publish-all`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: posHeaders,
           body: JSON.stringify({}),
         })
       ).json()) as {
@@ -2083,13 +2132,15 @@ async function main() {
     const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
+      const posHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+
       // 1. Fetch & update storefront configuration
-      const getCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`);
+      const getCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`, { headers: posHeaders });
       assert.equal(getCfgRes.status, 200);
 
       const putCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           storeNameOverride: 'متجر الأميرة الذهبي',
           brandBadgeText: 'الأجهزة الفاخرة',
@@ -2127,7 +2178,7 @@ async function main() {
       // 3. Publish product with merchandising badge, compareAtPrice, featured
       const listRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({
           productId: 'prod-1',
           description: 'وصف مخصص للمنتج المميز',
@@ -2161,7 +2212,7 @@ async function main() {
       // 4. Bulk action: publish drafts & reorder
       const bulkRes = await fetch(`${baseUrl}/api/pos/shop-listings/bulk-action`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({ action: 'publish_drafts' }),
       });
       assert.equal(bulkRes.status, 200);
@@ -2224,7 +2275,7 @@ async function main() {
       // Pause store -> rejects new orders with 403
       await fetch(`${baseUrl}/api/pos/shop-config`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: posHeaders,
         body: JSON.stringify({ isStoreOpen: false, maintenanceMessage: 'جرد سنوي' }),
       });
       const pausedOrderRes = await fetch(`${baseUrl}/api/shop/orders`, {
@@ -2239,6 +2290,255 @@ async function main() {
       });
       assert.equal(pausedOrderRes.status, 403);
     } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 25. Security & Production Hardening Regression Checks (Auth, RBAC, OTP, Media, Webhook)
+   * ============================================================================ */
+  await runTest('25. الاختبارات الأمنية الحرجة: حماية مسارات المنظومة والصلاحيات ومنع إعادة استخدام OTP وحظر SVG والعملات', async () => {
+    const dataDir = path.resolve(process.cwd(), 'data');
+    const posDbPath = path.join(dataDir, 'pos-db.json');
+    const shopDbPath = path.join(dataDir, 'shop-db.json');
+
+    const hadPos = fs.existsSync(posDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const hadShop = fs.existsSync(shopDbPath);
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    if (hadPos) fs.unlinkSync(posDbPath);
+    if (hadShop) fs.unlinkSync(shopDbPath);
+
+    const server = http.createServer(createPosExpressApp());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const prevWebhookSecret = process.env.MYPAY_WEBHOOK_SECRET;
+    process.env.MYPAY_WEBHOOK_SECRET = 'test_webhook_secret_audit';
+
+    try {
+      // 1. Unauthenticated /api/pos/* endpoints must fail closed (401)
+      const unauthEndpoints: Array<[string, RequestInit?]> = [
+        [`${baseUrl}/api/pos/state`],
+        [`${baseUrl}/api/pos/summary`],
+        [`${baseUrl}/api/pos/products`],
+        [`${baseUrl}/api/pos/shop-orders`],
+        [`${baseUrl}/api/pos/shop-listings`],
+        [
+          `${baseUrl}/api/pos/reset`,
+          { method: 'POST', headers: { 'X-Requested-With': 'AlamiraPos' } },
+        ],
+      ];
+      for (const [url, init] of unauthEndpoints) {
+        const res = await fetch(url, init);
+        assert.equal(res.status, 401, `Expected 401 for unauthenticated ${url}`);
+      }
+
+      // 2. Public bootstrap must never expose user PINs
+      const bootRes = await fetch(`${baseUrl}/api/pos/auth/bootstrap`);
+      assert.equal(bootRes.status, 200);
+      const bootJson = (await bootRes.json()) as {
+        ok: boolean;
+        users: { id: string; pin: string }[];
+      };
+      assert.equal(bootJson.ok, true);
+      assert.ok(bootJson.users.length >= 2);
+      for (const u of bootJson.users) {
+        assert.equal(u.pin, '', 'bootstrap user pin must be stripped');
+      }
+
+      // 3. Cashier (usr-2) RBAC boundaries + anti-privilege-escalation
+      const cashierHeaders = await loginPosForTest(baseUrl, 'usr-2', '4321');
+      assert.equal(
+        (await fetch(`${baseUrl}/api/pos/summary`, { headers: cashierHeaders })).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/reset`, {
+            method: 'POST',
+            headers: cashierHeaders,
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/products`, {
+            method: 'POST',
+            headers: cashierHeaders,
+            body: JSON.stringify({ name: 'صنف غير مصرح', price: 10 }),
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/resala/sent-view`, { headers: cashierHeaders })
+        ).status,
+        403
+      );
+
+      // Cashier must NOT be able to promote themselves via PUT /api/pos/state
+      const cashierState = (await (
+        await fetch(`${baseUrl}/api/pos/state`, { headers: cashierHeaders })
+      ).json()) as PersistedState;
+      const escalatedUsers = cashierState.users.map((u) =>
+        u.id === 'usr-2' ? { ...u, canManageUsers: true, canManageSettings: true } : u
+      );
+      const escRes = await fetch(`${baseUrl}/api/pos/state`, {
+        method: 'PUT',
+        headers: cashierHeaders,
+        body: JSON.stringify({ ...cashierState, users: escalatedUsers }),
+      });
+      assert.equal(escRes.status, 403);
+
+      // 4. Token domain separation: POS token cannot access /api/shop/auth/me, Shop token cannot access /api/pos/state
+      const fakeShopToken = createShopSessionToken('usr-1');
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/state`, {
+            headers: { Authorization: `Bearer ${fakeShopToken}` },
+          })
+        ).status,
+        401
+      );
+      const fakePosToken = createPosSessionToken('scust-fake');
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/shop/auth/me`, {
+            headers: { Authorization: `Bearer ${fakePosToken}` },
+          })
+        ).status,
+        401
+      );
+
+      // 5. Brute-force PIN lockout returns 429 on 5th failed attempt
+      for (let i = 0; i < 4; i++) {
+        const failRes = await fetch(`${baseUrl}/api/pos/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraPos' },
+          body: JSON.stringify({ userId: 'usr-2', pin: '0000' }),
+        });
+        assert.equal(failRes.status, 401);
+      }
+      const lockRes = await fetch(`${baseUrl}/api/pos/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AlamiraPos' },
+        body: JSON.stringify({ userId: 'usr-2', pin: '0000' }),
+      });
+      assert.equal(lockRes.status, 429);
+
+      // 6. OTP server wrong-code must NOT bypass attempt limits via cookie, and signed OTP cookie jti cannot be replayed
+      const otpPhone = '218915551234';
+      saveOtpChallenge(otpPhone, '987654', 'otp-sec-1');
+      const validOtpToken = createSignedOtpChallengeToken(otpPhone, '987654');
+      // Even with a valid OTP cookie for a different code/state, wrong code against active challenge fails strictly
+      const wrongOtpRes = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'AlamiraShop',
+          Cookie: `alamira_shop_otp=${encodeURIComponent(validOtpToken)}`,
+        },
+        body: JSON.stringify({ phone: otpPhone, code: '111111' }),
+      });
+      assert.equal(wrongOtpRes.status, 401);
+      assert.equal(readShopDb().otpChallenges[otpPhone]?.attempts, 1);
+
+      // Use up stateless cookie jti once when server record is absent -> succeeds, 2nd replay fails 401
+      const cookieOnlyPhone = '218915559999';
+      const singleUseToken = createSignedOtpChallengeToken(cookieOnlyPhone, '778899');
+      const firstCookieLogin = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'AlamiraShop',
+          Cookie: `alamira_shop_otp=${encodeURIComponent(singleUseToken)}`,
+        },
+        body: JSON.stringify({
+          phone: cookieOnlyPhone,
+          code: '778899',
+          fullName: 'زبون اختبار',
+          isRegistration: true,
+        }),
+      });
+      assert.equal(firstCookieLogin.status, 200);
+
+      const replayCookieLogin = await fetch(`${baseUrl}/api/shop/auth/verify-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'AlamiraShop',
+          Cookie: `alamira_shop_otp=${encodeURIComponent(singleUseToken)}`,
+        },
+        body: JSON.stringify({ phone: cookieOnlyPhone, code: '778899' }),
+      });
+      assert.equal(replayCookieLogin.status, 401);
+
+      // 7. Block SVG image uploads & SVG data URIs in listings
+      const adminHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+      const svgPayload = Buffer.from('<svg onload="alert(1)"></svg>', 'utf8').toString('base64');
+      const svgUploadRes = await fetch(`${baseUrl}/api/pos/shop-images`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          filename: 'xss.svg',
+          dataUrl: `data:image/svg+xml;base64,${svgPayload}`,
+        }),
+      });
+      assert.equal(svgUploadRes.status, 422);
+
+      const svgListingRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          productId: 'prod-1',
+          images: [`data:image/svg+xml;base64,${svgPayload}`],
+          status: 'published',
+        }),
+      });
+      assert.ok(svgListingRes.status === 200 || svgListingRes.status === 201);
+      const svgListingJson = (await svgListingRes.json()) as {
+        listing: { listing: { images: string[] } };
+      };
+      assert.equal(svgListingJson.listing.listing.images.length, 0);
+
+      // 8. Webhook currency check rejects non-LYD payloads (422)
+      const webhookPayload = JSON.stringify({
+        event: 'payment.success',
+        status: 'success',
+        custom: 'ORD-NONEXISTENT',
+        token: 'tok-usd',
+        amount: '10.00',
+        currency: 'USD',
+      });
+      const sig = crypto
+        .createHmac('sha256', 'test_webhook_secret_audit')
+        .update(webhookPayload)
+        .digest('hex');
+      const webhookRes = await fetch(`${baseUrl}/api/mypay/webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MyPay-Signature': sig,
+        },
+        body: webhookPayload,
+      });
+      assert.equal(webhookRes.status, 422);
+    } finally {
+      if (prevWebhookSecret === undefined) delete process.env.MYPAY_WEBHOOK_SECRET;
+      else process.env.MYPAY_WEBHOOK_SECRET = prevWebhookSecret;
+
       await new Promise<void>((resolve) => server.close(() => resolve()));
 
       if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');

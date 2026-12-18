@@ -22,7 +22,10 @@ interface PosLoginScreenProps {
   onAttemptLogin: (
     userId: string,
     pin: string
-  ) => { ok: true } | { ok: false; error: string };
+  ) =>
+    | Promise<{ ok: true } | { ok: false; error: string }>
+    | { ok: true }
+    | { ok: false; error: string };
 }
 
 export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
@@ -45,6 +48,7 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
   const [failedAttempts, setFailedAttempts] = useState<number>(0);
   const [lockUntilMs, setLockUntilMs] = useState<number>(0);
   const [remainingSecs, setRemainingSecs] = useState<number>(0);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   // Keep selected user valid if cloud users hydrate asynchronously
   useEffect(() => {
@@ -73,24 +77,29 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? users[0];
   const isLockedOut = remainingSecs > 0;
 
-  const submitPin = (candidatePin: string) => {
-    if (!selectedUser || isLockedOut) return;
-    const res = onAttemptLogin(selectedUser.id, candidatePin);
-    if (res.ok) {
-      setPin('');
-      setErrorMsg(null);
-      setFailedAttempts(0);
-      return;
-    }
+  const submitPin = async (candidatePin: string) => {
+    if (!selectedUser || isLockedOut || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await onAttemptLogin(selectedUser.id, candidatePin);
+      if (res.ok) {
+        setPin('');
+        setErrorMsg(null);
+        setFailedAttempts(0);
+        return;
+      }
 
-    const nextAttempts = failedAttempts + 1;
-    setFailedAttempts(nextAttempts);
-    setPin('');
-    if (nextAttempts >= 5) {
-      setLockUntilMs(Date.now() + 30_000);
-      setErrorMsg('تم تجاوز عدد المحاولات المسموحة — يرجى الانتظار 30 ثانية');
-    } else {
-      setErrorMsg(res.error);
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      setPin('');
+      if (nextAttempts >= 5 || /قفل الدخول|تجاوز عدد المحاولات/i.test(res.error)) {
+        setLockUntilMs(Date.now() + 30_000);
+        setErrorMsg('تم تجاوز عدد المحاولات المسموحة — يرجى الانتظار 30 ثانية');
+      } else {
+        setErrorMsg(res.error);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -127,7 +136,7 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
         handleClear();
       } else if (e.key === 'Enter' && pin.length > 0) {
         e.preventDefault();
-        submitPin(pin);
+        void submitPin(pin);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -349,12 +358,12 @@ export const PosLoginScreen: React.FC<PosLoginScreenProps> = ({
 
             <button
               type="button"
-              disabled={!pin || isLockedOut}
-              onClick={() => submitPin(pin)}
+              disabled={!pin || isLockedOut || submitting}
+              onClick={() => void submitPin(pin)}
               className="h-12 rounded-2xl pos-gradient-primary pos-purple-shadow text-white text-[14px] font-extrabold flex items-center justify-center gap-2 active:scale-[0.99] transition-all disabled:opacity-50"
             >
               <LogIn className="h-4.5 w-4.5" />
-              <span>دخول وبدء الوردية</span>
+              <span>{submitting ? 'جاري التحقق...' : 'دخول وبدء الوردية'}</span>
             </button>
           </section>
         </main>

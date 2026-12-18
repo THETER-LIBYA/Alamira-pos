@@ -131,22 +131,6 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              urlPattern: ({ url }) =>
-                url.pathname.startsWith('/api/pos/') && !url.pathname.startsWith('/api/pos/shop-'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'amira-pos-api-cache',
-                networkTimeoutSeconds: 8,
-                expiration: {
-                  maxEntries: 30,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
         devOptions: {

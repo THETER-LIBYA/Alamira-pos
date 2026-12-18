@@ -313,6 +313,7 @@ export async function sendResalaPin(
   try {
     const res = await fetch(url.toString(), {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -389,6 +390,7 @@ export async function sendResalaTemplate(
   try {
     const res = await fetch(url.toString(), {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -438,6 +440,7 @@ export async function getResalaSentView(
   try {
     const res = await fetch(url.toString(), {
       method: 'GET',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: 'application/json',

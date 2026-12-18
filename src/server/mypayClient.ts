@@ -128,6 +128,7 @@ async function obtainMyPayAccessToken(cfg: MyPayConfig): Promise<MyPayResult<str
   try {
     const res = await fetch(`${cfg.baseUrl}/authentication/token`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -184,6 +185,7 @@ export async function createMyPayPayment(
   try {
     const res = await fetch(`${cfg.baseUrl}/payment/create`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${tokenRes.data}`,
         'Content-Type': 'application/json',
@@ -249,6 +251,7 @@ export async function getMyPayPaymentStatus(query: {
   try {
     const res = await fetch(url.toString(), {
       method: 'GET',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Basic ${basic}`,
         Accept: 'application/json',

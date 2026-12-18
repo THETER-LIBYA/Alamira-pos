@@ -2162,6 +2162,7 @@ async function sendResalaPin(params) {
   try {
     const res = await fetch(url.toString(), {
       method: "POST",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -2223,6 +2224,7 @@ async function sendResalaTemplate(params) {
   try {
     const res = await fetch(url.toString(), {
       method: "POST",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -2263,6 +2265,7 @@ async function getResalaSentView(params = {}) {
   try {
     const res = await fetch(url.toString(), {
       method: "GET",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: "application/json"
@@ -2333,6 +2336,7 @@ async function obtainMyPayAccessToken(cfg) {
   try {
     const res = await fetch(`${cfg.baseUrl}/authentication/token`, {
       method: "POST",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json"
@@ -2378,6 +2382,7 @@ async function createMyPayPayment(input) {
   try {
     const res = await fetch(`${cfg.baseUrl}/payment/create`, {
       method: "POST",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Bearer ${tokenRes.data}`,
         "Content-Type": "application/json",
@@ -2429,6 +2434,7 @@ async function getMyPayPaymentStatus(query) {
   try {
     const res = await fetch(url.toString(), {
       method: "GET",
+      signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Basic ${basic}`,
         Accept: "application/json"
@@ -2508,6 +2514,8 @@ function createEmptyShopDb() {
   return {
     customers: [],
     otpChallenges: {},
+    usedOtpJtis: {},
+    otpStatelessFailures: {},
     walletTopups: [],
     walletTransactions: [],
     orders: [],
@@ -2533,6 +2541,8 @@ function readShopDb() {
         ...parsed,
         customers: Array.isArray(parsed.customers) ? parsed.customers : [],
         otpChallenges: parsed.otpChallenges && typeof parsed.otpChallenges === "object" ? parsed.otpChallenges : {},
+        usedOtpJtis: parsed.usedOtpJtis && typeof parsed.usedOtpJtis === "object" ? parsed.usedOtpJtis : {},
+        otpStatelessFailures: parsed.otpStatelessFailures && typeof parsed.otpStatelessFailures === "object" ? parsed.otpStatelessFailures : {},
         walletTopups: Array.isArray(parsed.walletTopups) ? parsed.walletTopups : [],
         walletTransactions: Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [],
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
@@ -2762,6 +2772,7 @@ function searchPosProductsForShop(posDb, query = "") {
     };
   });
 }
+var SAFE_RASTER_DATA_URI_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 function sanitizeImageList(images) {
   if (!Array.isArray(images)) return [];
   const cleaned = [];
@@ -2769,7 +2780,7 @@ function sanitizeImageList(images) {
     if (typeof item !== "string") continue;
     const trimmed = item.trim();
     if (!trimmed) continue;
-    if (trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
+    if (trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/") || SAFE_RASTER_DATA_URI_RE.test(trimmed)) {
       if (!cleaned.includes(trimmed)) {
         cleaned.push(trimmed);
       }
@@ -3051,17 +3062,29 @@ function verifyOtpChallenge(phone218, candidatePin) {
   const shopDb = readShopDb();
   const rec = shopDb.otpChallenges[phone218];
   if (!rec) {
-    return { ok: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0645\u0632 \u062A\u062D\u0642\u0642 \u0644\u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B" };
+    return {
+      ok: false,
+      reason: "not_found",
+      error: "\u0644\u0645 \u064A\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0645\u0632 \u062A\u062D\u0642\u0642 \u0644\u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B"
+    };
   }
   if (Date.now() > rec.expiresAt) {
     delete shopDb.otpChallenges[phone218];
     writeShopDb(shopDb);
-    return { ok: false, error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642\u060C \u064A\u0631\u062C\u0649 \u0637\u0644\u0628 \u0631\u0645\u0632 \u062C\u062F\u064A\u062F" };
+    return {
+      ok: false,
+      reason: "expired",
+      error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642\u060C \u064A\u0631\u062C\u0649 \u0637\u0644\u0628 \u0631\u0645\u0632 \u062C\u062F\u064A\u062F"
+    };
   }
   if (rec.attempts >= 5) {
     delete shopDb.otpChallenges[phone218];
     writeShopDb(shopDb);
-    return { ok: false, error: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0645\u0633\u0645\u0648\u062D\u0629\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B" };
+    return {
+      ok: false,
+      reason: "max_attempts",
+      error: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0645\u0633\u0645\u0648\u062D\u0629\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B"
+    };
   }
   const candidateHash = hashPinWithSalt(candidatePin, rec.salt);
   const a = Buffer.from(candidateHash, "utf8");
@@ -3071,15 +3094,23 @@ function verifyOtpChallenge(phone218, candidatePin) {
     rec.attempts += 1;
     shopDb.otpChallenges[phone218] = rec;
     writeShopDb(shopDb);
-    return { ok: false, error: "\u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u060C \u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649" };
+    return {
+      ok: false,
+      reason: "wrong_code",
+      error: "\u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u060C \u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649"
+    };
   }
   delete shopDb.otpChallenges[phone218];
+  if (shopDb.otpStatelessFailures?.[phone218]) {
+    delete shopDb.otpStatelessFailures[phone218];
+  }
   writeShopDb(shopDb);
   return { ok: true };
 }
 function createSignedOtpChallengeToken(phone218, pin) {
   const salt = crypto2.randomBytes(16).toString("hex");
   const payload = {
+    jti: crypto2.randomBytes(12).toString("hex"),
     phone: phone218,
     salt,
     pinHash: hashPinWithSalt(pin, salt),
@@ -3109,15 +3140,56 @@ function verifySignedOtpChallengeToken(token, phone218, candidatePin) {
     if (!parsed.phone || parsed.phone !== phone218 || !parsed.salt || !parsed.pinHash) {
       return { ok: false, error: "\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0644\u0627 \u064A\u0637\u0627\u0628\u0642 \u0637\u0644\u0628 \u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642" };
     }
-    if (!parsed.expiresAt || Date.now() > parsed.expiresAt) {
+    const now = Date.now();
+    if (!parsed.expiresAt || now > parsed.expiresAt) {
       return { ok: false, error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642\u060C \u064A\u0631\u062C\u0649 \u0637\u0644\u0628 \u0631\u0645\u0632 \u062C\u062F\u064A\u062F" };
+    }
+    const shopDb = readShopDb();
+    const usedJtis = shopDb.usedOtpJtis || {};
+    const failures = shopDb.otpStatelessFailures || {};
+    for (const [k, exp] of Object.entries(usedJtis)) {
+      if (typeof exp !== "number" || exp < now) {
+        delete usedJtis[k];
+      }
+    }
+    for (const [k, rec] of Object.entries(failures)) {
+      if (!rec || now - rec.updatedAt > 10 * 60 * 1e3 && now > rec.lockedUntil) {
+        delete failures[k];
+      }
+    }
+    if (parsed.jti && usedJtis[parsed.jti]) {
+      return { ok: false, error: "\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0633\u0628\u0642\u0627\u064B\u060C \u064A\u0631\u062C\u0649 \u0637\u0644\u0628 \u0631\u0645\u0632 \u062C\u062F\u064A\u062F" };
+    }
+    const failRec = failures[phone218];
+    if (failRec && now < failRec.lockedUntil) {
+      return { ok: false, error: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0645\u0633\u0645\u0648\u062D\u0629\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B" };
     }
     const candidateHash = hashPinWithSalt(candidatePin, parsed.salt);
     const a = Buffer.from(candidateHash, "utf8");
     const b = Buffer.from(parsed.pinHash, "utf8");
     if (a.length !== b.length || !crypto2.timingSafeEqual(a, b)) {
+      const prevCount = failRec && now - failRec.updatedAt <= 5 * 60 * 1e3 ? failRec.count : 0;
+      const nextCount = prevCount + 1;
+      failures[phone218] = {
+        count: nextCount,
+        lockedUntil: nextCount >= 5 ? now + 5 * 60 * 1e3 : 0,
+        updatedAt: now
+      };
+      shopDb.usedOtpJtis = usedJtis;
+      shopDb.otpStatelessFailures = failures;
+      writeShopDb(shopDb);
+      if (nextCount >= 5) {
+        return { ok: false, error: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0645\u0633\u0645\u0648\u062D\u0629\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B" };
+      }
       return { ok: false, error: "\u0631\u0645\u0632 \u0627\u0644\u062A\u062D\u0642\u0642 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u060C \u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649" };
     }
+    if (parsed.jti) {
+      usedJtis[parsed.jti] = parsed.expiresAt;
+    }
+    delete failures[phone218];
+    shopDb.usedOtpJtis = usedJtis;
+    shopDb.otpStatelessFailures = failures;
+    writeShopDb(shopDb);
     return { ok: true };
   } catch {
     return { ok: false, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0631\u0645\u0632\u060C \u0627\u0637\u0644\u0628 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B" };
@@ -3151,6 +3223,39 @@ function verifyShopSessionToken(token) {
       return null;
     }
     return parsed.cid;
+  } catch {
+    return null;
+  }
+}
+function createPosSessionToken(userId) {
+  const payload = {
+    uid: userId,
+    scope: "pos",
+    exp: Date.now() + 24 * 60 * 60 * 1e3,
+    // 24 hours
+    nonce: crypto2.randomBytes(8).toString("hex")
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto2.createHmac("sha256", getSessionSecret()).update(`pos:${encoded}`).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+function verifyPosSessionToken(token) {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto2.createHmac("sha256", getSessionSecret()).update(`pos:${encoded}`).digest("base64url");
+  const sigBuf = Buffer.from(sig, "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+  if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    if (parsed.scope !== "pos" || !parsed.uid || typeof parsed.exp !== "number" || Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed.uid;
   } catch {
     return null;
   }
@@ -4064,6 +4169,7 @@ async function pullShopDbWithSupabase(force = false) {
       notes: r.notes ? String(r.notes) : void 0,
       items: Array.isArray(r.items) ? r.items : [],
       subtotal: Number(r.subtotal || 0),
+      deliveryFee: typeof r.delivery_fee === "number" || r.delivery_fee != null ? Number(r.delivery_fee || 0) : 0,
       taxAmount: Number(r.tax_amount || 0),
       grandTotal: Number(r.grand_total || 0),
       paymentMethod: String(r.payment_method || "cod"),
@@ -4086,6 +4192,12 @@ async function pullShopDbWithSupabase(force = false) {
       images: Array.isArray(r.images) ? r.images : [],
       status: String(r.status || "draft") || "draft",
       sortOrder: Number(r.sort_order || 0),
+      featured: Boolean(r.featured),
+      badgeText: r.badge_text ? String(r.badge_text) : void 0,
+      compareAtPrice: (() => {
+        const num = typeof r.compare_at_price === "number" ? r.compare_at_price : Number(r.compare_at_price);
+        return Number.isFinite(num) && num > 0 ? num : void 0;
+      })(),
       createdAt: Number(r.created_at || Date.now()),
       updatedAt: Number(r.updated_at || Date.now())
     })) : [];
@@ -4267,34 +4379,37 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb, options) {
       );
     }
     if (shopDb.orders.length > 0) {
-      await client.from("shop_orders").upsert(
-        shopDb.orders.slice(0, 150).map((o) => ({
-          store_id: storeId,
-          id: o.id,
-          order_number: o.orderNumber,
-          customer_id: o.customerId,
-          customer_name: o.customerName,
-          customer_phone: o.customerPhone,
-          city: o.city,
-          shipping_address: o.shippingAddress,
-          notes: o.notes ?? null,
-          items: o.items,
-          subtotal: o.subtotal,
-          tax_amount: o.taxAmount,
-          grand_total: o.grandTotal,
-          payment_method: o.paymentMethod,
-          payment_status: o.paymentStatus,
-          fulfillment_status: o.fulfillmentStatus,
-          gateway: o.gateway ?? null,
-          mypay_token: o.mypayToken ?? null,
-          mypay_custom: o.mypayCustom ?? null,
-          pos_invoice_id: o.posInvoiceId ?? null,
-          stock_deducted: o.stockDeducted,
-          created_at: o.createdAt,
-          updated_at: o.updatedAt
-        })),
-        { onConflict: "store_id,id" }
-      );
+      const orderRows = shopDb.orders.slice(0, 150).map((o) => ({
+        store_id: storeId,
+        id: o.id,
+        order_number: o.orderNumber,
+        customer_id: o.customerId,
+        customer_name: o.customerName,
+        customer_phone: o.customerPhone,
+        city: o.city,
+        shipping_address: o.shippingAddress,
+        notes: o.notes ?? null,
+        items: o.items,
+        subtotal: o.subtotal,
+        delivery_fee: o.deliveryFee ?? 0,
+        tax_amount: o.taxAmount,
+        grand_total: o.grandTotal,
+        payment_method: o.paymentMethod,
+        payment_status: o.paymentStatus,
+        fulfillment_status: o.fulfillmentStatus,
+        gateway: o.gateway ?? null,
+        mypay_token: o.mypayToken ?? null,
+        mypay_custom: o.mypayCustom ?? null,
+        pos_invoice_id: o.posInvoiceId ?? null,
+        stock_deducted: o.stockDeducted,
+        created_at: o.createdAt,
+        updated_at: o.updatedAt
+      }));
+      const { error: ordErr } = await client.from("shop_orders").upsert(orderRows, { onConflict: "store_id,id" });
+      if (ordErr && /delivery_fee|column/i.test(ordErr.message || "")) {
+        const compatRows = orderRows.map(({ delivery_fee: _df, ...rest }) => rest);
+        await client.from("shop_orders").upsert(compatRows, { onConflict: "store_id,id" });
+      }
     }
     const dedupedByProduct = /* @__PURE__ */ new Map();
     for (const l of shopDb.listings) {
@@ -4349,21 +4464,29 @@ async function mirrorPosAndShopToSupabase(prevDb, nextDb, options) {
       tableSynced = true;
     }
     if (dedupedListings.length > 0) {
-      const { error: listUpErr } = await client.from("shop_listings").upsert(
-        dedupedListings.map((l) => ({
-          store_id: storeId,
-          id: l.id,
-          product_id: l.productId,
-          description: l.description,
-          category_override: l.categoryOverride ?? "",
-          images: l.images,
-          status: l.status,
-          sort_order: l.sortOrder,
-          created_at: l.createdAt,
-          updated_at: l.updatedAt
-        })),
-        { onConflict: "store_id,product_id" }
-      );
+      const richListingRows = dedupedListings.map((l) => ({
+        store_id: storeId,
+        id: l.id,
+        product_id: l.productId,
+        description: l.description,
+        category_override: l.categoryOverride ?? "",
+        images: l.images,
+        status: l.status,
+        sort_order: l.sortOrder,
+        featured: Boolean(l.featured),
+        badge_text: l.badgeText ?? null,
+        compare_at_price: l.compareAtPrice ?? null,
+        created_at: l.createdAt,
+        updated_at: l.updatedAt
+      }));
+      let { error: listUpErr } = await client.from("shop_listings").upsert(richListingRows, { onConflict: "store_id,product_id" });
+      if (listUpErr && /featured|badge_text|compare_at_price|column/i.test(listUpErr.message || "")) {
+        const compatListingRows = richListingRows.map(
+          ({ featured: _f, badge_text: _b, compare_at_price: _c, ...rest }) => rest
+        );
+        const retry = await client.from("shop_listings").upsert(compatListingRows, { onConflict: "store_id,product_id" });
+        listUpErr = retry.error;
+      }
       if (listUpErr) {
         warnings.push(`shop_listings: ${listUpErr.message}`);
         console.warn("Supabase shop_listings upsert error:", listUpErr.message);
@@ -4477,6 +4600,8 @@ async function applySupabaseAtomicStockBatch(items, mode) {
 }
 var SHOP_COOKIE_NAME = "alamira_shop_session";
 var SHOP_OTP_COOKIE_NAME = "alamira_shop_otp";
+var POS_COOKIE_NAME = "alamira_pos_session";
+var POS_LOGIN_FAILURES = /* @__PURE__ */ new Map();
 function parseCookies(cookieHeader) {
   const out = {};
   if (!cookieHeader) return out;
@@ -4542,6 +4667,12 @@ function setShopOtpCookie(req, res, token) {
 function clearShopOtpCookie(req, res) {
   appendCookie(req, res, SHOP_OTP_COOKIE_NAME, "", 0);
 }
+function setPosSessionCookie(req, res, token) {
+  appendCookie(req, res, POS_COOKIE_NAME, token, 24 * 60 * 60);
+}
+function clearPosSessionCookie(req, res) {
+  appendCookie(req, res, POS_COOKIE_NAME, "", 0);
+}
 function resolveAuthenticatedCustomerId(req) {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith("Bearer ")) {
@@ -4551,11 +4682,61 @@ function resolveAuthenticatedCustomerId(req) {
   const cookies = parseCookies(req.headers.cookie);
   return verifyShopSessionToken(cookies[SHOP_COOKIE_NAME]);
 }
+function resolveAuthenticatedPosUserId(req) {
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith("Bearer ")) {
+    const uid = verifyPosSessionToken(auth.slice(7).trim());
+    if (uid) return uid;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  return verifyPosSessionToken(cookies[POS_COOKIE_NAME]);
+}
+function verifyPinConstantTime(candidate, actual) {
+  const aHash = crypto3.createHash("sha256").update(String(candidate || ""), "utf8").digest();
+  const bHash = crypto3.createHash("sha256").update(String(actual || ""), "utf8").digest();
+  return crypto3.timingSafeEqual(aHash, bHash);
+}
+function stripUserPin(user) {
+  return {
+    ...normalizeUserPermissions(user),
+    pin: ""
+  };
+}
+function sanitizePosStateForUser(state) {
+  return {
+    ...state,
+    users: (state.users || []).map(stripUserPin)
+  };
+}
+function isSameUserStructureExceptPin(aRaw, bRaw) {
+  const a = normalizeUserPermissions(aRaw);
+  const b = normalizeUserPermissions(bRaw);
+  return a.id === b.id && a.name === b.name && a.role === b.role && a.canOverridePrice === b.canOverridePrice && a.canNegativeStock === b.canNegativeStock && a.canGiveDiscount === b.canGiveDiscount && a.canProcessReturns === b.canProcessReturns && a.canViewHomeDashboard === b.canViewHomeDashboard && a.canViewProfits === b.canViewProfits && a.canViewFinancials === b.canViewFinancials && a.canManageInventory === b.canManageInventory && a.canManagePurchases === b.canManagePurchases && a.canManageUsers === b.canManageUsers && a.canManageSettings === b.canManageSettings;
+}
+var PROTECTED_SETTINGS_KEYS = [
+  "storeName",
+  "storeSubtitle",
+  "taxEnabled",
+  "taxRate",
+  "allowNegativeStock",
+  "allowPriceOverride",
+  "allowDiscount",
+  "allowReturns",
+  "canViewHomeDashboard",
+  "canViewProfits",
+  "canViewFinancials",
+  "canManageInventory",
+  "canManagePurchases",
+  "canManageUsers",
+  "canManageSettings",
+  "openingCash"
+];
 function verifyCsrfForCookieMutation(req) {
   if (req.headers.authorization?.startsWith("Bearer ")) {
     return true;
   }
-  if (req.headers["x-requested-with"] === "AlamiraShop") {
+  const xrw = req.headers["x-requested-with"];
+  if (xrw === "AlamiraShop" || xrw === "AlamiraPos") {
     return true;
   }
   const origin = req.headers.origin;
@@ -4605,47 +4786,306 @@ function createPosExpressApp() {
   app2.get("/api/health", (_req, res) => {
     res.json({ ok: true, updatedAt: db.updatedAt });
   });
-  app2.get("/api/pos/state", async (_req, res) => {
+  function requirePosAuth(req, res, currentDb, capabilityCheck, deniedMessage = "\u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u062A\u0646\u0641\u064A\u0630 \u0647\u0630\u0627 \u0627\u0644\u0625\u062C\u0631\u0627\u0621") {
+    if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && !verifyCsrfForCookieMutation(req)) {
+      res.status(403).json({ ok: false, error: "\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u0647" });
+      return null;
+    }
+    const userId = resolveAuthenticatedPosUserId(req);
+    if (!userId) {
+      res.status(401).json({ ok: false, error: "\u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u0645\u0646\u0638\u0648\u0645\u0629 \u0623\u0648\u0644\u0627\u064B" });
+      return null;
+    }
+    const found = (currentDb.users || []).find((u) => u.id === userId);
+    if (!found) {
+      clearPosSessionCookie(req, res);
+      res.status(401).json({ ok: false, error: "\u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0645\u0646\u0638\u0648\u0645\u0629\u060C \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B" });
+      return null;
+    }
+    const normalizedUser = normalizeUserPermissions(found);
+    if (capabilityCheck && !capabilityCheck(normalizedUser)) {
+      res.status(403).json({ ok: false, error: deniedMessage });
+      return null;
+    }
+    return normalizedUser;
+  }
+  app2.get("/api/pos/auth/bootstrap", async (_req, res) => {
     db = await pullPosDbWithSupabase(readDatabase());
-    res.json(db);
+    res.json({
+      ok: true,
+      storeName: db.settings.storeName,
+      storeSubtitle: db.settings.storeSubtitle,
+      users: (db.users || []).map(stripUserPin),
+      settings: {
+        storeName: db.settings.storeName,
+        storeSubtitle: db.settings.storeSubtitle,
+        taxEnabled: db.settings.taxEnabled,
+        taxRate: db.settings.taxRate
+      }
+    });
+  });
+  app2.post("/api/pos/auth/login", async (req, res) => {
+    const { userId, pin } = req.body || {};
+    if (!userId || typeof userId !== "string" || typeof pin !== "string") {
+      res.status(400).json({ ok: false, error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0648\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+      return;
+    }
+    const cleanPin = pin.trim();
+    if (!/^\d{4,8}$/.test(cleanPin)) {
+      res.status(422).json({ ok: false, error: "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0643\u0648\u0646 \u0645\u0646 4 \u0625\u0644\u0649 8 \u0623\u0631\u0642\u0627\u0645" });
+      return;
+    }
+    const ip = req.ip || "unknown";
+    const failKey = `${ip}:${userId}`;
+    const now = Date.now();
+    for (const [k, rec] of POS_LOGIN_FAILURES.entries()) {
+      if (now > Math.max(rec.lockedUntil, rec.lastAttemptAt) + 10 * 60 * 1e3) {
+        POS_LOGIN_FAILURES.delete(k);
+      }
+    }
+    const existingFail = POS_LOGIN_FAILURES.get(failKey);
+    if (existingFail && now < existingFail.lockedUntil) {
+      const waitSeconds = Math.max(1, Math.ceil((existingFail.lockedUntil - now) / 1e3));
+      res.status(429).json({
+        ok: false,
+        locked: true,
+        waitSeconds,
+        error: `\u062A\u0645 \u0642\u0641\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A\u0627\u064B \u0628\u0633\u0628\u0628 \u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062E\u0627\u0637\u0626\u0629. \u0627\u0646\u062A\u0638\u0631 ${waitSeconds} \u062B\u0627\u0646\u064A\u0629.`
+      });
+      return;
+    }
+    const loginResult = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      const prev = structuredClone(db);
+      const target = db.users.find((u) => u.id === userId);
+      if (!target) {
+        return { ok: false, status: 401, error: "\u0627\u0644\u062D\u0633\u0627\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" };
+      }
+      const validPin = verifyPinConstantTime(cleanPin, target.pin.trim());
+      if (!validPin) {
+        const withinWindow = existingFail && now - existingFail.lastAttemptAt < 5 * 60 * 1e3;
+        const nextCount = (withinWindow ? existingFail.count : 0) + 1;
+        const locked = nextCount >= 5;
+        POS_LOGIN_FAILURES.set(failKey, {
+          count: locked ? 0 : nextCount,
+          lockedUntil: locked ? now + 3e4 : 0,
+          lastAttemptAt: now
+        });
+        return {
+          ok: false,
+          status: locked ? 429 : 401,
+          locked,
+          remainingAttempts: locked ? 0 : Math.max(0, 5 - nextCount),
+          error: locked ? "\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u0639\u062F\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u062E\u0627\u0637\u0626\u0629. \u062A\u0645 \u0642\u0641\u0644 \u0634\u0627\u0634\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0644\u0645\u062F\u0629 30 \u062B\u0627\u0646\u064A\u0629." : "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649"
+        };
+      }
+      POS_LOGIN_FAILURES.delete(failKey);
+      const nextUsers = db.users.map((u) => ({
+        ...normalizeUserPermissions(u),
+        active: u.id === target.id
+      }));
+      const activatedUser = nextUsers.find((u) => u.id === target.id);
+      const nextSettings = syncSettingsWithActiveUser(db.settings, activatedUser);
+      db = {
+        ...db,
+        users: nextUsers,
+        settings: nextSettings,
+        updatedAt: Date.now()
+      };
+      writeDatabase(db);
+      await flushPosOnlyToSupabase(prev, db);
+      return { ok: true, user: activatedUser, state: db };
+    });
+    if (!loginResult.ok) {
+      res.status(loginResult.status).json({
+        ok: false,
+        locked: loginResult.locked,
+        remainingAttempts: loginResult.remainingAttempts,
+        error: loginResult.error
+      });
+      return;
+    }
+    const sessionToken = createPosSessionToken(loginResult.user.id);
+    setPosSessionCookie(req, res, sessionToken);
+    res.json({
+      ok: true,
+      sessionToken,
+      user: stripUserPin(loginResult.user),
+      state: sanitizePosStateForUser(loginResult.state)
+    });
+  });
+  app2.post("/api/pos/auth/logout", (req, res) => {
+    clearPosSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+  app2.post("/api/pos/auth/change-pin", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
+    const { currentPin, newPin, targetUserId } = req.body || {};
+    const cleanNew = String(newPin || "").trim();
+    if (!/^\d{4,8}$/.test(cleanNew)) {
+      res.status(422).json({ ok: false, error: "\u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062C\u062F\u064A\u062F \u064A\u062C\u0628 \u0623\u0646 \u064A\u062A\u0643\u0648\u0646 \u0645\u0646 4 \u0625\u0644\u0649 8 \u0623\u0631\u0642\u0627\u0645" });
+      return;
+    }
+    const effectiveTargetId = targetUserId && targetUserId !== actingUser.id ? targetUserId : actingUser.id;
+    if (effectiveTargetId !== actingUser.id && !actingUser.canManageUsers) {
+      res.status(403).json({ ok: false, error: "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062A\u063A\u064A\u064A\u0631 \u0631\u0645\u0632 \u0645\u0633\u062A\u062E\u062F\u0645 \u0622\u062E\u0631" });
+      return;
+    }
+    const outcome = await withStoreMutationLock(async () => {
+      db = await pullPosDbWithSupabase(readDatabase());
+      const prev = structuredClone(db);
+      const idx = db.users.findIndex((u) => u.id === effectiveTargetId);
+      if (idx < 0) return { ok: false, status: 404, error: "\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" };
+      const target = db.users[idx];
+      if (effectiveTargetId === actingUser.id) {
+        if (!verifyPinConstantTime(String(currentPin || "").trim(), target.pin.trim())) {
+          return { ok: false, status: 401, error: "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062D\u0627\u0644\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D" };
+        }
+      }
+      const nextUsers = db.users.map(
+        (u) => u.id === effectiveTargetId ? { ...u, pin: cleanNew } : u
+      );
+      db = { ...db, users: nextUsers, updatedAt: Date.now() };
+      writeDatabase(db);
+      await flushPosOnlyToSupabase(prev, db);
+      return { ok: true };
+    });
+    if (!outcome.ok) {
+      res.status(outcome.status).json({ ok: false, error: outcome.error });
+      return;
+    }
+    res.json({ ok: true });
+  });
+  app2.get("/api/pos/state", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
+    res.json(sanitizePosStateForUser(db));
   });
   app2.put("/api/pos/state", async (req, res) => {
+    const preDb = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, preDb);
+    if (!actingUser) return;
     const incoming = req.body;
     if (!incoming || !Array.isArray(incoming.products) || !incoming.activeInvoice) {
       res.status(400).json({ error: "Invalid POS state payload" });
       return;
     }
-    const updatedAt = await withStoreMutationLock(async () => {
+    const result = await withStoreMutationLock(async () => {
       const prev = readDatabase();
+      const currentActor = normalizeUserPermissions(
+        prev.users.find((u) => u.id === actingUser.id) || actingUser
+      );
+      let nextUsers = prev.users;
+      if (Array.isArray(incoming.users)) {
+        if (!currentActor.canManageUsers) {
+          if (incoming.users.length !== prev.users.length) {
+            return { ok: false, status: 403, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0639\u062F\u064A\u0644 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646" };
+          }
+          const prevById = new Map(prev.users.map((u) => [u.id, u]));
+          for (const iu of incoming.users) {
+            const pu = prevById.get(iu.id);
+            if (!pu || !isSameUserStructureExceptPin(iu, pu)) {
+              return { ok: false, status: 403, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0639\u062F\u064A\u0644 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646" };
+            }
+          }
+          nextUsers = prev.users;
+        } else {
+          const prevById = new Map(prev.users.map((u) => [u.id, u]));
+          nextUsers = incoming.users.map((iu) => {
+            const norm = normalizeUserPermissions(iu);
+            const prevU = prevById.get(norm.id);
+            const cleanPin = norm.pin && norm.pin.trim() ? norm.pin.trim() : prevU?.pin || "1234";
+            return { ...norm, pin: cleanPin };
+          });
+        }
+      }
+      let nextSettings = prev.settings;
+      if (incoming.settings && typeof incoming.settings === "object") {
+        if (!currentActor.canManageSettings) {
+          for (const key of PROTECTED_SETTINGS_KEYS) {
+            if (key in incoming.settings && incoming.settings[key] !== void 0 && incoming.settings[key] !== prev.settings[key]) {
+              return { ok: false, status: 403, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0639\u062F\u064A\u0644 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0638\u0648\u0645\u0629" };
+            }
+          }
+          nextSettings = {
+            ...prev.settings,
+            soundAlerts: typeof incoming.settings.soundAlerts === "boolean" ? incoming.settings.soundAlerts : prev.settings.soundAlerts,
+            pushNotifications: typeof incoming.settings.pushNotifications === "boolean" ? incoming.settings.pushNotifications : prev.settings.pushNotifications,
+            printerPaperWidth: incoming.settings.printerPaperWidth === "58mm" || incoming.settings.printerPaperWidth === "80mm" ? incoming.settings.printerPaperWidth : prev.settings.printerPaperWidth,
+            autoPrintOnSale: typeof incoming.settings.autoPrintOnSale === "boolean" ? incoming.settings.autoPrintOnSale : prev.settings.autoPrintOnSale,
+            openCashDrawerOnPrint: typeof incoming.settings.openCashDrawerOnPrint === "boolean" ? incoming.settings.openCashDrawerOnPrint : prev.settings.openCashDrawerOnPrint,
+            scannerBeepEnabled: typeof incoming.settings.scannerBeepEnabled === "boolean" ? incoming.settings.scannerBeepEnabled : prev.settings.scannerBeepEnabled
+          };
+        } else {
+          nextSettings = { ...prev.settings, ...incoming.settings };
+        }
+      }
       db = {
         ...prev,
         ...incoming,
+        users: nextUsers,
+        settings: nextSettings,
         updatedAt: Date.now()
       };
       writeDatabase(db);
       await flushPosOnlyToSupabase(prev, db);
-      return db.updatedAt;
+      return { ok: true, updatedAt: db.updatedAt };
     });
-    res.json({ ok: true, updatedAt });
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    res.json({ ok: true, updatedAt: result.updatedAt });
   });
-  app2.post("/api/pos/reset", async (_req, res) => {
+  app2.post("/api/pos/reset", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageUsers && u.canManageSettings,
+      "\u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062A\u0627\u062D\u0629 \u0644\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645 \u0641\u0642\u0637"
+    );
+    if (!actingUser) return;
     await withStoreMutationLock(async () => {
       const prev = readDatabase();
       db = createSeedDatabase();
       writeDatabase(db);
       await flushPosOnlyToSupabase(prev, db);
     });
-    res.json(db);
+    res.json(sanitizePosStateForUser(db));
   });
-  app2.get("/api/pos/summary", async (_req, res) => {
+  app2.get("/api/pos/summary", async (req, res) => {
     db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canViewFinancials || u.canViewProfits,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0627\u0637\u0644\u0627\u0639 \u0639\u0644\u0649 \u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A\u0629"
+    );
+    if (!actingUser) return;
     res.json(calculateFinancialSummary(db));
   });
-  app2.get("/api/pos/products", async (_req, res) => {
+  app2.get("/api/pos/products", async (req, res) => {
     db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
     res.json(db.products);
   });
   app2.post("/api/pos/products", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageInventory,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0623\u0635\u0646\u0627\u0641 \u0625\u0644\u0649 \u0627\u0644\u0645\u062E\u0632\u0648\u0646"
+    );
+    if (!actingUser) return;
     const body = req.body;
     if (!body.name || typeof body.price !== "number") {
       res.status(400).json({ error: "Product name and numeric price are required" });
@@ -4687,6 +5127,15 @@ function createPosExpressApp() {
     res.status(201).json(product);
   });
   app2.patch("/api/pos/products/:id", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageInventory,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062A\u0639\u062F\u064A\u0644 \u0627\u0644\u0623\u0635\u0646\u0627\u0641"
+    );
+    if (!actingUser) return;
     const { id } = req.params;
     const updated = await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
@@ -4707,6 +5156,15 @@ function createPosExpressApp() {
     res.json(updated);
   });
   app2.delete("/api/pos/products/:id", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageInventory,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062D\u0630\u0641 \u0627\u0644\u0623\u0635\u0646\u0627\u0641"
+    );
+    if (!actingUser) return;
     const { id } = req.params;
     await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
@@ -4721,16 +5179,20 @@ function createPosExpressApp() {
     res.json({ ok: true });
   });
   app2.get("/api/pos/shop-products-search", async (req, res) => {
-    const q = typeof req.query.q === "string" ? req.query.q : "";
     db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
+    const q = typeof req.query.q === "string" ? req.query.q : "";
     await pullShopDbWithSupabase(true);
     res.json({
       ok: true,
       products: searchPosProductsForShop(db, q)
     });
   });
-  app2.get("/api/pos/shop-listings", async (_req, res) => {
+  app2.get("/api/pos/shop-listings", async (req, res) => {
     db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     await pullShopDbWithSupabase(true);
     const listings = getAdminShopListings(db);
     res.json({
@@ -4741,6 +5203,9 @@ function createPosExpressApp() {
     });
   });
   app2.post("/api/pos/shop-listings/publish-all", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const clientProducts = Array.isArray(req.body?.products) ? req.body.products ?? [] : [];
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
@@ -4773,7 +5238,10 @@ function createPosExpressApp() {
       cloudWarning: result.syncStatus.warning
     });
   });
-  app2.get("/api/pos/shop-config", async (_req, res) => {
+  app2.get("/api/pos/shop-config", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
     await pullShopDbWithSupabase(true);
     const config2 = getStorefrontConfig();
     res.json({
@@ -4783,6 +5251,15 @@ function createPosExpressApp() {
     });
   });
   app2.put("/api/pos/shop-config", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageInventory || u.canManageSettings,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062A\u0639\u062F\u064A\u0644 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u062A\u062C\u0631 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A"
+    );
+    if (!actingUser) return;
     const patch = req.body || {};
     const result = await withStoreMutationLock(async () => {
       db = await pullPosDbWithSupabase(readDatabase());
@@ -4800,6 +5277,9 @@ function createPosExpressApp() {
     });
   });
   app2.post("/api/pos/shop-listings/bulk-action", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const body = req.body || {};
     if (body.action !== "publish_drafts" && body.action !== "hide_out_of_stock" && body.action !== "reorder") {
       res.status(400).json({ ok: false, message: "\u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u062C\u0645\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645" });
@@ -4822,6 +5302,9 @@ function createPosExpressApp() {
     });
   });
   app2.post("/api/pos/shop-listings", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const body = req.body || {};
     if (!body.productId) {
       res.status(400).json({ ok: false, message: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0635\u0646\u0641 \u0627\u0644\u0623\u0635\u0644\u064A productId \u0645\u0637\u0644\u0648\u0628" });
@@ -4866,6 +5349,9 @@ function createPosExpressApp() {
     });
   });
   app2.patch("/api/pos/shop-listings/:id", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const { id } = req.params;
     const body = req.body || {};
     const result = await withStoreMutationLock(async () => {
@@ -4889,6 +5375,9 @@ function createPosExpressApp() {
     });
   });
   app2.delete("/api/pos/shop-listings/:id", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const { id } = req.params;
     const result = await withStoreMutationLock(async () => {
       await pullShopDbWithSupabase(true);
@@ -4909,6 +5398,9 @@ function createPosExpressApp() {
     });
   });
   app2.post("/api/pos/smart-analyze-product", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const body = req.body || {};
     if (!body.imageDataUrl || typeof body.imageDataUrl !== "string") {
       res.status(400).json({ ok: false, message: "\u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0646\u062A\u062C \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0630\u0643\u064A" });
@@ -4933,6 +5425,9 @@ function createPosExpressApp() {
     });
   });
   app2.post("/api/pos/shop-images", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db, (u) => u.canManageInventory);
+    if (!actingUser) return;
     const { filename, dataUrl } = req.body || {};
     if (!dataUrl || typeof dataUrl !== "string") {
       res.status(400).json({ ok: false, message: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
@@ -4992,7 +5487,7 @@ function createPosExpressApp() {
   });
   app2.get("/api/shop/media/:file", (req, res) => {
     const cleanFile = path2.basename(req.params.file || "");
-    if (!cleanFile || cleanFile.includes("..")) {
+    if (!cleanFile || cleanFile.includes("..") || !/\.(?:png|jpe?g|webp|gif)$/i.test(cleanFile)) {
       res.status(400).end();
       return;
     }
@@ -5001,6 +5496,8 @@ function createPosExpressApp() {
       res.status(404).end();
       return;
     }
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=86400");
     res.sendFile(filePath);
   });
   app2.get("/api/shop/manifest.webmanifest", (req, res) => {
@@ -5116,7 +5613,9 @@ function createPosExpressApp() {
     const otpCookieToken = createSignedOtpChallengeToken(normalized, resalaRes.data.pin);
     setShopOtpCookie(req, res, otpCookieToken);
     const shopDb = readShopDb();
-    const existingCustomer = shopDb.customers.find((c) => c.phone === normalized);
+    const existingCustomer = shopDb.customers.find(
+      (c) => normalizeLibyanPhone(c.phone) === normalized
+    );
     res.json({
       ok: true,
       phone: normalized,
@@ -5139,11 +5638,16 @@ function createPosExpressApp() {
     const authResult = await withStoreMutationLock(async () => {
       await pullShopDbWithSupabase(true);
       let verified = verifyOtpChallenge(normalized, pinCode);
-      if (!verified.ok) {
+      if (!verified.ok && verified.reason === "not_found") {
         const cookies = parseCookies(req.headers.cookie);
         const otpCookie = cookies[SHOP_OTP_COOKIE_NAME];
         if (otpCookie) {
-          verified = verifySignedOtpChallengeToken(otpCookie, normalized, pinCode);
+          const cookieCheck = verifySignedOtpChallengeToken(otpCookie, normalized, pinCode);
+          if (cookieCheck.ok) {
+            verified = { ok: true };
+          } else {
+            return { ok: false, status: 401, message: cookieCheck.error };
+          }
         }
       }
       if (!verified.ok) {
@@ -5255,6 +5759,10 @@ function createPosExpressApp() {
       paymentGateway: chosenGateway
     });
     if (!paymentRes.ok) {
+      await withStoreMutationLock(async () => {
+        settleWalletTopupIdempotent({ custom: prep.pending.custom }, "failed");
+        await flushMirrorToSupabase(db, db);
+      });
       res.status(paymentRes.code >= 400 ? paymentRes.code : 502).json({
         ok: false,
         missingConfig: paymentRes.missingConfig,
@@ -5423,6 +5931,15 @@ function createPosExpressApp() {
         paymentGateway: orderPlacement.order.gateway || "moamalat"
       });
       if (!mypayRes.ok) {
+        await withStoreMutationLock(async () => {
+          db = await pullPosDbWithSupabase(readDatabase());
+          settleShopOrderPaymentIdempotent(
+            { custom: orderPlacement.order.mypayCustom || orderPlacement.order.id },
+            "failed",
+            db
+          );
+          await flushMirrorToSupabase(db, db);
+        });
         res.status(mypayRes.code >= 400 ? mypayRes.code : 502).json({
           ok: false,
           missingConfig: mypayRes.missingConfig,
@@ -5568,8 +6085,14 @@ function createPosExpressApp() {
       return;
     }
     const payload = req.body || {};
+    if (payload.currency && String(payload.currency).trim().toUpperCase() !== "LYD") {
+      res.status(422).json({ error: "Invalid payment currency; expected LYD" });
+      return;
+    }
     const custom = String(payload.custom || "");
     const token = String(payload.token || "");
+    const parsedWebhookAmount = typeof payload.amount === "number" ? payload.amount : typeof payload.amount === "string" && payload.amount.trim() ? Number(payload.amount) : NaN;
+    const verifiedAmount = Number.isFinite(parsedWebhookAmount) && parsedWebhookAmount > 0 ? parsedWebhookAmount : void 0;
     const outcome = payload.status === "success" || payload.event === "payment.success" ? "success" : payload.status === "cancelled" || payload.event === "payment.cancelled" ? "cancelled" : payload.status === "expired" || payload.event === "payment.expired" ? "expired" : "failed";
     await withStoreMutationLock(async () => {
       await pullShopDbWithSupabase(true);
@@ -5580,7 +6103,7 @@ function createPosExpressApp() {
           {
             trxRef: payload.trx_ref,
             gateway: payload.gateway,
-            verifiedAmount: typeof payload.amount === "number" ? payload.amount : void 0
+            verifiedAmount
           }
         );
         await flushMirrorToSupabase(db, db);
@@ -5588,7 +6111,7 @@ function createPosExpressApp() {
         db = await pullPosDbWithSupabase(readDatabase());
         const prevDbSnapshot = structuredClone(db);
         const settled = settleShopOrderPaymentIdempotent({ custom, token }, outcome, db, {
-          verifiedAmount: typeof payload.amount === "number" ? payload.amount : void 0
+          verifiedAmount
         });
         if (settled.posMutated) {
           writeDatabase(db);
@@ -5598,7 +6121,10 @@ function createPosExpressApp() {
     });
     res.status(200).json({ received: true });
   });
-  app2.get("/api/pos/shop-orders", async (_req, res) => {
+  app2.get("/api/pos/shop-orders", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
     const shopDb = await pullShopDbWithSupabase(true);
     res.json({
       orders: shopDb.orders,
@@ -5607,6 +6133,9 @@ function createPosExpressApp() {
     });
   });
   app2.patch("/api/pos/shop-orders/:id/status", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(req, res, db);
+    if (!actingUser) return;
     const { id } = req.params;
     const { status } = req.body || {};
     const allowed = [
@@ -5645,6 +6174,15 @@ function createPosExpressApp() {
     res.json({ ok: true, order: result.order });
   });
   app2.get("/api/pos/resala/sent-view", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageSettings || u.canManageUsers,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0627\u0637\u0644\u0627\u0639 \u0639\u0644\u0649 \u0633\u062C\u0644 \u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0639\u0645\u0644\u0627\u0621"
+    );
+    if (!actingUser) return;
     const q = typeof req.query.q === "string" ? req.query.q : void 0;
     const filters = typeof req.query.filters === "string" ? req.query.filters : "source:message|pin";
     const page = req.query.page ? Number(req.query.page) : 1;
@@ -5661,6 +6199,15 @@ function createPosExpressApp() {
     res.json({ ok: true, ...r.data });
   });
   app2.post("/api/pos/resala/send-template", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    const actingUser = requirePosAuth(
+      req,
+      res,
+      db,
+      (u) => u.canManageSettings || u.canManageUsers,
+      "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0626\u0644 SMS \u0645\u0646 \u0627\u0644\u0645\u0646\u0638\u0648\u0645\u0629"
+    );
+    if (!actingUser) return;
     const { sms_template_id, records, test, sender, scheduled_at } = req.body || {};
     if (!sms_template_id || !Array.isArray(records) || records.length === 0) {
       res.status(422).json({ ok: false, message: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0627\u0644\u0628 \u0648\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u062A\u0644\u0645\u064A\u0646 \u0645\u0637\u0644\u0648\u0628\u0629" });

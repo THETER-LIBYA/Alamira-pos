@@ -384,6 +384,7 @@ CREATE TABLE IF NOT EXISTS public.shop_orders (
   notes TEXT,
   items JSONB NOT NULL DEFAULT '[]'::jsonb,
   subtotal NUMERIC NOT NULL DEFAULT 0,
+  delivery_fee NUMERIC NOT NULL DEFAULT 0,
   tax_amount NUMERIC NOT NULL DEFAULT 0,
   grand_total NUMERIC NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL,
@@ -399,6 +400,9 @@ CREATE TABLE IF NOT EXISTS public.shop_orders (
   PRIMARY KEY (store_id, id)
 );
 
+ALTER TABLE public.shop_orders
+  ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS public.shop_listings (
   store_id TEXT NOT NULL DEFAULT 'default-store',
   id TEXT NOT NULL,
@@ -408,11 +412,19 @@ CREATE TABLE IF NOT EXISTS public.shop_listings (
   images JSONB NOT NULL DEFAULT '[]'::jsonb,
   status TEXT NOT NULL DEFAULT 'draft',
   sort_order INTEGER NOT NULL DEFAULT 0,
+  featured BOOLEAN NOT NULL DEFAULT FALSE,
+  badge_text TEXT,
+  compare_at_price NUMERIC(14,2),
   created_at BIGINT NOT NULL DEFAULT 0,
   updated_at BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (store_id, id),
   UNIQUE (store_id, product_id)
 );
+
+ALTER TABLE public.shop_listings
+  ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS badge_text TEXT,
+  ADD COLUMN IF NOT EXISTS compare_at_price NUMERIC(14,2);
 
 CREATE TABLE IF NOT EXISTS public.shop_wallet_topups (
   store_id TEXT NOT NULL DEFAULT 'default-store',
@@ -467,8 +479,7 @@ BEGIN
     'shop_wallet_transactions',
     'shop_orders',
     'shop_listings',
-    'shop_wallet_topups',
-    'shop_otp_challenges'
+    'shop_wallet_topups'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS "allow_store_access_%I" ON public.%I', tbl, tbl);
     EXECUTE format(
@@ -477,6 +488,15 @@ BEGIN
       tbl
     );
   END LOOP;
+
+  -- Restrict OTP challenge hashes strictly to backend service_role
+  DROP POLICY IF EXISTS "allow_store_access_shop_otp_challenges" ON public.shop_otp_challenges;
+  DROP POLICY IF EXISTS "service_only_shop_otp_challenges" ON public.shop_otp_challenges;
+  CREATE POLICY "service_only_shop_otp_challenges"
+    ON public.shop_otp_challenges
+    FOR ALL
+    USING (auth.role() = 'service_role')
+    WITH CHECK (auth.role() = 'service_role');
 END $$;
 
 DO $$

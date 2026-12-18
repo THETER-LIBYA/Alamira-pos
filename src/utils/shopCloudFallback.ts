@@ -39,11 +39,16 @@ function normalizeListingRows(rows: Record<string, unknown>[]): ShopProductListi
       status: (String(r.status || 'draft') as ShopListingStatus) || 'draft',
       sortOrder: Number(r.sortOrder ?? r.sort_order ?? 0),
       featured: Boolean(r.featured),
-      badgeText: r.badgeText ? String(r.badgeText) : undefined,
-      compareAtPrice:
-        typeof r.compareAtPrice === 'number' && Number.isFinite(r.compareAtPrice) && r.compareAtPrice > 0
-          ? r.compareAtPrice
-          : undefined,
+      badgeText: r.badgeText
+        ? String(r.badgeText)
+        : r.badge_text
+        ? String(r.badge_text)
+        : undefined,
+      compareAtPrice: (() => {
+        const raw = r.compareAtPrice ?? r.compare_at_price;
+        const num = typeof raw === 'number' ? raw : Number(raw);
+        return Number.isFinite(num) && num > 0 ? num : undefined;
+      })(),
       createdAt: Number(r.createdAt ?? r.created_at ?? Date.now()),
       updatedAt: Number(r.updatedAt ?? r.updated_at ?? Date.now()),
     }))
@@ -201,8 +206,26 @@ export async function pushBrowserShopListings(
         .eq('id', deletedListingId);
       if (!delErr) ok = true;
     } else if (deduped.length > 0) {
-      const { error: upErr } = await client.from('shop_listings').upsert(
-        deduped.map((l) => ({
+      const richRows = deduped.map((l) => ({
+        store_id: storeId,
+        id: l.id,
+        product_id: l.productId,
+        description: l.description,
+        category_override: l.categoryOverride ?? '',
+        images: l.images,
+        status: l.status,
+        sort_order: l.sortOrder,
+        featured: Boolean(l.featured),
+        badge_text: l.badgeText ?? null,
+        compare_at_price: l.compareAtPrice ?? null,
+        created_at: l.createdAt,
+        updated_at: l.updatedAt,
+      }));
+      let { error: upErr } = await client
+        .from('shop_listings')
+        .upsert(richRows, { onConflict: 'store_id,product_id' });
+      if (upErr && /featured|badge_text|compare_at_price|column/i.test(upErr.message || '')) {
+        const compatRows = deduped.map((l) => ({
           store_id: storeId,
           id: l.id,
           product_id: l.productId,
@@ -213,9 +236,12 @@ export async function pushBrowserShopListings(
           sort_order: l.sortOrder,
           created_at: l.createdAt,
           updated_at: l.updatedAt,
-        })),
-        { onConflict: 'store_id,product_id' }
-      );
+        }));
+        const retry = await client
+          .from('shop_listings')
+          .upsert(compatRows, { onConflict: 'store_id,product_id' });
+        upErr = retry.error;
+      }
       if (!upErr) ok = true;
     }
   } catch {

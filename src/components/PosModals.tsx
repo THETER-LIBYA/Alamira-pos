@@ -2172,7 +2172,10 @@ export const StoreMenuModal: React.FC<{
   onChangeOwnPin?: (
     currentPin: string,
     newPin: string
-  ) => { ok: true } | { ok: false; error: string };
+  ) =>
+    | Promise<{ ok: true } | { ok: false; error: string }>
+    | { ok: true }
+    | { ok: false; error: string };
   onClose: () => void;
 }> = ({
   settings,
@@ -2320,9 +2323,9 @@ export const StoreMenuModal: React.FC<{
 
             {showPinForm && (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  const res = onChangeOwnPin(currentPin, newPin);
+                  const res = await onChangeOwnPin(currentPin, newPin);
                   if (res.ok) {
                     setCurrentPin('');
                     setNewPin('');

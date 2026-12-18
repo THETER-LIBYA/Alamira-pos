@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { formatMoney } from '../hooks/usePosStore';
 import type { AppSection, ShopOrder, ShopOrderFulfillmentStatus } from '../types/pos';
+import { posFetch } from '../utils/posAuthClient';
 
 interface OnlineOrdersPanelProps {
   onBackToSales: () => void;
@@ -65,7 +66,7 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
     try {
-      const ordersRes = await fetch('/api/pos/shop-orders');
+      const ordersRes = await posFetch('/api/pos/shop-orders');
       if (ordersRes.ok) {
         const data = (await ordersRes.json()) as {
           orders?: ShopOrder[];
@@ -93,7 +94,7 @@ export const OnlineOrdersPanel: React.FC<OnlineOrdersPanelProps> = ({
     setUpdatingOrderId(orderId);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/pos/shop-orders/${encodeURIComponent(orderId)}/status`, {
+      const res = await posFetch(`/api/pos/shop-orders/${encodeURIComponent(orderId)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus }),

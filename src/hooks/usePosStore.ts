@@ -59,6 +59,12 @@ import {
   syncSettingsWithActiveUser,
 } from '../utils/posEngine';
 import type { User } from '@supabase/supabase-js';
+import {
+  getPosAuthToken,
+  onPosUnauthorized,
+  posFetch,
+  setPosAuthToken,
+} from '../utils/posAuthClient';
 import { playAlertChime, sendBrowserNotification } from '../utils/pwaNotifications';
 import { getSupabaseClient, isSupabaseConfigured } from '../utils/supabaseClient';
 import {
@@ -163,6 +169,8 @@ export function usePosStore() {
   const lastNotifIdRef = useRef<string | null>(state.notifications[0]?.id ?? null);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
+  const isSessionUnlockedRef = useRef(isSessionUnlocked);
+  isSessionUnlockedRef.current = isSessionUnlocked;
   const prevSyncedStateRef = useRef<PersistedState | null>(null);
   const skipNextSyncRef = useRef(false);
 
@@ -176,6 +184,13 @@ export function usePosStore() {
     },
     []
   );
+
+  // Lock screen cleanly if server returns 401 (expired/revoked session token)
+  useEffect(() => {
+    return onPosUnauthorized(() => {
+      setIsSessionUnlocked(false);
+    });
+  }, []);
 
   // Track Supabase Auth session when configured
   useEffect(() => {
@@ -192,7 +207,7 @@ export function usePosStore() {
     };
   }, []);
 
-  // Hydrate on mount: Supabase (if configured) -> else local Express backend (/api/pos/state)
+  // Hydrate on mount: Supabase (if configured) -> else authenticated /api/pos/state or /api/pos/auth/bootstrap
   useEffect(() => {
     let active = true;
 
@@ -209,11 +224,13 @@ export function usePosStore() {
           setLastSyncedAt(Date.now());
           setCloudStatus('connected');
           setCloudError(null);
-          fetch('/api/pos/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(remoteState),
-          }).catch(() => {});
+          if (getPosAuthToken()) {
+            posFetch('/api/pos/state', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(remoteState),
+            }).catch(() => {});
+          }
         })
         .catch((err) => {
           if (!active) return;
@@ -246,11 +263,13 @@ export function usePosStore() {
           });
           setLastSyncedAt(Date.now());
           setCloudStatus('connected');
-          fetch('/api/pos/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(remoteState),
-          }).catch(() => {});
+          if (getPosAuthToken()) {
+            posFetch('/api/pos/state', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(remoteState),
+            }).catch(() => {});
+          }
         },
         () => latestStateRef.current
       );
@@ -261,23 +280,66 @@ export function usePosStore() {
       };
     }
 
-    fetch('/api/pos/state')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((serverData: Partial<PersistedState> | null) => {
-        if (!active || !serverData || !Array.isArray(serverData.products)) return;
-        const nextTopId = serverData.notifications?.[0]?.id ?? null;
-        lastNotifIdRef.current = nextTopId;
-        setState((prev) => hydratePersistedState(prev, serverData));
-        setLastSyncedAt(Date.now());
-      })
-      .catch(() => {
-        // Offline / preview fallback gracefully keeps localStorage state
-      })
-      .finally(() => {
+    const existingToken = getPosAuthToken();
+    const bootstrapFallback = () =>
+      fetch('/api/pos/auth/bootstrap', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            boot: {
+              ok?: boolean;
+              users?: StoreUser[];
+              settings?: Partial<CashierSettings>;
+            } | null
+          ) => {
+            if (!active || !boot?.ok || !Array.isArray(boot.users)) return;
+            skipNextSyncRef.current = true;
+            setState((prev) =>
+              hydratePersistedState(prev, {
+                users: boot.users,
+                settings: {
+                  ...prev.settings,
+                  ...(boot.settings ?? {}),
+                },
+              })
+            );
+          }
+        )
+        .catch(() => {});
+
+    if (existingToken) {
+      posFetch('/api/pos/state', { skipUnauthorizedNotify: true })
+        .then(async (res) => {
+          if (res.status === 401) {
+            setPosAuthToken(null);
+            await bootstrapFallback();
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then((serverData: Partial<PersistedState> | null) => {
+          if (!active || !serverData || !Array.isArray(serverData.products)) return;
+          const nextTopId = serverData.notifications?.[0]?.id ?? null;
+          lastNotifIdRef.current = nextTopId;
+          skipNextSyncRef.current = true;
+          setState((prev) => hydratePersistedState(prev, serverData));
+          setLastSyncedAt(Date.now());
+        })
+        .catch(() => {
+          // Offline / preview fallback gracefully keeps localStorage state
+        })
+        .finally(() => {
+          if (active) {
+            hydratedFromServerRef.current = true;
+          }
+        });
+    } else {
+      bootstrapFallback().finally(() => {
         if (active) {
           hydratedFromServerRef.current = true;
         }
       });
+    }
 
     return () => {
       active = false;
@@ -299,6 +361,8 @@ export function usePosStore() {
       return;
     }
 
+    if (!isSessionUnlockedRef.current && !getPosAuthToken()) return;
+
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current);
     }
@@ -319,7 +383,7 @@ export function usePosStore() {
             setLastSyncedAt(Date.now());
             setCloudStatus('connected');
             setCloudError(null);
-            fetch('/api/pos/state', {
+            posFetch('/api/pos/state', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(state),
@@ -333,7 +397,7 @@ export function usePosStore() {
         return;
       }
 
-      fetch('/api/pos/state', {
+      posFetch('/api/pos/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state),
@@ -362,6 +426,7 @@ export function usePosStore() {
   useEffect(() => {
     const handleOnline = () => {
       if (!pendingOfflineSync) return;
+      if (!isSessionUnlockedRef.current && !getPosAuthToken()) return;
 
       if (isSupabaseConfigured) {
         setCloudStatus('syncing');
@@ -381,7 +446,7 @@ export function usePosStore() {
         return;
       }
 
-      fetch('/api/pos/state', {
+      posFetch('/api/pos/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(latestStateRef.current),
@@ -1081,7 +1146,7 @@ export function usePosStore() {
             setCloudError(err instanceof Error ? err.message : 'فشل مزامنة النسخة الاحتياطية');
           });
       } else {
-        fetch('/api/pos/state', {
+        posFetch('/api/pos/state', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(res.nextState),
@@ -1157,13 +1222,68 @@ export function usePosStore() {
   );
 
   const loginWithPin = useCallback(
-    (userId: string, pin: string): { ok: true } | { ok: false; error: string } => {
-      const res = engineVerifyPinAndLogin(latestStateRef.current, userId, pin);
-      if (!res.ok) return { ok: false, error: res.error };
-      setState(res.nextState);
-      setIsSessionUnlocked(true);
-      showToast(`مرحباً ${res.user.name} (${res.user.role})`, 'success');
-      return { ok: true };
+    async (
+      userId: string,
+      pin: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await fetch('/api/pos/auth/login', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'AlamiraPos',
+          },
+          body: JSON.stringify({ userId, pin }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          sessionToken?: string;
+          user?: StoreUser;
+          state?: Partial<PersistedState>;
+          error?: string;
+        } | null;
+
+        if (!res.ok || !data?.ok || !data.sessionToken) {
+          return {
+            ok: false,
+            error: data?.error || 'رمز الدخول غير صحيح، حاول مرة أخرى',
+          };
+        }
+
+        setPosAuthToken(data.sessionToken);
+        skipNextSyncRef.current = true;
+        if (data.state && Array.isArray(data.state.products)) {
+          setState((prev) => hydratePersistedState(prev, data.state!));
+          setLastSyncedAt(Date.now());
+        } else if (data.user) {
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) => ({
+              ...normalizeUserPermissions(u),
+              active: u.id === data.user!.id,
+            })),
+            settings: syncSettingsWithActiveUser(prev.settings, data.user!),
+          }));
+        }
+        setIsSessionUnlocked(true);
+        const displayName = data.user?.name || 'المستخدم';
+        const displayRole = data.user?.role || '';
+        showToast(displayRole ? `مرحباً ${displayName} (${displayRole})` : `مرحباً ${displayName}`, 'success');
+        return { ok: true };
+      } catch {
+        // Offline-only fallback when server is unreachable and local cached user retains PIN
+        const target = latestStateRef.current.users.find((u) => u.id === userId);
+        if (target && target.pin && target.pin.trim()) {
+          const offlineRes = engineVerifyPinAndLogin(latestStateRef.current, userId, pin);
+          if (!offlineRes.ok) return { ok: false, error: offlineRes.error };
+          setState(offlineRes.nextState);
+          setIsSessionUnlocked(true);
+          showToast(`مرحباً ${offlineRes.user.name} (وضع عدم الاتصال)`, 'success');
+          return { ok: true };
+        }
+        return { ok: false, error: 'تعذر الاتصال بالخادم للتحقق من رمز الدخول' };
+      }
     },
     [showToast]
   );
@@ -1171,6 +1291,12 @@ export function usePosStore() {
   const logoutSession = useCallback(
     (reason?: string) => {
       setIsSessionUnlocked(false);
+      setPosAuthToken(null);
+      fetch('/api/pos/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'AlamiraPos' },
+      }).catch(() => {});
       showToast(reason || 'تم قفل الشاشة وتسجيل الخروج بنجاح', 'info');
     },
     [showToast]
@@ -1189,22 +1315,49 @@ export function usePosStore() {
       notifications: [notif, ...prev.notifications].slice(0, 80),
     }));
     setIsSessionUnlocked(false);
+    setPosAuthToken(null);
+    fetch('/api/pos/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'AlamiraPos' },
+    }).catch(() => {});
     showToast(`تم إنهاء وردية ${activeUserName} وتسجيل الخروج`, 'success');
   }, [showToast]);
 
   const changeOwnPin = useCallback(
-    (currentPin: string, newPin: string): { ok: true } | { ok: false; error: string } => {
-      const currentState = latestStateRef.current;
-      const activeUser = currentState.users.find((u) => u.active) ?? currentState.users[0];
-      if (!activeUser) return { ok: false, error: 'لا يوجد حساب نشط حالياً' };
-      const res = engineChangeUserPin(currentState, activeUser.id, currentPin, newPin);
-      if (!res.ok) {
-        showToast(res.error, 'error');
-        return { ok: false, error: res.error };
+    async (
+      currentPin: string,
+      newPin: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await posFetch('/api/pos/auth/change-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPin, newPin }),
+        });
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!res.ok || !data?.ok) {
+          const msg = data?.error || 'تعذر تغيير رمز الدخول السري';
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
+        }
+        showToast('تم تغيير رمز الدخول السري بنجاح', 'success');
+        return { ok: true };
+      } catch {
+        const currentState = latestStateRef.current;
+        const activeUser = currentState.users.find((u) => u.active) ?? currentState.users[0];
+        if (!activeUser || !activeUser.pin) {
+          return { ok: false, error: 'تعذر الاتصال بالخادم لتغيير رمز الدخول' };
+        }
+        const res = engineChangeUserPin(currentState, activeUser.id, currentPin, newPin);
+        if (!res.ok) {
+          showToast(res.error, 'error');
+          return { ok: false, error: res.error };
+        }
+        setState(res.nextState);
+        showToast('تم تغيير رمز الدخول السري بنجاح', 'success');
+        return { ok: true };
       }
-      setState(res.nextState);
-      showToast('تم تغيير رمز الدخول السري بنجاح', 'success');
-      return { ok: true };
     },
     [showToast]
   );
@@ -1384,17 +1537,20 @@ export function usePosStore() {
             return merged;
           });
           setLastSyncedAt(Date.now());
-          fetch('/api/pos/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(remoteState),
-          }).catch(() => {});
+          if (getPosAuthToken()) {
+            posFetch('/api/pos/state', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(remoteState),
+            }).catch(() => {});
+          }
         })
         .catch(() => {});
       return;
     }
+    if (!getPosAuthToken()) return;
     try {
-      const res = await fetch('/api/pos/state');
+      const res = await posFetch('/api/pos/state');
       if (!res.ok) return;
       const serverData = (await res.json()) as Partial<PersistedState> | null;
       if (!serverData || !Array.isArray(serverData.products)) return;
@@ -1512,7 +1668,7 @@ export function usePosStore() {
             setCloudError(err instanceof Error ? err.message : 'تعذر مزامنة التنظيف مع السحابة');
           });
       } else {
-        fetch('/api/pos/state', {
+        posFetch('/api/pos/state', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(clean),
@@ -1551,7 +1707,7 @@ export function usePosStore() {
         })
         .catch(() => {});
     } else {
-      fetch('/api/pos/reset', { method: 'POST' }).catch(() => {});
+      posFetch('/api/pos/reset', { method: 'POST' }).catch(() => {});
     }
     showToast('تمت إعادة تعيين النظام إلى البيانات الافتراضية', 'info');
   }, [showToast]);

@@ -38,6 +38,7 @@ import type {
   ShopStorefrontConfig,
   ShopThemePresetId,
 } from '../types/pos';
+import { posFetch } from '../utils/posAuthClient';
 import {
   createDefaultStorefrontConfig,
   DEFAULT_LIBYAN_CITIES,
@@ -76,7 +77,7 @@ async function uploadStorefrontAsset(file: File, tag: string): Promise<string | 
   if (!file.type.startsWith('image/')) return null;
   const dataUrl = await readFileAsDataUrl(file);
   try {
-    const res = await fetch('/api/pos/shop-images', {
+    const res = await posFetch('/api/pos/shop-images', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -417,7 +418,7 @@ export const ShopSettingsCustomizer: React.FC<ShopSettingsCustomizerProps> = ({
                   <input
                     ref={logoFileRef}
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={(e) => void handleUploadLogo(e.target.files)}
                     className="hidden"
                   />

@@ -102,9 +102,17 @@ export interface WalletTopupRecord {
   paidAt?: number;
 }
 
+export interface OtpStatelessFailureRecord {
+  count: number;
+  lockedUntil: number;
+  updatedAt: number;
+}
+
 export interface ShopDatabaseState {
   customers: ShopCustomerProfile[];
   otpChallenges: Record<string, OtpChallengeRecord>;
+  usedOtpJtis?: Record<string, number>;
+  otpStatelessFailures?: Record<string, OtpStatelessFailureRecord>;
   walletTopups: WalletTopupRecord[];
   walletTransactions: WalletTransaction[];
   orders: ShopOrder[];
@@ -154,6 +162,8 @@ function createEmptyShopDb(): ShopDatabaseState {
   return {
     customers: [],
     otpChallenges: {},
+    usedOtpJtis: {},
+    otpStatelessFailures: {},
     walletTopups: [],
     walletTransactions: [],
     orders: [],
@@ -182,6 +192,14 @@ export function readShopDb(): ShopDatabaseState {
         otpChallenges:
           parsed.otpChallenges && typeof parsed.otpChallenges === 'object'
             ? parsed.otpChallenges
+            : {},
+        usedOtpJtis:
+          parsed.usedOtpJtis && typeof parsed.usedOtpJtis === 'object'
+            ? parsed.usedOtpJtis
+            : {},
+        otpStatelessFailures:
+          parsed.otpStatelessFailures && typeof parsed.otpStatelessFailures === 'object'
+            ? parsed.otpStatelessFailures
             : {},
         walletTopups: Array.isArray(parsed.walletTopups) ? parsed.walletTopups : [],
         walletTransactions: Array.isArray(parsed.walletTransactions)
@@ -502,6 +520,9 @@ export function searchPosProductsForShop(
     });
 }
 
+const SAFE_RASTER_DATA_URI_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
 function sanitizeImageList(images: unknown): string[] {
   if (!Array.isArray(images)) return [];
   const cleaned: string[] = [];
@@ -513,7 +534,7 @@ function sanitizeImageList(images: unknown): string[] {
       trimmed.startsWith('https://') ||
       trimmed.startsWith('http://') ||
       trimmed.startsWith('/') ||
-      trimmed.startsWith('data:image/')
+      SAFE_RASTER_DATA_URI_RE.test(trimmed)
     ) {
       if (!cleaned.includes(trimmed)) {
         cleaned.push(trimmed);
@@ -920,24 +941,38 @@ export function saveOtpChallenge(phone218: string, pin: string, resalaPinId?: st
   return record;
 }
 
+export type OtpVerifyFailureReason = 'not_found' | 'expired' | 'max_attempts' | 'wrong_code';
+
 export function verifyOtpChallenge(
   phone218: string,
   candidatePin: string
-): { ok: true } | { ok: false; error: string } {
+): { ok: true } | { ok: false; reason: OtpVerifyFailureReason; error: string } {
   const shopDb = readShopDb();
   const rec = shopDb.otpChallenges[phone218];
   if (!rec) {
-    return { ok: false, error: 'لم يتم إرسال رمز تحقق لهذا الرقم، اطلب رمزاً جديداً' };
+    return {
+      ok: false,
+      reason: 'not_found',
+      error: 'لم يتم إرسال رمز تحقق لهذا الرقم، اطلب رمزاً جديداً',
+    };
   }
   if (Date.now() > rec.expiresAt) {
     delete shopDb.otpChallenges[phone218];
     writeShopDb(shopDb);
-    return { ok: false, error: 'انتهت صلاحية رمز التحقق، يرجى طلب رمز جديد' };
+    return {
+      ok: false,
+      reason: 'expired',
+      error: 'انتهت صلاحية رمز التحقق، يرجى طلب رمز جديد',
+    };
   }
   if (rec.attempts >= 5) {
     delete shopDb.otpChallenges[phone218];
     writeShopDb(shopDb);
-    return { ok: false, error: 'تم استنفاد محاولات التحقق المسموحة، اطلب رمزاً جديداً' };
+    return {
+      ok: false,
+      reason: 'max_attempts',
+      error: 'تم استنفاد محاولات التحقق المسموحة، اطلب رمزاً جديداً',
+    };
   }
 
   const candidateHash = hashPinWithSalt(candidatePin, rec.salt);
@@ -949,10 +984,17 @@ export function verifyOtpChallenge(
     rec.attempts += 1;
     shopDb.otpChallenges[phone218] = rec;
     writeShopDb(shopDb);
-    return { ok: false, error: 'رمز التحقق غير صحيح، تأكد من الرسالة وحاول مرة أخرى' };
+    return {
+      ok: false,
+      reason: 'wrong_code',
+      error: 'رمز التحقق غير صحيح، تأكد من الرسالة وحاول مرة أخرى',
+    };
   }
 
   delete shopDb.otpChallenges[phone218];
+  if (shopDb.otpStatelessFailures?.[phone218]) {
+    delete shopDb.otpStatelessFailures[phone218];
+  }
   writeShopDb(shopDb);
   return { ok: true };
 }
@@ -960,6 +1002,7 @@ export function verifyOtpChallenge(
 export function createSignedOtpChallengeToken(phone218: string, pin: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const payload = {
+    jti: crypto.randomBytes(12).toString('hex'),
     phone: phone218,
     salt,
     pinHash: hashPinWithSalt(pin, salt),
@@ -997,6 +1040,7 @@ export function verifySignedOtpChallengeToken(
   }
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      jti?: string;
       phone?: string;
       salt?: string;
       pinHash?: string;
@@ -1005,15 +1049,64 @@ export function verifySignedOtpChallengeToken(
     if (!parsed.phone || parsed.phone !== phone218 || !parsed.salt || !parsed.pinHash) {
       return { ok: false, error: 'رقم الهاتف لا يطابق طلب رمز التحقق' };
     }
-    if (!parsed.expiresAt || Date.now() > parsed.expiresAt) {
+    const now = Date.now();
+    if (!parsed.expiresAt || now > parsed.expiresAt) {
       return { ok: false, error: 'انتهت صلاحية رمز التحقق، يرجى طلب رمز جديد' };
     }
+
+    const shopDb = readShopDb();
+    const usedJtis = shopDb.usedOtpJtis || {};
+    const failures = shopDb.otpStatelessFailures || {};
+
+    // Prune expired JTIs and stale failure records
+    for (const [k, exp] of Object.entries(usedJtis)) {
+      if (typeof exp !== 'number' || exp < now) {
+        delete usedJtis[k];
+      }
+    }
+    for (const [k, rec] of Object.entries(failures)) {
+      if (!rec || (now - rec.updatedAt > 10 * 60 * 1000 && now > rec.lockedUntil)) {
+        delete failures[k];
+      }
+    }
+
+    if (parsed.jti && usedJtis[parsed.jti]) {
+      return { ok: false, error: 'تم استخدام رمز التحقق مسبقاً، يرجى طلب رمز جديد' };
+    }
+
+    const failRec = failures[phone218];
+    if (failRec && now < failRec.lockedUntil) {
+      return { ok: false, error: 'تم استنفاد محاولات التحقق المسموحة، اطلب رمزاً جديداً' };
+    }
+
     const candidateHash = hashPinWithSalt(candidatePin, parsed.salt);
     const a = Buffer.from(candidateHash, 'utf8');
     const b = Buffer.from(parsed.pinHash, 'utf8');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      const prevCount =
+        failRec && now - failRec.updatedAt <= 5 * 60 * 1000 ? failRec.count : 0;
+      const nextCount = prevCount + 1;
+      failures[phone218] = {
+        count: nextCount,
+        lockedUntil: nextCount >= 5 ? now + 5 * 60 * 1000 : 0,
+        updatedAt: now,
+      };
+      shopDb.usedOtpJtis = usedJtis;
+      shopDb.otpStatelessFailures = failures;
+      writeShopDb(shopDb);
+      if (nextCount >= 5) {
+        return { ok: false, error: 'تم استنفاد محاولات التحقق المسموحة، اطلب رمزاً جديداً' };
+      }
       return { ok: false, error: 'رمز التحقق غير صحيح، تأكد من الرسالة وحاول مرة أخرى' };
     }
+
+    if (parsed.jti) {
+      usedJtis[parsed.jti] = parsed.expiresAt;
+    }
+    delete failures[phone218];
+    shopDb.usedOtpJtis = usedJtis;
+    shopDb.otpStatelessFailures = failures;
+    writeShopDb(shopDb);
     return { ok: true };
   } catch {
     return { ok: false, error: 'تعذر التحقق من الرمز، اطلب رمزاً جديداً' };
@@ -1059,6 +1152,57 @@ export function verifyShopSessionToken(token: string | undefined): string | null
       return null;
     }
     return parsed.cid;
+  } catch {
+    return null;
+  }
+}
+
+export function createPosSessionToken(userId: string): string {
+  const payload = {
+    uid: userId,
+    scope: 'pos',
+    exp: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
+    nonce: crypto.randomBytes(8).toString('hex'),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`pos:${encoded}`)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyPosSessionToken(token: string | undefined): string | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`pos:${encoded}`)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      uid?: string;
+      scope?: string;
+      exp?: number;
+    };
+    if (
+      parsed.scope !== 'pos' ||
+      !parsed.uid ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp
+    ) {
+      return null;
+    }
+    return parsed.uid;
   } catch {
     return null;
   }
