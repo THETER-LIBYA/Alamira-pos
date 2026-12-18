@@ -3464,6 +3464,71 @@ async function analyzeProductBoxWithGemini(input) {
   }
 }
 
+// src/utils/domainRouting.ts
+function normalizeHostname(rawHost) {
+  return (rawHost || "").trim().toLowerCase().split(",")[0].trim().split(":")[0].replace(/\.$/, "");
+}
+function readEnvSetting(viteKey, nodeKey) {
+  try {
+    const metaEnv = import.meta?.env;
+    if (metaEnv && typeof metaEnv[viteKey] === "string" && metaEnv[viteKey]) {
+      return String(metaEnv[viteKey]);
+    }
+  } catch {
+  }
+  if (typeof process !== "undefined" && process.env) {
+    const val = process.env[nodeKey] || process.env[viteKey];
+    if (typeof val === "string" && val) return val;
+  }
+  return "";
+}
+function parseHostList(raw) {
+  const out = /* @__PURE__ */ new Set();
+  for (const part of raw.split(",")) {
+    const normalized = normalizeHostname(part);
+    if (normalized) {
+      out.add(normalized);
+      if (normalized.startsWith("www.")) {
+        out.add(normalized.slice(4));
+      } else if (normalized.split(".").length === 2) {
+        out.add(`www.${normalized}`);
+      }
+    }
+  }
+  return out;
+}
+function resolveDomainMode(hostname) {
+  const clean = normalizeHostname(hostname);
+  if (!clean) return "path";
+  const explicitShop = parseHostList(readEnvSetting("VITE_SHOP_DOMAINS", "SHOP_DOMAINS"));
+  if (explicitShop.has(clean)) return "shop";
+  const explicitPos = parseHostList(readEnvSetting("VITE_POS_DOMAINS", "POS_DOMAINS"));
+  if (explicitPos.has(clean)) return "pos";
+  if (clean === "localhost" || clean === "127.0.0.1" || clean.endsWith(".run.app") || clean.endsWith(".vercel.app")) {
+    return "path";
+  }
+  if (clean.startsWith("shop.") || clean.startsWith("store.")) {
+    return "shop";
+  }
+  if (clean.startsWith("pos.") || clean.startsWith("admin.") || clean.startsWith("erp.") || clean.startsWith("cashier.") || clean.startsWith("system.")) {
+    return "pos";
+  }
+  const fallbackDefault = readEnvSetting(
+    "VITE_CUSTOM_DOMAIN_DEFAULT",
+    "CUSTOM_DOMAIN_DEFAULT"
+  ).trim().toLowerCase();
+  if (fallbackDefault === "path") {
+    return "path";
+  }
+  return "shop";
+}
+function isShopOnlyHost(hostname) {
+  return resolveDomainMode(hostname) === "shop";
+}
+function getShopBasePath(hostname) {
+  return isShopOnlyHost(hostname) ? "/" : "/shop";
+}
+
 // src/server/apiApp.ts
 var IS_SERVERLESS2 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 var DATA_DIR2 = IS_SERVERLESS2 ? path2.join("/tmp", "alamira-data") : path2.resolve(process.cwd(), "data");
@@ -4018,13 +4083,23 @@ function parseCookies(cookieHeader) {
   return out;
 }
 function getRequestOrigin(req) {
+  const proto = req.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || req.protocol || "http";
+  const rawHost = req.headers["x-forwarded-host"]?.split(",")[0]?.trim() || req.get("host") || "";
+  const hostname = normalizeHostname(rawHost);
+  if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
+    return `${proto}://${rawHost}`;
+  }
   const configured = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  const proto = req.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || req.protocol || "http";
-  const host = req.headers["x-forwarded-host"]?.split(",")[0]?.trim() || req.get("host") || "localhost:3000";
-  return `${proto}://${host}`;
+  return `${proto}://${rawHost || "localhost:3000"}`;
+}
+function getShopReturnBase(req) {
+  const origin = getRequestOrigin(req);
+  const rawHost = req.headers["x-forwarded-host"]?.split(",")[0]?.trim() || req.get("host") || "";
+  const basePath = getShopBasePath(rawHost);
+  return basePath === "/" ? origin : `${origin}/shop`;
 }
 function appendCookie(req, res, name, value, maxAgeSec) {
   const proto = req.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || req.protocol;
@@ -4658,12 +4733,12 @@ function createPosExpressApp() {
       res.status(401).json({ ok: false, message: "\u0627\u0644\u062C\u0644\u0633\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
       return;
     }
-    const origin = getRequestOrigin(req);
+    const shopReturnBase = getShopReturnBase(req);
     const paymentRes = await createMyPayPayment({
       amount: prep.pending.amount,
       custom: prep.pending.custom,
-      returnUrl: `${origin}/shop?payment=success&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
-      cancelUrl: `${origin}/shop?payment=cancel&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      returnUrl: `${shopReturnBase}?payment=success&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      cancelUrl: `${shopReturnBase}?payment=cancel&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
       fullName: prep.customer.fullName,
       phone: `0${prep.customer.phone.slice(3)}`,
       paymentGateway: chosenGateway
@@ -4822,14 +4897,14 @@ function createPosExpressApp() {
       return;
     }
     if (paymentMethod === "mypay") {
-      const origin = getRequestOrigin(req);
+      const shopReturnBase = getShopReturnBase(req);
       const mypayRes = await createMyPayPayment({
         amount: orderPlacement.order.grandTotal,
         custom: orderPlacement.order.mypayCustom || orderPlacement.order.id,
-        returnUrl: `${origin}/shop?payment=success&kind=order&custom=${encodeURIComponent(
+        returnUrl: `${shopReturnBase}?payment=success&kind=order&custom=${encodeURIComponent(
           orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
-        cancelUrl: `${origin}/shop?payment=cancel&kind=order&custom=${encodeURIComponent(
+        cancelUrl: `${shopReturnBase}?payment=cancel&kind=order&custom=${encodeURIComponent(
           orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
         fullName: orderPlacement.order.customerName,

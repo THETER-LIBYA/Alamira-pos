@@ -37,6 +37,7 @@ import { useKeyboardAware } from './hooks/useKeyboardAware';
 import { canAccessSection, usePosStore } from './hooks/usePosStore';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { AppSection, Invoice, InvoiceItem, NavTab, Product } from './types/pos';
+import { isShopOnlyHost } from './utils/domainRouting';
 
 type ActiveModal =
   | null
@@ -77,16 +78,20 @@ export default function App() {
     }
   };
 
+  const shopOnlyDomain =
+    typeof window !== 'undefined' ? isShopOnlyHost(window.location.hostname) : false;
+  const isShopRoute = shopOnlyDomain || pathname === '/shop' || pathname.startsWith('/shop/');
+
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (pathname === '/shop' || pathname.startsWith('/shop/')) {
+    if (isShopRoute) {
       document.title = 'الأميرة للهاتف النقال | المتجر الإلكتروني';
     } else {
       document.title = 'الأميرة للهاتف النقال | نظام نقاط البيع وإدارة الأعمال';
     }
-  }, [pathname]);
+  }, [isShopRoute]);
 
-  if (pathname === '/shop' || pathname.startsWith('/shop/')) {
+  if (isShopRoute) {
     return <ShopStorefront />;
   }
 

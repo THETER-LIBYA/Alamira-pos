@@ -97,6 +97,56 @@
   background: linear-gradient(135deg, #2B2A63 0%, #1C1A46 100%);
 }
 
+/* Al-Amira Premium Storefront Theme Tokens */
+.shop-emerald-atmos {
+  background:
+    radial-gradient(ellipse 85% 65% at 85% 5%, rgba(16, 138, 82, 0.42) 0%, transparent 60%),
+    radial-gradient(ellipse 70% 55% at 15% 18%, rgba(214, 182, 109, 0.16) 0%, transparent 58%),
+    linear-gradient(180deg, #001B11 0%, #002E1D 48%, #003D26 82%, #F5F7F8 100%);
+}
+
+.shop-hero-surface {
+  background:
+    radial-gradient(circle at 26% 52%, rgba(214, 182, 109, 0.34) 0%, rgba(8, 122, 67, 0.25) 36%, transparent 64%),
+    radial-gradient(ellipse 90% 80% at 80% 25%, rgba(11, 120, 68, 0.45) 0%, transparent 60%),
+    linear-gradient(135deg, #001D12 0%, #003823 48%, #002A1B 100%);
+}
+
+.shop-promo-surface {
+  background:
+    radial-gradient(circle at 22% 50%, rgba(214, 182, 109, 0.28) 0%, transparent 55%),
+    radial-gradient(ellipse 75% 90% at 78% 15%, rgba(16, 140, 82, 0.48) 0%, transparent 62%),
+    linear-gradient(118deg, #002215 0%, #003D26 52%, #055E3A 100%);
+}
+
+.shop-dock-surface {
+  background: linear-gradient(180deg, #06442C 0%, #012517 100%);
+  box-shadow:
+    0 14px 36px -6px rgba(0, 28, 18, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.shop-dock-orb {
+  background: radial-gradient(circle at 35% 25%, #23BA68 0%, #087A43 58%, #013F24 100%);
+  box-shadow:
+    0 0 22px rgba(22, 179, 98, 0.55),
+    0 6px 16px rgba(0, 34, 21, 0.45),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.45);
+}
+
+.shop-gold-pill {
+  background: linear-gradient(180deg, #EAD196 0%, #D6B66D 55%, #BC9648 100%);
+  box-shadow:
+    0 6px 16px -3px rgba(214, 182, 109, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.shop-card-elevation {
+  box-shadow:
+    0 2px 6px rgba(16, 24, 32, 0.03),
+    0 10px 24px -8px rgba(0, 42, 27, 0.08);
+}
+
 /* Custom subtle scrollbar */
 .pos-scroll {
   -webkit-overflow-scrolling: touch;

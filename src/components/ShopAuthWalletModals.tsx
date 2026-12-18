@@ -52,10 +52,10 @@ const LIBYAN_CITIES = [
 
 const ORDER_STATUS_META: Record<ShopOrderFulfillmentStatus, { label: string; cls: string }> = {
   awaiting_payment: { label: 'بانتظار الدفع', cls: 'bg-[#FFF5E8] text-[#B45309] border-[#FDE1B6]' },
-  pending: { label: 'تم استلام الطلب', cls: 'bg-[#EEF2FF] text-[#3155F5] border-[#D5DCFF]' },
-  preparing: { label: 'قيد التجهيز', cls: 'bg-[#F3E8FF] text-[#633BFA] border-[#DCD4FF]' },
+  pending: { label: 'تم استلام الطلب', cls: 'bg-[#EDF5F1] text-[#003D26] border-[#C5DED1]' },
+  preparing: { label: 'قيد التجهيز', cls: 'bg-[#FAF5E8] text-[#9A7421] border-[#E8D5A7]' },
   shipped: { label: 'في الطريق للتوصيل', cls: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]' },
-  delivered: { label: 'تم التسليم', cls: 'bg-[#E9F7EE] text-[#159447] border-[#BDE5CC]' },
+  delivered: { label: 'تم التسليم', cls: 'bg-[#E9F7EE] text-[#087A43] border-[#BDE5CC]' },
   cancelled: { label: 'ملغي', cls: 'bg-[#FFF5F5] text-[#D92D20] border-[#F7C6C6]' },
 };
 
@@ -197,17 +197,17 @@ export const ShopAuthModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#001D12]/60 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl overflow-hidden"
+        className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6ECE9] shadow-2xl overflow-hidden"
       >
-        <div className="bg-gradient-to-l from-[#072B15] to-[#0D5C2E] px-5 pt-4 pb-5 text-white">
+        <div className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-white p-1 shrink-0">
+              <div className="h-10 w-10 rounded-full bg-white p-1 shrink-0 ring-2 ring-[#D6B66D]/50">
                 <img
                   src="/logo.png"
                   alt="الأميرة للهاتف النقال"
@@ -219,8 +219,8 @@ export const ShopAuthModal: React.FC<{
                 <h3 className="text-[15.5px] font-extrabold tracking-tight">
                   متجر الأميرة للهاتف النقال
                 </h3>
-                <p className="text-[11.5px] text-white/70 flex items-center gap-1.5 mt-0.5">
-                  <MessageSquare className="h-3.5 w-3.5 text-[#34D399]" />
+                <p className="text-[11.5px] text-white/75 flex items-center gap-1.5 mt-0.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-[#D6B66D]" />
                   <span>التسجيل والدخول الآمن عبر رسالة نصية SMS</span>
                 </p>
               </div>
@@ -238,7 +238,7 @@ export const ShopAuthModal: React.FC<{
 
         <div className="p-5 flex flex-col gap-3.5">
           {step === 'phone' && (
-            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F4F6FA] p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F5F7F8] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -247,8 +247,8 @@ export const ShopAuthModal: React.FC<{
                 }}
                 className={`h-9 rounded-xl text-[12.5px] font-bold transition-all ${
                   mode === 'login'
-                    ? 'bg-white text-[#159447] shadow-xs'
-                    : 'text-[#64748B]'
+                    ? 'bg-white text-[#003D26] shadow-xs'
+                    : 'text-[#858B91]'
                 }`}
               >
                 تسجيل الدخول
@@ -261,8 +261,8 @@ export const ShopAuthModal: React.FC<{
                 }}
                 className={`h-9 rounded-xl text-[12.5px] font-bold transition-all ${
                   mode === 'register'
-                    ? 'bg-white text-[#159447] shadow-xs'
-                    : 'text-[#64748B]'
+                    ? 'bg-white text-[#003D26] shadow-xs'
+                    : 'text-[#858B91]'
                 }`}
               >
                 إنشاء حساب جديد
@@ -339,9 +339,9 @@ export const ShopAuthModal: React.FC<{
               <button
                 type="submit"
                 disabled={loading}
-                className="h-11 rounded-xl bg-[#159447] hover:bg-[#12803C] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition-colors"
+                className="h-11 rounded-full bg-gradient-to-b from-[#075D3A] to-[#003D26] hover:from-[#087A43] hover:to-[#004A2E] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition-all"
               >
-                <MessageSquare className="h-4 w-4" />
+                <MessageSquare className="h-4 w-4 text-[#D6B66D]" />
                 <span>{loading ? 'جاري إرسال رمز التحقق...' : 'إرسال رمز التحقق SMS'}</span>
               </button>
             </form>
@@ -413,9 +413,9 @@ export const ShopAuthModal: React.FC<{
               <button
                 type="submit"
                 disabled={loading || otpCode.length < 4}
-                className="h-11 rounded-xl bg-[#159447] hover:bg-[#12803C] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60"
+                className="h-11 rounded-full bg-gradient-to-b from-[#075D3A] to-[#003D26] hover:from-[#087A43] hover:to-[#004A2E] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60 transition-all"
               >
-                <ShieldCheck className="h-4 w-4" />
+                <ShieldCheck className="h-4 w-4 text-[#D6B66D]" />
                 <span>{loading ? 'جاري التحقق...' : 'تأكيد الدخول للمتجر'}</span>
               </button>
 
@@ -510,20 +510,20 @@ export const ShopWalletModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#001D12]/60 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6E8EC] shadow-2xl pos-scroll"
+        className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6ECE9] shadow-2xl pos-scroll"
       >
-        <div className="bg-gradient-to-l from-[#072B15] to-[#0D5C2E] px-5 pt-4 pb-5 text-white">
+        <div className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-[12.5px] text-white/85 font-semibold">
+              <div className="text-[12.5px] text-white/90 font-semibold">
                 {customer.fullName} · {customer.city}
               </div>
-              <div className="text-[11.5px] text-white/65 tabular-nums mt-0.5" dir="ltr">
+              <div className="text-[11.5px] text-white/70 tabular-nums mt-0.5" dir="ltr">
                 0{customer.phone.slice(3)}
               </div>
             </div>
@@ -547,18 +547,18 @@ export const ShopWalletModal: React.FC<{
             </div>
           </div>
 
-          <div className="mt-4 rounded-2xl bg-white/8 border border-white/12 p-4 flex items-center justify-between">
+          <div className="mt-4 rounded-2xl bg-white/10 border border-[#D6B66D]/30 p-4 flex items-center justify-between">
             <div>
-              <div className="text-[11.5px] text-white/70 flex items-center gap-1.5">
-                <Wallet className="h-4 w-4 text-[#34D399]" />
+              <div className="text-[11.5px] text-white/75 flex items-center gap-1.5">
+                <Wallet className="h-4 w-4 text-[#D6B66D]" />
                 <span>رصيد محفظة المتجر</span>
               </div>
               <div className="mt-1 text-[26px] font-extrabold tabular-nums tracking-tight">
                 {formatMoney(customer.walletBalance)}{' '}
-                <span className="text-[13px] font-semibold text-white/80">د.ل</span>
+                <span className="text-[13px] font-semibold text-[#E4C57A]">د.ل</span>
               </div>
             </div>
-            <div className="h-10 w-10 rounded-xl bg-[#0F7A43]/25 border border-[#34D399]/30 flex items-center justify-center text-[#34D399]">
+            <div className="h-10 w-10 rounded-xl bg-[#D6B66D]/20 border border-[#D6B66D]/40 flex items-center justify-center text-[#D6B66D]">
               <ShieldCheck className="h-5 w-5" />
             </div>
           </div>
@@ -590,8 +590,8 @@ export const ShopWalletModal: React.FC<{
                   onClick={() => setAmount(preset)}
                   className={`h-9 rounded-xl text-[12px] font-bold border transition-all tabular-nums ${
                     amount === preset
-                      ? 'bg-[#159447] border-[#159447] text-white'
-                      : 'bg-white border-[#CBD5E1] text-[#334155]'
+                      ? 'bg-[#003D26] border-[#003D26] text-white'
+                      : 'bg-white border-[#CBD5E1] text-[#101820]'
                   }`}
                 >
                   {preset} د.ل
@@ -612,7 +612,7 @@ export const ShopWalletModal: React.FC<{
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   dir="ltr"
-                  className="w-full h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13.5px] font-bold tabular-nums text-left focus:outline-none focus:border-[#159447]"
+                  className="w-full h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13.5px] font-bold tabular-nums text-left focus:outline-none focus:border-[#087A43]"
                 />
               </div>
 
@@ -623,7 +623,7 @@ export const ShopWalletModal: React.FC<{
                 <select
                   value={gateway}
                   onChange={(e) => setGateway(e.target.value as MyPayGatewayAlias)}
-                  className="w-full h-10 rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] font-bold text-[#17182D] focus:outline-none focus:border-[#159447]"
+                  className="w-full h-10 rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] font-bold text-[#101820] focus:outline-none focus:border-[#087A43]"
                 >
                   {gateways.map((g) => (
                     <option key={g.alias} value={g.alias}>
@@ -637,9 +637,9 @@ export const ShopWalletModal: React.FC<{
             <button
               type="submit"
               disabled={submitting}
-              className="h-10.5 rounded-xl bg-[#159447] hover:bg-[#12803C] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60"
+              className="h-10.5 rounded-full bg-gradient-to-b from-[#075D3A] to-[#003D26] hover:from-[#087A43] hover:to-[#004A2E] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-60 transition-all"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4 text-[#D6B66D]" />
               <span>{submitting ? 'جاري التحويل لبوابة الدفع...' : 'شحن الآن عبر MyPay'}</span>
             </button>
           </form>
@@ -801,7 +801,7 @@ export const ShopProductModal: React.FC<{
                       onClick={() => setActiveImageIdx(idx)}
                       className={`h-14 w-14 rounded-xl border p-1 bg-white shrink-0 overflow-hidden transition-all ${
                         idx === activeImageIdx
-                          ? 'border-[#0D5C2E] ring-2 ring-[#0D5C2E]/20'
+                          ? 'border-[#003D26] ring-2 ring-[#087A43]/25'
                           : 'border-[#E6E8EC] opacity-70 hover:opacity-100'
                       }`}
                     >
@@ -821,31 +821,31 @@ export const ShopProductModal: React.FC<{
             <div className="md:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4">
               <div className="flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="text-[12px] font-medium text-[#6B7280] tabular-nums">
+                  <div className="text-[12px] font-medium text-[#858B91] tabular-nums">
                     {product.category} <span aria-hidden="true">·</span> {product.sku}
                   </div>
                   <button
                     type="button"
                     onClick={onClose}
                     aria-label="إغلاق"
-                    className="hidden md:flex h-8 w-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] items-center justify-center text-[#11131A] shrink-0 transition-colors"
+                    className="hidden md:flex h-8 w-8 rounded-full bg-[#F5F7F8] hover:bg-[#E5E7EB] items-center justify-center text-[#101820] shrink-0 transition-colors"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
-                <h3 className="text-[20px] sm:text-[22px] font-extrabold text-[#11131A] leading-snug">
+                <h3 className="text-[20px] sm:text-[22px] font-extrabold text-[#101820] leading-snug">
                   {product.name}
                 </h3>
 
                 <div className="flex items-baseline justify-between border-y border-[#F0F1F4] py-3">
                   <div className="flex items-baseline gap-2">
-                    <div className="text-[24px] font-extrabold text-[#0D5C2E] tabular-nums">
+                    <div className="text-[24px] font-extrabold text-[#087A43] tabular-nums">
                       {formatMoney(activeUnitPrice)}{' '}
-                      <span className="text-[13px] font-semibold text-[#6B7280]">د.ل</span>
+                      <span className="text-[13px] font-semibold text-[#858B91]">د.ل</span>
                     </div>
                     {activeUnitPrice < product.price && (
-                      <span className="text-[12px] text-[#9CA3AF] line-through tabular-nums">
+                      <span className="text-[12px] text-[#858B91] line-through tabular-nums">
                         {formatMoney(product.price)} د.ل
                       </span>
                     )}
@@ -854,7 +854,7 @@ export const ShopProductModal: React.FC<{
                     {outOfStock ? (
                       <span className="text-[#DC2626]">غير متوفر حالياً</span>
                     ) : (
-                      <span className="text-[#0D5C2E]">متاح ({product.stock} قطعة)</span>
+                      <span className="text-[#003D26]">متاح ({product.stock} قطعة)</span>
                     )}
                   </div>
                 </div>
@@ -914,7 +914,7 @@ export const ShopProductModal: React.FC<{
                     onAddToCart(product, qty);
                     onClose();
                   }}
-                  className="flex-1 h-11 rounded-xl bg-[#0D5C2E] hover:bg-[#0A4824] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                  className="flex-1 h-11 rounded-full bg-gradient-to-b from-[#075D3A] to-[#003D26] hover:from-[#087A43] hover:to-[#004A2E] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 disabled:opacity-50 transition-all shadow-sm"
                 >
                   <ShoppingBag className="h-4 w-4" />
                   <span>{outOfStock ? 'نفذت الكمية' : 'أضف إلى السلة'}</span>
@@ -987,16 +987,16 @@ export const ShopOrdersModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#17182D]/55 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#001D12]/60 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] max-h-[88dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E2E5F8] shadow-2xl p-5 pos-scroll"
+        className="w-full max-w-[540px] max-h-[88dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white border border-[#E6ECE9] shadow-2xl p-5 pos-scroll"
       >
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F1F5F9]">
-          <h3 className="text-[16px] font-extrabold text-[#17182D] flex items-center gap-2">
-            <PackageCheck className="h-5 w-5 text-[#0D5C2E]" />
+          <h3 className="text-[16px] font-extrabold text-[#101820] flex items-center gap-2">
+            <PackageCheck className="h-5 w-5 text-[#003D26]" />
             <span>طلباتي ومتابعة التوصيل ({orders.length})</span>
           </h3>
           <button
@@ -1089,7 +1089,7 @@ export const ShopOrdersModal: React.FC<{
                       type="button"
                       disabled={checkingId === ord.id}
                       onClick={() => void handleReconcileOrder(ord)}
-                      className="h-9 rounded-xl bg-[#EEF2FF] text-[#3155F5] text-[12px] font-bold flex items-center justify-center gap-1.5"
+                      className="h-9 rounded-xl bg-[#EDF5F1] hover:bg-[#DCEBE3] text-[#003D26] border border-[#C5DED1] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${checkingId === ord.id ? 'animate-spin' : ''}`}

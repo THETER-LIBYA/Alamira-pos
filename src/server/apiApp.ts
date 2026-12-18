@@ -99,6 +99,7 @@ import {
   WalletTopupRecord,
 } from './shopStore';
 import { analyzeProductBoxWithGemini } from './smartProductAnalyzer';
+import { getShopBasePath, normalizeHostname } from '../utils/domainRouting';
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
@@ -824,17 +825,30 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
 }
 
 function getRequestOrigin(req: Request): string {
+  const proto =
+    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
+  const rawHost =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || '';
+  const hostname = normalizeHostname(rawHost);
+
+  if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+    return `${proto}://${rawHost}`;
+  }
+
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  const proto =
-    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
-  const host =
-    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
-    req.get('host') ||
-    'localhost:3000';
-  return `${proto}://${host}`;
+
+  return `${proto}://${rawHost || 'localhost:3000'}`;
+}
+
+function getShopReturnBase(req: Request): string {
+  const origin = getRequestOrigin(req);
+  const rawHost =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || '';
+  const basePath = getShopBasePath(rawHost);
+  return basePath === '/' ? origin : `${origin}/shop`;
 }
 
 function appendCookie(
@@ -1637,12 +1651,12 @@ export function createPosExpressApp(): express.Express {
       return;
     }
 
-    const origin = getRequestOrigin(req);
+    const shopReturnBase = getShopReturnBase(req);
     const paymentRes = await createMyPayPayment({
       amount: prep.pending.amount,
       custom: prep.pending.custom,
-      returnUrl: `${origin}/shop?payment=success&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
-      cancelUrl: `${origin}/shop?payment=cancel&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      returnUrl: `${shopReturnBase}?payment=success&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
+      cancelUrl: `${shopReturnBase}?payment=cancel&kind=topup&custom=${encodeURIComponent(prep.pending.custom)}`,
       fullName: prep.customer.fullName,
       phone: `0${prep.customer.phone.slice(3)}`,
       paymentGateway: chosenGateway,
@@ -1841,14 +1855,14 @@ export function createPosExpressApp(): express.Express {
     }
 
     if (paymentMethod === 'mypay') {
-      const origin = getRequestOrigin(req);
+      const shopReturnBase = getShopReturnBase(req);
       const mypayRes = await createMyPayPayment({
         amount: orderPlacement.order.grandTotal,
         custom: orderPlacement.order.mypayCustom || orderPlacement.order.id,
-        returnUrl: `${origin}/shop?payment=success&kind=order&custom=${encodeURIComponent(
+        returnUrl: `${shopReturnBase}?payment=success&kind=order&custom=${encodeURIComponent(
           orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
-        cancelUrl: `${origin}/shop?payment=cancel&kind=order&custom=${encodeURIComponent(
+        cancelUrl: `${shopReturnBase}?payment=cancel&kind=order&custom=${encodeURIComponent(
           orderPlacement.order.mypayCustom || orderPlacement.order.id
         )}`,
         fullName: orderPlacement.order.customerName,

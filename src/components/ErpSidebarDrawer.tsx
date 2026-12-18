@@ -473,7 +473,7 @@ const SidebarContent: React.FC<
             className="w-full h-10 rounded-xl bg-[#E9F7EE] border border-[#BDE5CC] text-[#159447] text-[12.5px] font-extrabold flex items-center justify-center gap-2 hover:bg-[#DCF4E5] transition-colors"
           >
             <Store className="h-4 w-4 shrink-0" />
-            <span className="truncate">فتح المتجر الإلكتروني (/shop)</span>
+            <span className="truncate">فتح المتجر الإلكتروني</span>
           </button>
         )}
 
