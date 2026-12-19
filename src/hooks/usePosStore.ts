@@ -1303,24 +1303,67 @@ export function usePosStore() {
   );
 
   const endShiftAndLogout = useCallback(() => {
-    const activeUserName = latestStateRef.current.settings.cashierName;
+    const prevSnapshot = latestStateRef.current;
+    const activeUserName = prevSnapshot.settings.cashierName;
     const notif = buildNotification({
       title: `إنهاء وردية: ${activeUserName}`,
       message: `تم إنهاء وتسليم الوردية وإغلاق الجلسة بنجاح.`,
       type: 'system',
       priority: 'info',
     });
-    setState((prev) => ({
-      ...prev,
-      notifications: [notif, ...prev.notifications].slice(0, 80),
-    }));
+    const nextSnapshot: PersistedState = {
+      ...prevSnapshot,
+      notifications: [notif, ...prevSnapshot.notifications].slice(0, 80),
+    };
+    latestStateRef.current = nextSnapshot;
+    skipNextSyncRef.current = true;
+    setState(nextSnapshot);
+
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+
+    const token = getPosAuthToken();
+    const doLogout = () => {
+      fetch('/api/pos/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'AlamiraPos' },
+      }).catch(() => {});
+    };
+
+    const flushPromise = token
+      ? isSupabaseConfigured
+        ? syncStateDiffToSupabase(prevSyncedStateRef.current, nextSnapshot)
+            .catch(() => {})
+            .then(() =>
+              fetch('/api/pos/state', {
+                method: 'PUT',
+                credentials: 'include',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Requested-With': 'AlamiraPos',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(nextSnapshot),
+              }).catch(() => {})
+            )
+        : fetch('/api/pos/state', {
+            method: 'PUT',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'AlamiraPos',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(nextSnapshot),
+          }).catch(() => {})
+      : Promise.resolve();
+
     setIsSessionUnlocked(false);
     setPosAuthToken(null);
-    fetch('/api/pos/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'AlamiraPos' },
-    }).catch(() => {});
+    void flushPromise.finally(doLogout);
     showToast(`تم إنهاء وردية ${activeUserName} وتسجيل الخروج`, 'success');
   }, [showToast]);
 

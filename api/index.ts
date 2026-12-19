@@ -2606,11 +2606,27 @@ function ensureStarterListings(posDb) {
 }
 function mergeShopDbFromRemote(remote) {
   const local = readShopDb();
+  const localLatestTxByCustomer = /* @__PURE__ */ new Map();
+  for (const t of local.walletTransactions) {
+    const cur = localLatestTxByCustomer.get(t.customerId) || 0;
+    if (t.createdAt > cur) localLatestTxByCustomer.set(t.customerId, t.createdAt);
+  }
+  const remoteLatestTxByCustomer = /* @__PURE__ */ new Map();
+  for (const t of remote.walletTransactions || []) {
+    const cur = remoteLatestTxByCustomer.get(t.customerId) || 0;
+    if (t.createdAt > cur) remoteLatestTxByCustomer.set(t.customerId, t.createdAt);
+  }
   const custMap = /* @__PURE__ */ new Map();
   for (const c of remote.customers || []) custMap.set(c.id, c);
   for (const c of local.customers) {
     const prev = custMap.get(c.id);
-    if (!prev || local.updatedAt >= prev.lastLoginAt) {
+    if (!prev) {
+      custMap.set(c.id, c);
+      continue;
+    }
+    const localTs = Math.max(c.lastLoginAt || 0, localLatestTxByCustomer.get(c.id) || 0);
+    const remoteTs = Math.max(prev.lastLoginAt || 0, remoteLatestTxByCustomer.get(c.id) || 0);
+    if (localTs >= remoteTs) {
       custMap.set(c.id, c);
     }
   }
@@ -2952,6 +2968,16 @@ function deleteShopListingById(listingId) {
   shopDb.listingsInitialized = true;
   writeShopDb(shopDb);
   return { ok: true, deletedId: listingId, productId: target.productId };
+}
+function removeShopListingForDeletedProduct(productId) {
+  const shopDb = readShopDb();
+  const target = shopDb.listings.find((l) => l.productId === productId);
+  const hadExcluded = (shopDb.excludedProductIds || []).includes(productId);
+  if (!target && !hadExcluded) return null;
+  shopDb.listings = shopDb.listings.filter((l) => l.productId !== productId);
+  shopDb.excludedProductIds = (shopDb.excludedProductIds || []).filter((id) => id !== productId);
+  writeShopDb(shopDb);
+  return target ? target.id : null;
 }
 function buildPublicShopCatalog(posDb) {
   const shopDb = ensureStarterListings(posDb);
@@ -3708,24 +3734,66 @@ function settleShopOrderPaymentIdempotent(lookup, outcome, posDb, meta) {
   writeShopDb(shopDb);
   return { settled: true, posMutated: true, order };
 }
+function refundOrderOnStockFailure(orderId, reason) {
+  const shopDb = readShopDb();
+  const order = shopDb.orders.find((o) => o.id === orderId);
+  if (!order) return null;
+  order.stockDeducted = false;
+  order.fulfillmentStatus = "cancelled";
+  order.updatedAt = Date.now();
+  order.notes = order.notes ? `${order.notes} | ${reason}` : reason;
+  if (order.paymentStatus === "paid" && (order.paymentMethod === "wallet" || order.paymentMethod === "mypay")) {
+    const cust = shopDb.customers.find((c) => c.id === order.customerId);
+    if (cust) {
+      cust.walletBalance = round2(cust.walletBalance + order.grandTotal);
+      order.paymentStatus = "refunded";
+      shopDb.walletTransactions.unshift({
+        id: `wtx-${Date.now()}-${crypto2.randomBytes(2).toString("hex")}`,
+        customerId: cust.id,
+        type: "order_refund",
+        amount: order.grandTotal,
+        balanceAfter: cust.walletBalance,
+        reference: order.orderNumber,
+        gateway: "wallet",
+        note: `\u0627\u0633\u062A\u0631\u062F\u0627\u062F \u062A\u0644\u0642\u0627\u0626\u064A \u0644\u0644\u0637\u0644\u0628 ${order.orderNumber} \u0628\u0633\u0628\u0628 \u0646\u0641\u0627\u062F \u0627\u0644\u0645\u062E\u0632\u0648\u0646`,
+        createdAt: Date.now()
+      });
+    }
+  } else if (order.paymentStatus === "awaiting_payment") {
+    order.paymentStatus = "unpaid";
+  }
+  writeShopDb(shopDb);
+  return order;
+}
 function updateShopOrderStatusByPos(orderId, nextStatus, posDb) {
   const shopDb = readShopDb();
   const order = shopDb.orders.find((o) => o.id === orderId);
   if (!order) {
-    return { ok: false, error: "\u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" };
+    return { ok: false, status: 404, error: "\u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" };
   }
   if (order.fulfillmentStatus === "cancelled") {
-    return { ok: false, error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u0639\u062F\u064A\u0644 \u062D\u0627\u0644\u0629 \u0637\u0644\u0628 \u0645\u0644\u063A\u064A \u0645\u0633\u0628\u0642\u0627\u064B" };
+    return { ok: false, status: 409, error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u0639\u062F\u064A\u0644 \u062D\u0627\u0644\u0629 \u0637\u0644\u0628 \u0645\u0644\u063A\u064A \u0645\u0633\u0628\u0642\u0627\u064B" };
+  }
+  if (order.fulfillmentStatus === "awaiting_payment" && nextStatus !== "cancelled" && nextStatus !== "awaiting_payment") {
+    return { ok: false, status: 409, error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u062C\u0647\u064A\u0632 \u0623\u0648 \u0634\u062D\u0646 \u0637\u0644\u0628 \u0644\u0645 \u064A\u062A\u0645 \u062A\u0623\u0643\u064A\u062F \u062F\u0641\u0639\u0647 \u0628\u0639\u062F" };
+  }
+  if (order.fulfillmentStatus === "delivered" && nextStatus !== "delivered" && nextStatus !== "cancelled") {
+    return { ok: false, status: 409, error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u062D\u0627\u0644\u0629 \u0637\u0644\u0628 \u062A\u0645 \u062A\u0633\u0644\u064A\u0645\u0647 \u0645\u0633\u0628\u0642\u0627\u064B" };
   }
   let posMutated = false;
+  let stockJustDeducted = false;
   if (nextStatus === "delivered" && order.paymentMethod === "cod" && order.paymentStatus === "unpaid") {
+    const needsStockDeduct = !order.stockDeducted;
     order.paymentStatus = "paid";
     syncConfirmedOrderIntoPos(order, posDb, {
-      deductStock: !order.stockDeducted,
+      deductStock: needsStockDeduct,
       createCompletedInvoice: true,
       notifTitle: `\u062A\u062D\u0635\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0645\u062A\u062C\u0631 ${order.orderNumber}`,
       notifMsg: `\u062A\u0645 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0637\u0644\u0628 \u0648\u062A\u062D\u0635\u064A\u0644 ${order.grandTotal.toFixed(2)} \u062F.\u0644 \u0648\u0625\u0635\u062F\u0627\u0631 \u0627\u0644\u0641\u0627\u062A\u0648\u0631\u0629.`
     });
+    if (needsStockDeduct && order.stockDeducted) {
+      stockJustDeducted = true;
+    }
     posMutated = true;
   }
   if (nextStatus === "cancelled") {
@@ -3812,7 +3880,7 @@ function updateShopOrderStatusByPos(orderId, nextStatus, posDb) {
   order.fulfillmentStatus = nextStatus;
   order.updatedAt = Date.now();
   writeShopDb(shopDb);
-  return { ok: true, order, posMutated };
+  return { ok: true, order, posMutated, stockJustDeducted };
 }
 
 // src/server/smartProductAnalyzer.ts
@@ -5137,12 +5205,69 @@ function createPosExpressApp() {
     );
     if (!actingUser) return;
     const { id } = req.params;
+    const raw = req.body || {};
+    const patch = {};
+    const parseNonNegNum = (v) => {
+      const n = typeof v === "number" ? v : Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+    if (typeof raw.name === "string") {
+      const trimmed = raw.name.trim();
+      if (!trimmed) {
+        res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0635\u0646\u0641 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0623\u0646 \u064A\u0643\u0648\u0646 \u0641\u0627\u0631\u063A\u0627\u064B" });
+        return;
+      }
+      patch.name = trimmed;
+    }
+    if (typeof raw.category === "string") patch.category = raw.category.trim() || "\u0639\u0627\u0645";
+    if (typeof raw.company === "string") patch.company = raw.company.trim() || void 0;
+    if (typeof raw.sku === "string") patch.sku = raw.sku.trim();
+    if (typeof raw.barcode === "string") patch.barcode = raw.barcode.trim();
+    if (typeof raw.location === "string") patch.location = raw.location.trim() || void 0;
+    if (typeof raw.expiryDate === "string") patch.expiryDate = raw.expiryDate.trim() || void 0;
+    if (typeof raw.image === "string") patch.image = raw.image.trim() || void 0;
+    if (raw.itemType === "goods" || raw.itemType === "service") patch.itemType = raw.itemType;
+    if (typeof raw.hidden === "boolean") patch.hidden = raw.hidden;
+    if (typeof raw.isShortcut === "boolean") patch.isShortcut = raw.isShortcut;
+    if (Array.isArray(raw.extraBarcodes)) {
+      patch.extraBarcodes = raw.extraBarcodes.filter((b) => typeof b === "string" && b.trim().length > 0).map((b) => b.trim());
+    }
+    if (Array.isArray(raw.priceTiers)) {
+      patch.priceTiers = raw.priceTiers.filter(
+        (t) => Boolean(t) && typeof t === "object" && Number.isFinite(Number(t.minQty)) && Number(t.minQty) > 0 && Number.isFinite(Number(t.price)) && Number(t.price) >= 0
+      ).map((t) => ({
+        minQty: Math.trunc(Number(t.minQty)),
+        price: Number(Number(t.price).toFixed(2))
+      }));
+    }
+    const numericChecks = [
+      ["price", false],
+      ["costPrice", false],
+      ["stock", true],
+      ["wholesalePrice", false],
+      ["minPrice", false],
+      ["lastCost", false],
+      ["avgCost", false]
+    ];
+    for (const [key, isInt] of numericChecks) {
+      if (raw[key] === void 0) continue;
+      if (raw[key] === null && (key === "wholesalePrice" || key === "minPrice" || key === "lastCost" || key === "avgCost")) {
+        patch[key] = void 0;
+        continue;
+      }
+      const parsed = parseNonNegNum(raw[key]);
+      if (parsed === null) {
+        res.status(400).json({ error: `\u0642\u064A\u0645\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 \u0644\u0644\u062D\u0642\u0644 ${key}` });
+        return;
+      }
+      patch[key] = isInt ? Math.trunc(parsed) : Number(parsed.toFixed(2));
+    }
     const updated = await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
       const idx = prev.products.findIndex((p) => p.id === id);
       if (idx < 0) return null;
       const nextProducts = prev.products.map(
-        (p) => p.id === id ? { ...p, ...req.body, id } : p
+        (p) => p.id === id ? { ...p, ...patch, id } : p
       );
       db = { ...prev, products: nextProducts, updatedAt: Date.now() };
       writeDatabase(db);
@@ -5168,13 +5293,18 @@ function createPosExpressApp() {
     const { id } = req.params;
     await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
       db = {
         ...prev,
         products: prev.products.filter((p) => p.id !== id),
         updatedAt: Date.now()
       };
       writeDatabase(db);
+      const removedListingId = removeShopListingForDeletedProduct(id);
       await flushPosOnlyToSupabase(prev, db);
+      if (removedListingId) {
+        await deleteShopListingFromSupabase(removedListingId);
+      }
     });
     res.json({ ok: true });
   });
@@ -5500,7 +5630,9 @@ function createPosExpressApp() {
     res.setHeader("Cache-Control", "public, max-age=86400");
     res.sendFile(filePath);
   });
-  app2.get("/api/shop/manifest.webmanifest", (req, res) => {
+  app2.get("/api/shop/manifest.webmanifest", async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    await pullShopDbWithSupabase(true);
     const reqHost = normalizeHostname(
       req.headers["x-forwarded-host"] || req.headers.host
     );
@@ -5608,7 +5740,7 @@ function createPosExpressApp() {
     }
     await withStoreMutationLock(async () => {
       saveOtpChallenge(normalized, resalaRes.data.pin, resalaRes.data.id);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
     });
     const otpCookieToken = createSignedOtpChallengeToken(normalized, resalaRes.data.pin);
     setShopOtpCookie(req, res, otpCookieToken);
@@ -5741,7 +5873,7 @@ function createPosExpressApp() {
       if (!customer) return null;
       const cfg = getMyPayConfig();
       const pending = createPendingTopup(customer, numAmount, chosenGateway, cfg.env);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
       return { customer, pending };
     });
     if (!prep) {
@@ -5761,7 +5893,7 @@ function createPosExpressApp() {
     if (!paymentRes.ok) {
       await withStoreMutationLock(async () => {
         settleWalletTopupIdempotent({ custom: prep.pending.custom }, "failed");
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
       res.status(paymentRes.code >= 400 ? paymentRes.code : 502).json({
         ok: false,
@@ -5772,7 +5904,7 @@ function createPosExpressApp() {
     }
     await withStoreMutationLock(async () => {
       attachTopupPaymentSession(prep.pending.id, paymentRes.data.token, paymentRes.data.paymentUrl);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
     });
     res.json({
       ok: true,
@@ -5837,7 +5969,7 @@ function createPosExpressApp() {
             verifiedAmount
           }
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
         return s;
       });
       if (settled.error) {
@@ -5858,7 +5990,7 @@ function createPosExpressApp() {
           { custom: statusRes.data.custom || ownedRec.custom, token: statusRes.data.token || token },
           st
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
     }
     res.json({ ok: true, status: st });
@@ -5876,7 +6008,7 @@ function createPosExpressApp() {
     const body = req.body || {};
     const paymentMethod = body.paymentMethod === "wallet" || body.paymentMethod === "mypay" || body.paymentMethod === "cod" ? body.paymentMethod : "cod";
     const orderPlacement = await withStoreMutationLock(async () => {
-      await pullShopDbWithSupabase(true);
+      const prevShopSnapshot = structuredClone(await pullShopDbWithSupabase(true));
       db = await pullPosDbWithSupabase(readDatabase());
       const prevDbSnapshot = structuredClone(db);
       const placed = placeShopOrder(
@@ -5902,13 +6034,14 @@ function createPosExpressApp() {
         if (!rpcCheck.ok) {
           db = prevDbSnapshot;
           writeDatabase(db);
+          writeShopDb(prevShopSnapshot);
           return { ok: false, status: 409, error: rpcCheck.error };
         }
       }
       if (placed.posMutated) {
         writeDatabase(db);
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+      await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: placed.posMutated });
       return placed;
     });
     if (!orderPlacement.ok) {
@@ -5933,12 +6066,16 @@ function createPosExpressApp() {
       if (!mypayRes.ok) {
         await withStoreMutationLock(async () => {
           db = await pullPosDbWithSupabase(readDatabase());
-          settleShopOrderPaymentIdempotent(
+          const prevDbSnapshot = structuredClone(db);
+          const settled = settleShopOrderPaymentIdempotent(
             { custom: orderPlacement.order.mypayCustom || orderPlacement.order.id },
             "failed",
             db
           );
-          await flushMirrorToSupabase(db, db);
+          if (settled.posMutated) {
+            writeDatabase(db);
+          }
+          await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: settled.posMutated });
         });
         res.status(mypayRes.code >= 400 ? mypayRes.code : 502).json({
           ok: false,
@@ -5949,7 +6086,7 @@ function createPosExpressApp() {
       }
       await withStoreMutationLock(async () => {
         attachOrderMyPaySession(orderPlacement.order.id, mypayRes.data.token);
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
       res.status(201).json({
         ok: true,
@@ -6040,15 +6177,27 @@ function createPosExpressApp() {
           { verifiedAmount }
         );
         if (s.posMutated && s.order?.stockDeducted) {
-          await applySupabaseAtomicStockBatch(
+          const rpcCheck = await applySupabaseAtomicStockBatch(
             s.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
             "deduct"
           );
+          if (!rpcCheck.ok) {
+            db = prevDbSnapshot;
+            writeDatabase(db);
+            const refundedOrder = refundOrderOnStockFailure(s.order.id, rpcCheck.error);
+            await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: false });
+            return {
+              settled: false,
+              posMutated: false,
+              order: refundedOrder ?? s.order,
+              error: "\u0646\u0641\u062F\u062A \u0627\u0644\u0643\u0645\u064A\u0629 \u0623\u062B\u0646\u0627\u0621 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062F\u0641\u0639\u061B \u062A\u0645 \u062A\u062D\u0648\u064A\u0644 \u0642\u064A\u0645\u0629 \u0627\u0644\u0637\u0644\u0628 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0625\u0644\u0649 \u0631\u0635\u064A\u062F \u0645\u062D\u0641\u0638\u062A\u0643."
+            };
+          }
         }
         if (s.posMutated) {
           writeDatabase(db);
         }
-        await flushMirrorToSupabase(prevDbSnapshot, db);
+        await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: s.posMutated });
         return s;
       });
       if (settled.error && !settled.settled) {
@@ -6106,17 +6255,30 @@ function createPosExpressApp() {
             verifiedAmount
           }
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       } else if (custom.startsWith("ORD-")) {
         db = await pullPosDbWithSupabase(readDatabase());
         const prevDbSnapshot = structuredClone(db);
         const settled = settleShopOrderPaymentIdempotent({ custom, token }, outcome, db, {
           verifiedAmount
         });
+        if (settled.posMutated && settled.order?.stockDeducted) {
+          const rpcCheck = await applySupabaseAtomicStockBatch(
+            settled.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+            "deduct"
+          );
+          if (!rpcCheck.ok) {
+            db = prevDbSnapshot;
+            writeDatabase(db);
+            refundOrderOnStockFailure(settled.order.id, rpcCheck.error);
+            await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: false });
+            return;
+          }
+        }
         if (settled.posMutated) {
           writeDatabase(db);
         }
-        await flushMirrorToSupabase(prevDbSnapshot, db);
+        await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: settled.posMutated });
       }
     });
     res.status(200).json({ received: true });
@@ -6160,15 +6322,25 @@ function createPosExpressApp() {
           r.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
           "restore"
         );
+      } else if (r.stockJustDeducted) {
+        const rpcCheck = await applySupabaseAtomicStockBatch(
+          r.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+          "deduct"
+        );
+        if (!rpcCheck.ok) {
+          db = prevDbSnapshot;
+          writeDatabase(db);
+          return { ok: false, status: 409, error: rpcCheck.error };
+        }
       }
       if (r.posMutated) {
         writeDatabase(db);
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+      await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: r.posMutated });
       return r;
     });
     if (!result.ok) {
-      res.status(404).json({ ok: false, message: result.error });
+      res.status(result.status || 409).json({ ok: false, message: result.error });
       return;
     }
     res.json({ ok: true, order: result.order });

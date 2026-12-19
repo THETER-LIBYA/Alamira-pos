@@ -14,6 +14,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: false,
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
@@ -146,12 +147,22 @@ export default defineConfig(() => {
         transformIndexHtml: {
           order: 'post',
           handler(html, ctx) {
+            // Strip vite-plugin-pwa's eager dev-ready HMR script; it calls import.meta.hot.send()
+            // before WS connect (and when DISABLE_HMR=true), throwing SendBeforeConnectError in Vite 8.
+            // Our app registers the SW explicitly via virtual:pwa-register in usePWAInstall.ts.
+            const cleanedHtml = html.replace(
+              /<script[^>]*id=["']vite-plugin-pwa:register-dev-sw["'][^>]*>[\s\S]*?<\/script>\s*/gi,
+              ''
+            );
             const isShopEntry =
+              cleanedHtml.includes('href="/shop-manifest.webmanifest"') ||
               ctx.filename?.endsWith('shop.html') ||
               ctx.path === '/shop.html' ||
+              ctx.path === '/shop' ||
+              ctx.path?.startsWith('/shop/') ||
               ctx.originalUrl?.startsWith('/shop');
             if (isShopEntry) {
-              const stripped = html.replace(
+              const stripped = cleanedHtml.replace(
                 /<link[^>]*href=["']\/manifest\.webmanifest["'][^>]*>\s*/gi,
                 ''
               );
@@ -164,10 +175,13 @@ export default defineConfig(() => {
               );
             }
             // For index.html, ensure custom-domain Shop PWA detection runs AFTER VitePWA injects manifest
-            if (!html.includes('app-manifest-link') || html.includes('href="/manifest.webmanifest"')) {
-              return html.replace(/<\/head>/i, `  ${SHOP_DOMAIN_HEAD_SCRIPT}\n  </head>`);
+            if (
+              !cleanedHtml.includes('app-manifest-link') ||
+              cleanedHtml.includes('href="/manifest.webmanifest"')
+            ) {
+              return cleanedHtml.replace(/<\/head>/i, `  ${SHOP_DOMAIN_HEAD_SCRIPT}\n  </head>`);
             }
-            return html;
+            return cleanedHtml;
           },
         },
       },

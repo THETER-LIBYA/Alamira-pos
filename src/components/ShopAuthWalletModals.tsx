@@ -66,6 +66,10 @@ export const ShopAuthModal: React.FC<{
   initialMode?: 'login' | 'register';
   cities?: string[];
   storeName?: string;
+  logoUrl?: string;
+  primaryColor?: string;
+  deepColor?: string;
+  goldColor?: string;
   onAuthenticated: (payload: {
     sessionToken: string;
     customer: ShopCustomerProfile;
@@ -74,7 +78,17 @@ export const ShopAuthModal: React.FC<{
     isNew: boolean;
   }) => void;
   onClose: () => void;
-}> = ({ initialMode = 'login', cities, storeName, onAuthenticated, onClose }) => {
+}> = ({
+  initialMode = 'login',
+  cities,
+  storeName,
+  logoUrl,
+  primaryColor,
+  deepColor,
+  goldColor,
+  onAuthenticated,
+  onClose,
+}) => {
   const cityOptions = cities && cities.length > 0 ? cities : LIBYAN_CITIES;
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -207,13 +221,25 @@ export const ShopAuthModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[440px] rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6ECE9] shadow-2xl overflow-hidden"
       >
-        <div className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white">
+        <div
+          style={
+            primaryColor || deepColor
+              ? {
+                  background: `linear-gradient(to left, ${deepColor || '#002A1B'}, ${primaryColor || '#003D26'})`,
+                }
+              : undefined
+          }
+          className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-white p-1 shrink-0 ring-2 ring-[#D6B66D]/50">
+              <div
+                style={goldColor ? { borderColor: goldColor } : undefined}
+                className="h-10 w-10 rounded-full bg-white p-1 shrink-0 ring-2 ring-[#D6B66D]/50"
+              >
                 <img
-                  src="/logo.png"
-                  alt="الأميرة للهاتف النقال"
+                  src={logoUrl || '/logo.png'}
+                  alt={storeName || 'الأميرة للهاتف النقال'}
                   referrerPolicy="no-referrer"
                   className="h-full w-full rounded-full object-contain"
                 />
@@ -223,7 +249,10 @@ export const ShopAuthModal: React.FC<{
                   {storeName ? `متجر ${storeName}` : 'متجر الأميرة للهاتف النقال'}
                 </h3>
                 <p className="text-[11.5px] text-white/75 flex items-center gap-1.5 mt-0.5">
-                  <MessageSquare className="h-3.5 w-3.5 text-[#D6B66D]" />
+                  <MessageSquare
+                    style={goldColor ? { color: goldColor } : undefined}
+                    className="h-3.5 w-3.5 text-[#D6B66D]"
+                  />
                   <span>التسجيل والدخول الآمن عبر رسالة نصية SMS</span>
                 </p>
               </div>
@@ -459,9 +488,22 @@ export const ShopWalletModal: React.FC<{
   transactions: WalletTransaction[];
   gateways: ShopGatewayOption[];
   sessionToken: string | null;
+  primaryColor?: string;
+  deepColor?: string;
+  goldColor?: string;
   onLogout: () => void;
   onClose: () => void;
-}> = ({ customer, transactions, gateways, sessionToken, onLogout, onClose }) => {
+}> = ({
+  customer,
+  transactions,
+  gateways,
+  sessionToken,
+  primaryColor,
+  deepColor,
+  goldColor,
+  onLogout,
+  onClose,
+}) => {
   const [amount, setAmount] = useState<string>('100');
   const [gateway, setGateway] = useState<MyPayGatewayAlias>(gateways[0]?.alias ?? 'moamalat');
   const [submitting, setSubmitting] = useState(false);
@@ -520,7 +562,16 @@ export const ShopWalletModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] bg-white border border-[#E6ECE9] shadow-2xl pos-scroll"
       >
-        <div className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white">
+        <div
+          style={
+            primaryColor || deepColor
+              ? {
+                  background: `linear-gradient(to left, ${deepColor || '#002A1B'}, ${primaryColor || '#003D26'})`,
+                }
+              : undefined
+          }
+          className="bg-gradient-to-l from-[#002A1B] to-[#003D26] px-5 pt-4 pb-5 text-white"
+        >
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[12.5px] text-white/90 font-semibold">
@@ -553,15 +604,26 @@ export const ShopWalletModal: React.FC<{
           <div className="mt-4 rounded-2xl bg-white/10 border border-[#D6B66D]/30 p-4 flex items-center justify-between">
             <div>
               <div className="text-[11.5px] text-white/75 flex items-center gap-1.5">
-                <Wallet className="h-4 w-4 text-[#D6B66D]" />
+                <Wallet
+                  style={goldColor ? { color: goldColor } : undefined}
+                  className="h-4 w-4 text-[#D6B66D]"
+                />
                 <span>رصيد محفظة المتجر</span>
               </div>
               <div className="mt-1 text-[26px] font-extrabold tabular-nums tracking-tight">
                 {formatMoney(customer.walletBalance)}{' '}
-                <span className="text-[13px] font-semibold text-[#E4C57A]">د.ل</span>
+                <span
+                  style={goldColor ? { color: goldColor } : undefined}
+                  className="text-[13px] font-semibold text-[#E4C57A]"
+                >
+                  د.ل
+                </span>
               </div>
             </div>
-            <div className="h-10 w-10 rounded-xl bg-[#D6B66D]/20 border border-[#D6B66D]/40 flex items-center justify-center text-[#D6B66D]">
+            <div
+              style={goldColor ? { color: goldColor, borderColor: goldColor } : undefined}
+              className="h-10 w-10 rounded-xl bg-[#D6B66D]/20 border border-[#D6B66D]/40 flex items-center justify-center text-[#D6B66D]"
+            >
               <ShieldCheck className="h-5 w-5" />
             </div>
           </div>

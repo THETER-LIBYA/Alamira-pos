@@ -838,6 +838,42 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
     }
   };
 
+  const handlePublishAllMissing = async () => {
+    setBulkBusy(true);
+    try {
+      const res = await posFetch('/api/pos/shop-listings/publish-all', {
+        method: 'POST',
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        createdCount?: number;
+        listings?: ShopAdminListingView[];
+        cloudSynced?: boolean;
+        message?: string;
+      };
+      if (!res.ok || !data.ok) {
+        showToastBanner('error', data.message || 'تعذرت مزامنة الأصناف');
+        return;
+      }
+      if (data.listings) {
+        setListings(data.listings);
+        if (!data.cloudSynced && isSupabaseConfigured) {
+          await pushBrowserShopListings(data.listings.map((v) => v.listing));
+        }
+      }
+      showToastBanner(
+        'success',
+        data.createdCount && data.createdCount > 0
+          ? `تم نشر ومزامنة ${data.createdCount} صنف جديد للمتجر`
+          : 'جميع أصناف المنظومة غير المستبعدة منشورة بالفعل'
+      );
+    } catch {
+      showToastBanner('error', 'تعذر الاتصال بالخادم');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleBulkAction = async (action: 'publish_drafts' | 'hide_out_of_stock') => {
     setBulkBusy(true);
     try {
@@ -1174,6 +1210,15 @@ export const OnlineProductsPanel: React.FC<OnlineProductsPanelProps> = ({
             إخفاء النافد ({stats.outOfStock})
           </button>
         )}
+
+        <button
+          type="button"
+          disabled={bulkBusy}
+          onClick={() => void handlePublishAllMissing()}
+          className="h-10 px-3 rounded-xl bg-[#EEF0FF] border border-[#DCE0FA] text-[#3155F5] text-[12px] font-extrabold whitespace-nowrap disabled:opacity-50"
+        >
+          مزامنة الكل
+        </button>
       </div>
 
       {/* Managed Listings Table (Desktop) + Cards (Mobile) */}

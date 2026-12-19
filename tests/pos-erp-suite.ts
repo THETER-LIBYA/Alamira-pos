@@ -70,6 +70,7 @@ import {
   createPosSessionToken,
   createShopSessionToken,
   createSignedOtpChallengeToken,
+  mergeShopDbFromRemote,
   placeShopOrder,
   readShopDb,
   saveOtpChallenge,
@@ -77,6 +78,7 @@ import {
   updateShopOrderStatusByPos,
   upsertShopCustomerAndLinkPos,
   verifyOtpChallenge,
+  writeShopDb,
 } from '../src/server/shopStore';
 import type { ReturnRecord } from '../src/types/pos';
 
@@ -2544,6 +2546,529 @@ async function main() {
       if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
       else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
 
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 26. Product PATCH Validation & DELETE Orphaned Shop Listing Cleanup
+   * ============================================================================ */
+  await runTest('26. التحقق الصارم من تعديل الصنف (PATCH) وتنظيف عرض المتجر اليتيم عند الحذف (DELETE)', async () => {
+    const posDbPath = path.resolve(process.cwd(), 'data', 'pos-db.json');
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadPos = fs.existsSync(posDbPath);
+    const hadShop = fs.existsSync(shopDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    const app = createPosExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const adminHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+
+      // 1. Create a fresh product & publish it to storefront
+      const createRes = await fetch(`${baseUrl}/api/pos/products`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          name: 'منتج تدقيق حذف',
+          category: 'إكسسوارات',
+          price: 100,
+          costPrice: 60,
+          stock: 8,
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as { id: string; price: number };
+
+      const listRes = await fetch(`${baseUrl}/api/pos/shop-listings`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ productId: created.id, status: 'published' }),
+      });
+      assert.ok(listRes.status === 200 || listRes.status === 201);
+
+      // 2. Reject invalid PATCH payloads (negative price, NaN stock, empty name)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/products/${created.id}`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ price: -5 }),
+          })
+        ).status,
+        400
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/products/${created.id}`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ stock: 'not-a-number' }),
+          })
+        ).status,
+        400
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/products/${created.id}`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ name: '   ' }),
+          })
+        ).status,
+        400
+      );
+
+      // 3. Valid PATCH ignores injected unknown field and truncates stock to int
+      const patchRes = await fetch(`${baseUrl}/api/pos/products/${created.id}`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ price: 115.5, stock: 12.9, injectedHack: true }),
+      });
+      assert.equal(patchRes.status, 200);
+      const patched = (await patchRes.json()) as Record<string, unknown>;
+      assert.equal(patched.price, 115.5);
+      assert.equal(patched.stock, 12);
+      assert.equal('injectedHack' in patched, false);
+
+      // 4. Delete product -> orphaned listing is automatically cleaned up
+      const delRes = await fetch(`${baseUrl}/api/pos/products/${created.id}`, {
+        method: 'DELETE',
+        headers: adminHeaders,
+      });
+      assert.equal(delRes.status, 200);
+
+      const adminListings = (await (
+        await fetch(`${baseUrl}/api/pos/shop-listings`, { headers: adminHeaders })
+      ).json()) as { listings: { listing: { productId: string } }[] };
+      assert.equal(
+        adminListings.listings.some((l) => l.listing.productId === created.id),
+        false
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 27. Shop Config Roundtrip, Dynamic Manifest, Maintenance & Payment Guards
+   * ============================================================================ */
+  await runTest('27. إعدادات تخصيص المتجر والـ Manifest الديناميكي وحظر الصيانة ووسائل الدفع المعطلة', async () => {
+    const posDbPath = path.resolve(process.cwd(), 'data', 'pos-db.json');
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadPos = fs.existsSync(posDbPath);
+    const hadShop = fs.existsSync(shopDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    const app = createPosExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const adminHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+      const saveCfgRes = await fetch(`${baseUrl}/api/pos/shop-config`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          storeNameOverride: 'متجر النخبة التجريبي',
+          primaryColor: '#123456',
+          deepColor: '#0A1B2C',
+          deliveryFee: 20,
+          freeShippingThreshold: 500,
+          enabledPaymentMethods: ['wallet', 'mypay'],
+          isStoreOpen: true,
+        }),
+      });
+      assert.equal(saveCfgRes.status, 200);
+
+      // Verify manifest reflects updated name & colors
+      const manifestRes = await fetch(`${baseUrl}/api/shop/manifest.webmanifest`);
+      assert.equal(manifestRes.status, 200);
+      const manifest = (await manifestRes.json()) as {
+        name: string;
+        theme_color: string;
+        background_color: string;
+      };
+      assert.equal(manifest.name, 'متجر النخبة التجريبي');
+      assert.equal(manifest.theme_color, '#123456');
+      assert.equal(manifest.background_color, '#0A1B2C');
+
+      // Verify catalog reflects delivery settings
+      const catalog = (await (await fetch(`${baseUrl}/api/shop/catalog`)).json()) as {
+        store: {
+          storefrontConfig?: {
+            deliveryFee: number;
+            freeShippingThreshold: number;
+            enabledPaymentMethods: string[];
+          };
+        };
+        products: { id: string }[];
+      };
+      assert.equal(catalog.store.storefrontConfig?.deliveryFee, 20);
+      assert.equal(catalog.store.storefrontConfig?.freeShippingThreshold, 500);
+      assert.equal(catalog.store.storefrontConfig?.enabledPaymentMethods.includes('cod'), false);
+
+      // Create customer session
+      const stateJson = (await (
+        await fetch(`${baseUrl}/api/pos/state`, { headers: adminHeaders })
+      ).json()) as PersistedState;
+      const custRes = upsertShopCustomerAndLinkPos(
+        '218911239988',
+        { ...stateJson, updatedAt: Date.now() },
+        { fullName: 'عميل إعدادات', city: 'طرابلس', isRegistration: true }
+      );
+      assert.equal(custRes.ok, true);
+      if (!custRes.ok) return;
+      const cust = custRes.customer;
+      const shopHeaders = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'AlamiraShop',
+        Authorization: `Bearer ${createShopSessionToken(cust.id)}`,
+      };
+
+      // Disabled COD returns 422
+      const prodId = catalog.products[0]?.id || 'prod-1';
+      const codRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: shopHeaders,
+        body: JSON.stringify({
+          items: [{ productId: prodId, quantity: 1 }],
+          paymentMethod: 'cod',
+          city: 'طرابلس',
+          shippingAddress: 'شارع النصر',
+        }),
+      });
+      assert.equal(codRes.status, 422);
+
+      // Maintenance mode blocks orders with 403
+      await fetch(`${baseUrl}/api/pos/shop-config`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({ isStoreOpen: false, maintenanceMessage: 'صيانة سريعة' }),
+      });
+      const maintRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: shopHeaders,
+        body: JSON.stringify({
+          items: [{ productId: prodId, quantity: 1 }],
+          paymentMethod: 'wallet',
+          city: 'طرابلس',
+          shippingAddress: 'شارع النصر',
+        }),
+      });
+      assert.equal(maintRes.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 28. Strict Order Status Transitions (404 / 409) & COD Stock Deduction
+   * ============================================================================ */
+  await runTest('28. منع انتقالات حالة الطلب غير الصالحة (404/409) وخصم مخزون طلب الدفع عند الاستلام', async () => {
+    const posDbPath = path.resolve(process.cwd(), 'data', 'pos-db.json');
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadPos = fs.existsSync(posDbPath);
+    const hadShop = fs.existsSync(shopDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    const app = createPosExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const adminHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+      // 404 on unknown order
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/shop-orders/nonexistent-ord/status`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ status: 'shipped' }),
+          })
+        ).status,
+        404
+      );
+
+      // Prepare COD & awaiting_payment orders
+      const stateJson = (await (
+        await fetch(`${baseUrl}/api/pos/state`, { headers: adminHeaders })
+      ).json()) as PersistedState;
+      const custRes = upsertShopCustomerAndLinkPos(
+        '218921112299',
+        { ...stateJson, updatedAt: Date.now() },
+        { fullName: 'عميل انتقالات', city: 'مصراتة', isRegistration: true }
+      );
+      assert.equal(custRes.ok, true);
+      if (!custRes.ok) return;
+      const cust = custRes.customer;
+      const prod = stateJson.products.find((p) => p.stock >= 5)!;
+      const shopHeaders = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'AlamiraShop',
+        Authorization: `Bearer ${createShopSessionToken(cust.id)}`,
+      };
+
+      // Place COD order
+      const codOrderRes = await fetch(`${baseUrl}/api/shop/orders`, {
+        method: 'POST',
+        headers: shopHeaders,
+        body: JSON.stringify({
+          items: [{ productId: prod.id, quantity: 2 }],
+          paymentMethod: 'cod',
+          city: 'مصراتة',
+          shippingAddress: 'وسط المدينة',
+        }),
+      });
+      assert.equal(codOrderRes.status, 201);
+      const codOrder = ((await codOrderRes.json()) as { order: { id: string } }).order;
+
+      // Mark COD as delivered -> succeeds & prevents reverting to pending (409)
+      const delivRes = await fetch(`${baseUrl}/api/pos/shop-orders/${codOrder.id}/status`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'delivered' }),
+      });
+      assert.equal(delivRes.status, 200);
+
+      const revertRes = await fetch(`${baseUrl}/api/pos/shop-orders/${codOrder.id}/status`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'pending' }),
+      });
+      assert.equal(revertRes.status, 409);
+
+      // Cancel delivered order -> refunds/returns; then changing cancelled -> shipped must return 409
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/shop-orders/${codOrder.id}/status`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ status: 'cancelled' }),
+          })
+        ).status,
+        200
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/shop-orders/${codOrder.id}/status`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ status: 'shipped' }),
+          })
+        ).status,
+        409
+      );
+
+      // Inject awaiting_payment order -> trying to deliver before payment returns 409
+      const shopDb = readShopDb();
+      shopDb.orders.unshift({
+        ...shopDb.orders[0],
+        id: 'ord-await-test',
+        orderNumber: 'SHOP-9999',
+        paymentMethod: 'mypay',
+        paymentStatus: 'awaiting_payment',
+        fulfillmentStatus: 'awaiting_payment',
+        stockDeducted: false,
+      });
+      writeShopDb(shopDb);
+
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/pos/shop-orders/ord-await-test/status`, {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ status: 'delivered' }),
+          })
+        ).status,
+        409
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 29. Publish-All Idempotency & Bulk Price Tier Checkout Math
+   * ============================================================================ */
+  await runTest('29. مزامنة نشر كل الأصناف (publish-all) ودقة احتساب أسعار الجملة والقطعة الواحدة', async () => {
+    const posDbPath = path.resolve(process.cwd(), 'data', 'pos-db.json');
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadPos = fs.existsSync(posDbPath);
+    const hadShop = fs.existsSync(shopDbPath);
+    const posBackup = hadPos ? fs.readFileSync(posDbPath, 'utf-8') : null;
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    const app = createPosExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const adminHeaders = await loginPosForTest(baseUrl, 'usr-1', '1234');
+
+      // 1. publish-all is idempotent
+      const pub1 = await fetch(`${baseUrl}/api/pos/shop-listings/publish-all`, {
+        method: 'POST',
+        headers: adminHeaders,
+      });
+      assert.equal(pub1.status, 200);
+      const pub2 = (await (
+        await fetch(`${baseUrl}/api/pos/shop-listings/publish-all`, {
+          method: 'POST',
+          headers: adminHeaders,
+        })
+      ).json()) as { ok: boolean; createdCount: number };
+      assert.equal(pub2.ok, true);
+      assert.equal(pub2.createdCount, 0);
+
+      // 2. Single unit charges retail price, qty >= minQty charges tier price
+      const seeded = cloneSeed();
+      seeded.settings.taxEnabled = false;
+      seeded.products = seeded.products.map((p, idx) =>
+        idx === 0
+          ? { ...p, price: 100, stock: 20, priceTiers: [{ minQty: 5, price: 85 }] }
+          : p
+      );
+      const targetProd = seeded.products[0];
+      const seededBridge = { ...seeded, updatedAt: Date.now() };
+      const custRes = upsertShopCustomerAndLinkPos(
+        '218941234567',
+        seededBridge,
+        { fullName: 'عميل جملة', city: 'طرابلس', isRegistration: true }
+      );
+      assert.equal(custRes.ok, true);
+      if (!custRes.ok) return;
+      const cust = custRes.customer;
+      const shopDb = readShopDb();
+      const targetCust = shopDb.customers.find((c) => c.id === cust.id)!;
+      targetCust.walletBalance = 2000;
+      writeShopDb(shopDb);
+
+      const single = placeShopOrder(
+        cust.id,
+        {
+          items: [{ productId: targetProd.id, quantity: 1 }],
+          paymentMethod: 'wallet',
+          city: 'طرابلس',
+          shippingAddress: 'عنوان',
+        },
+        seededBridge
+      );
+      assert.equal(single.ok, true);
+      if (single.ok) {
+        assertClose(single.order.subtotal, 100, 'single unit retail subtotal');
+      }
+
+      const bulk = placeShopOrder(
+        cust.id,
+        {
+          items: [{ productId: targetProd.id, quantity: 5 }],
+          paymentMethod: 'wallet',
+          city: 'طرابلس',
+          shippingAddress: 'عنوان',
+        },
+        seededBridge
+      );
+      assert.equal(bulk.ok, true);
+      if (bulk.ok) {
+        assertClose(bulk.order.subtotal, 425, 'bulk tier 5x85 subtotal');
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (hadPos && posBackup !== null) fs.writeFileSync(posDbPath, posBackup, 'utf-8');
+      else if (!hadPos && fs.existsSync(posDbPath)) fs.unlinkSync(posDbPath);
+      if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
+      else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
+    }
+  });
+
+  /* ============================================================================
+   * 30. Per-Customer Merge Timestamp Guard (No Stale Wallet Overwrite)
+   * ============================================================================ */
+  await runTest('30. حماية رصيد محفظة الزبون الأحدث عند دمج البيانات السحابية', () => {
+    const shopDbPath = path.resolve(process.cwd(), 'data', 'shop-db.json');
+    const hadShop = fs.existsSync(shopDbPath);
+    const shopBackup = hadShop ? fs.readFileSync(shopDbPath, 'utf-8') : null;
+
+    try {
+      const olderTime = 1_700_000_000_000;
+      const newerTime = olderTime + 60_000;
+      const dbState = readShopDb();
+      dbState.customers = [
+        {
+          id: 'scust-merge-test',
+          phone: '218910000111',
+          fullName: 'زبون دمج',
+          city: 'طرابلس',
+          walletBalance: 100,
+          createdAt: olderTime,
+          lastLoginAt: olderTime,
+        },
+      ];
+      dbState.walletTransactions = [];
+      // Bump DB-wide updatedAt (e.g. from an unrelated listing edit)
+      dbState.updatedAt = newerTime + 500_000;
+      writeShopDb(dbState);
+
+      const merged = mergeShopDbFromRemote({
+        customers: [
+          {
+            id: 'scust-merge-test',
+            phone: '218910000111',
+            fullName: 'زبون دمج',
+            city: 'طرابلس',
+            walletBalance: 350,
+            createdAt: olderTime,
+            lastLoginAt: olderTime,
+          },
+        ],
+        walletTransactions: [
+          {
+            id: 'wtx-remote-newer',
+            customerId: 'scust-merge-test',
+            type: 'topup',
+            amount: 250,
+            balanceAfter: 350,
+            reference: 'TOPUP-TEST',
+            note: 'شحن سحابي أحدث',
+            createdAt: newerTime,
+          },
+        ],
+      });
+
+      const mergedCust = merged.customers.find((c) => c.id === 'scust-merge-test')!;
+      assert.equal(mergedCust.walletBalance, 350);
+    } finally {
       if (hadShop && shopBackup !== null) fs.writeFileSync(shopDbPath, shopBackup, 'utf-8');
       else if (!hadShop && fs.existsSync(shopDbPath)) fs.unlinkSync(shopDbPath);
     }

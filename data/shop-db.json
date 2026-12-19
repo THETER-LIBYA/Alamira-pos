@@ -1,0 +1,138 @@
+{
+  "customers": [],
+  "otpChallenges": {},
+  "usedOtpJtis": {},
+  "otpStatelessFailures": {},
+  "walletTopups": [],
+  "walletTransactions": [],
+  "orders": [],
+  "listings": [],
+  "excludedProductIds": [],
+  "listingsInitialized": false,
+  "nextOrderSeq": 1001,
+  "storefrontConfig": {
+    "storeNameOverride": "",
+    "brandBadgeText": "للهاتف النقال",
+    "storeSubtitleOverride": "",
+    "logoUrl": "",
+    "announcementEnabled": false,
+    "announcementText": "توصيل سريع لجميع المدن الليبية مع إمكانية المعاينة عند الاستلام",
+    "announcementBgColor": "#002A1B",
+    "themePreset": "emerald_gold",
+    "primaryColor": "#003D26",
+    "deepColor": "#002A1B",
+    "accentColor": "#087A43",
+    "goldColor": "#D6B66D",
+    "backgroundColor": "#F5F7F8",
+    "heroSlides": [
+      {
+        "id": "slide-1",
+        "badge": "عروض حصرية",
+        "titleTop": "أحدث الهواتف",
+        "titleGold": "بأفضل الأسعار",
+        "ctaLabel": "تسوق الآن",
+        "image": "",
+        "filterKeyword": "",
+        "enabled": true
+      },
+      {
+        "id": "slide-2",
+        "badge": "تشكيلة مميزة",
+        "titleTop": "سماعات أصلية",
+        "titleGold": "بصوت نقي وعزل فائق",
+        "ctaLabel": "تسوق الآن",
+        "image": "",
+        "filterKeyword": "سماع",
+        "enabled": true
+      },
+      {
+        "id": "slide-3",
+        "badge": "جودة مضمونة",
+        "titleTop": "ساعات وإكسسوارات",
+        "titleGold": "تواكب يومك بثقة",
+        "ctaLabel": "تسوق الآن",
+        "image": "",
+        "filterKeyword": "إلكترون",
+        "enabled": true
+      }
+    ],
+    "promoBannerEnabled": true,
+    "promoBannerTitle": "خصومات مميزة",
+    "promoBannerSubtitle": "على مجموعة مختارة من المنتجات",
+    "promoBannerCta": "استعرض العروض",
+    "showQuickServices": true,
+    "quickServices": [
+      {
+        "key": "categories",
+        "label": "جميع الأقسام",
+        "enabled": true
+      },
+      {
+        "key": "wallet",
+        "label": "محفظتي",
+        "enabled": true
+      },
+      {
+        "key": "deals",
+        "label": "عروض وخدمات",
+        "enabled": true
+      },
+      {
+        "key": "warranty",
+        "label": "ضمان المنتجات",
+        "enabled": true
+      },
+      {
+        "key": "support",
+        "label": "خدمات الزبائن",
+        "enabled": true
+      }
+    ],
+    "catalogSectionTitle": "أحدث المنتجات",
+    "initialGridCount": 8,
+    "defaultSortMode": "featured",
+    "hideOutOfStock": false,
+    "showStockBadge": false,
+    "categoryOrder": [],
+    "hiddenCategories": [],
+    "warrantyTitle": "ضمان المنتجات والجودة",
+    "warrantyItems": [
+      {
+        "title": "فحص وضمان الجودة الأصلية",
+        "body": "جميع الهواتف والإكسسوارات أصلية ومفحوصة قبل التسليم مع إمكانية المعاينة عند الاستلام."
+      },
+      {
+        "title": "توصيل آمن لجميع المدن الليبية",
+        "body": "تغليف محكم وشحن سريع مع ربط مباشر لفواتير المتجر وحالة الطلب."
+      }
+    ],
+    "supportPhone": "",
+    "supportWhatsapp": "",
+    "supportHours": "يومياً من 10:00 صباحاً حتى 10:00 مساءً",
+    "deliveryFee": 0,
+    "freeShippingThreshold": 0,
+    "estimatedDeliveryText": "التوصيل خلال 24 - 48 ساعة داخل المدن الرئيسية",
+    "enabledCities": [
+      "طرابلس",
+      "بنغازي",
+      "مصراتة",
+      "الزاوية",
+      "زليتن",
+      "الخمس",
+      "سبها",
+      "البيضاء",
+      "درنة",
+      "صبراتة",
+      "غريان"
+    ],
+    "enabledPaymentMethods": [
+      "wallet",
+      "mypay",
+      "cod"
+    ],
+    "isStoreOpen": true,
+    "maintenanceMessage": "المتجر مغلق مؤقتاً للتحديث والجرد، نعود للعمل قريباً.",
+    "updatedAt": 0
+  },
+  "updatedAt": 1797677228375
+}

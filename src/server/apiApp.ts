@@ -90,6 +90,8 @@ import {
   placeShopOrder,
   publishAllMissingPosListings,
   readShopDb,
+  refundOrderOnStockFailure,
+  removeShopListingForDeletedProduct,
   saveOtpChallenge,
   searchPosProductsForShop,
   settleShopOrderPaymentIdempotent,
@@ -104,6 +106,7 @@ import {
   verifyShopSessionToken,
   verifySignedOtpChallengeToken,
   WalletTopupRecord,
+  writeShopDb,
 } from './shopStore';
 import { analyzeProductBoxWithGemini } from './smartProductAnalyzer';
 import { getShopBasePath, normalizeHostname } from '../utils/domainRouting';
@@ -1564,12 +1567,82 @@ export function createPosExpressApp(): express.Express {
     if (!actingUser) return;
 
     const { id } = req.params;
+    const raw = (req.body || {}) as Record<string, unknown>;
+    const patch: Partial<Product> = {};
+    const parseNonNegNum = (v: unknown): number | null => {
+      const n = typeof v === 'number' ? v : Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+
+    if (typeof raw.name === 'string') {
+      const trimmed = raw.name.trim();
+      if (!trimmed) {
+        res.status(400).json({ error: 'اسم الصنف لا يمكن أن يكون فارغاً' });
+        return;
+      }
+      patch.name = trimmed;
+    }
+    if (typeof raw.category === 'string') patch.category = raw.category.trim() || 'عام';
+    if (typeof raw.company === 'string') patch.company = raw.company.trim() || undefined;
+    if (typeof raw.sku === 'string') patch.sku = raw.sku.trim();
+    if (typeof raw.barcode === 'string') patch.barcode = raw.barcode.trim();
+    if (typeof raw.location === 'string') patch.location = raw.location.trim() || undefined;
+    if (typeof raw.expiryDate === 'string') patch.expiryDate = raw.expiryDate.trim() || undefined;
+    if (typeof raw.image === 'string') patch.image = raw.image.trim() || undefined;
+    if (raw.itemType === 'goods' || raw.itemType === 'service') patch.itemType = raw.itemType;
+    if (typeof raw.hidden === 'boolean') patch.hidden = raw.hidden;
+    if (typeof raw.isShortcut === 'boolean') patch.isShortcut = raw.isShortcut;
+    if (Array.isArray(raw.extraBarcodes)) {
+      patch.extraBarcodes = raw.extraBarcodes
+        .filter((b): b is string => typeof b === 'string' && b.trim().length > 0)
+        .map((b) => b.trim());
+    }
+    if (Array.isArray(raw.priceTiers)) {
+      patch.priceTiers = raw.priceTiers
+        .filter(
+          (t): t is { minQty: number; price: number } =>
+            Boolean(t) &&
+            typeof t === 'object' &&
+            Number.isFinite(Number((t as { minQty?: unknown }).minQty)) &&
+            Number((t as { minQty?: unknown }).minQty) > 0 &&
+            Number.isFinite(Number((t as { price?: unknown }).price)) &&
+            Number((t as { price?: unknown }).price) >= 0
+        )
+        .map((t) => ({
+          minQty: Math.trunc(Number(t.minQty)),
+          price: Number(Number(t.price).toFixed(2)),
+        }));
+    }
+
+    const numericChecks: Array<['price' | 'costPrice' | 'stock' | 'wholesalePrice' | 'minPrice' | 'lastCost' | 'avgCost', boolean]> = [
+      ['price', false],
+      ['costPrice', false],
+      ['stock', true],
+      ['wholesalePrice', false],
+      ['minPrice', false],
+      ['lastCost', false],
+      ['avgCost', false],
+    ];
+    for (const [key, isInt] of numericChecks) {
+      if (raw[key] === undefined) continue;
+      if (raw[key] === null && (key === 'wholesalePrice' || key === 'minPrice' || key === 'lastCost' || key === 'avgCost')) {
+        patch[key] = undefined;
+        continue;
+      }
+      const parsed = parseNonNegNum(raw[key]);
+      if (parsed === null) {
+        res.status(400).json({ error: `قيمة غير صالحة للحقل ${key}` });
+        return;
+      }
+      patch[key] = isInt ? Math.trunc(parsed) : Number(parsed.toFixed(2));
+    }
+
     const updated = await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
       const idx = prev.products.findIndex((p) => p.id === id);
       if (idx < 0) return null;
       const nextProducts = prev.products.map((p) =>
-        p.id === id ? { ...p, ...req.body, id } : p
+        p.id === id ? { ...p, ...patch, id } : p
       );
       db = { ...prev, products: nextProducts, updatedAt: Date.now() };
       writeDatabase(db);
@@ -1598,13 +1671,18 @@ export function createPosExpressApp(): express.Express {
     const { id } = req.params;
     await withStoreMutationLock(async () => {
       const prev = await pullPosDbWithSupabase(readDatabase());
+      await pullShopDbWithSupabase(true);
       db = {
         ...prev,
         products: prev.products.filter((p) => p.id !== id),
         updatedAt: Date.now(),
       };
       writeDatabase(db);
+      const removedListingId = removeShopListingForDeletedProduct(id);
       await flushPosOnlyToSupabase(prev, db);
+      if (removedListingId) {
+        await deleteShopListingFromSupabase(removedListingId);
+      }
     });
     res.json({ ok: true });
   });
@@ -2049,7 +2127,9 @@ export function createPosExpressApp(): express.Express {
    * Online Storefront (/shop), Resala SMS/OTP & MyPay Wallet Integration
    * ========================================================================== */
 
-  app.get('/api/shop/manifest.webmanifest', (req, res) => {
+  app.get('/api/shop/manifest.webmanifest', async (req, res) => {
+    db = await pullPosDbWithSupabase(readDatabase());
+    await pullShopDbWithSupabase(true);
     const reqHost = normalizeHostname(
       (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host
     );
@@ -2173,7 +2253,7 @@ export function createPosExpressApp(): express.Express {
 
     await withStoreMutationLock(async () => {
       saveOtpChallenge(normalized, resalaRes.data.pin, resalaRes.data.id);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
     });
     const otpCookieToken = createSignedOtpChallengeToken(normalized, resalaRes.data.pin);
     setShopOtpCookie(req, res, otpCookieToken);
@@ -2337,7 +2417,7 @@ export function createPosExpressApp(): express.Express {
       if (!customer) return null;
       const cfg = getMyPayConfig();
       const pending = createPendingTopup(customer, numAmount, chosenGateway, cfg.env);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
       return { customer, pending };
     });
 
@@ -2360,7 +2440,7 @@ export function createPosExpressApp(): express.Express {
     if (!paymentRes.ok) {
       await withStoreMutationLock(async () => {
         settleWalletTopupIdempotent({ custom: prep.pending.custom }, 'failed');
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
       res.status(paymentRes.code >= 400 ? paymentRes.code : 502).json({
         ok: false,
@@ -2372,7 +2452,7 @@ export function createPosExpressApp(): express.Express {
 
     await withStoreMutationLock(async () => {
       attachTopupPaymentSession(prep.pending.id, paymentRes.data.token, paymentRes.data.paymentUrl);
-      await flushMirrorToSupabase(db, db);
+      await flushMirrorToSupabase(db, db, { syncPos: false });
     });
 
     res.json({
@@ -2448,7 +2528,7 @@ export function createPosExpressApp(): express.Express {
             verifiedAmount,
           }
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
         return s;
       });
 
@@ -2472,7 +2552,7 @@ export function createPosExpressApp(): express.Express {
           { custom: statusRes.data.custom || ownedRec.custom, token: statusRes.data.token || token },
           st
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
     }
 
@@ -2506,7 +2586,7 @@ export function createPosExpressApp(): express.Express {
         : 'cod';
 
     const orderPlacement = await withStoreMutationLock(async () => {
-      await pullShopDbWithSupabase(true);
+      const prevShopSnapshot = structuredClone(await pullShopDbWithSupabase(true));
       db = await pullPosDbWithSupabase(readDatabase());
       const prevDbSnapshot = structuredClone(db);
 
@@ -2534,9 +2614,10 @@ export function createPosExpressApp(): express.Express {
           'deduct'
         );
         if (!rpcCheck.ok) {
-          // Roll back local mutation if distributed DB stock ran out
+          // Roll back both POS and Shop mutations if distributed DB stock ran out
           db = prevDbSnapshot;
           writeDatabase(db);
+          writeShopDb(prevShopSnapshot);
           return { ok: false as const, status: 409, error: rpcCheck.error };
         }
       }
@@ -2544,7 +2625,7 @@ export function createPosExpressApp(): express.Express {
       if (placed.posMutated) {
         writeDatabase(db);
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+      await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: placed.posMutated });
       return placed;
     });
 
@@ -2572,12 +2653,16 @@ export function createPosExpressApp(): express.Express {
       if (!mypayRes.ok) {
         await withStoreMutationLock(async () => {
           db = await pullPosDbWithSupabase(readDatabase());
-          settleShopOrderPaymentIdempotent(
+          const prevDbSnapshot = structuredClone(db);
+          const settled = settleShopOrderPaymentIdempotent(
             { custom: orderPlacement.order.mypayCustom || orderPlacement.order.id },
             'failed',
             db
           );
-          await flushMirrorToSupabase(db, db);
+          if (settled.posMutated) {
+            writeDatabase(db);
+          }
+          await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: settled.posMutated });
         });
         res.status(mypayRes.code >= 400 ? mypayRes.code : 502).json({
           ok: false,
@@ -2589,7 +2674,7 @@ export function createPosExpressApp(): express.Express {
 
       await withStoreMutationLock(async () => {
         attachOrderMyPaySession(orderPlacement.order.id, mypayRes.data.token);
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       });
 
       res.status(201).json({
@@ -2693,15 +2778,27 @@ export function createPosExpressApp(): express.Express {
           { verifiedAmount }
         );
         if (s.posMutated && s.order?.stockDeducted) {
-          await applySupabaseAtomicStockBatch(
+          const rpcCheck = await applySupabaseAtomicStockBatch(
             s.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
             'deduct'
           );
+          if (!rpcCheck.ok) {
+            db = prevDbSnapshot;
+            writeDatabase(db);
+            const refundedOrder = refundOrderOnStockFailure(s.order.id, rpcCheck.error);
+            await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: false });
+            return {
+              settled: false,
+              posMutated: false,
+              order: refundedOrder ?? s.order,
+              error: 'نفدت الكمية أثناء تأكيد الدفع؛ تم تحويل قيمة الطلب تلقائياً إلى رصيد محفظتك.',
+            };
+          }
         }
         if (s.posMutated) {
           writeDatabase(db);
         }
-        await flushMirrorToSupabase(prevDbSnapshot, db);
+        await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: s.posMutated });
         return s;
       });
 
@@ -2786,17 +2883,30 @@ export function createPosExpressApp(): express.Express {
             verifiedAmount,
           }
         );
-        await flushMirrorToSupabase(db, db);
+        await flushMirrorToSupabase(db, db, { syncPos: false });
       } else if (custom.startsWith('ORD-')) {
         db = await pullPosDbWithSupabase(readDatabase());
         const prevDbSnapshot = structuredClone(db);
         const settled = settleShopOrderPaymentIdempotent({ custom, token }, outcome, db, {
           verifiedAmount,
         });
+        if (settled.posMutated && settled.order?.stockDeducted) {
+          const rpcCheck = await applySupabaseAtomicStockBatch(
+            settled.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+            'deduct'
+          );
+          if (!rpcCheck.ok) {
+            db = prevDbSnapshot;
+            writeDatabase(db);
+            refundOrderOnStockFailure(settled.order.id, rpcCheck.error);
+            await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: false });
+            return;
+          }
+        }
         if (settled.posMutated) {
           writeDatabase(db);
         }
-        await flushMirrorToSupabase(prevDbSnapshot, db);
+        await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: settled.posMutated });
       }
     });
 
@@ -2847,16 +2957,26 @@ export function createPosExpressApp(): express.Express {
           r.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
           'restore'
         );
+      } else if (r.stockJustDeducted) {
+        const rpcCheck = await applySupabaseAtomicStockBatch(
+          r.order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+          'deduct'
+        );
+        if (!rpcCheck.ok) {
+          db = prevDbSnapshot;
+          writeDatabase(db);
+          return { ok: false as const, status: 409, error: rpcCheck.error };
+        }
       }
       if (r.posMutated) {
         writeDatabase(db);
       }
-      await flushMirrorToSupabase(prevDbSnapshot, db);
+      await flushMirrorToSupabase(prevDbSnapshot, db, { syncPos: r.posMutated });
       return r;
     });
 
     if (!result.ok) {
-      res.status(404).json({ ok: false, message: result.error });
+      res.status(result.status || 409).json({ ok: false, message: result.error });
       return;
     }
     res.json({ ok: true, order: result.order });

@@ -209,6 +209,7 @@ export const ShopStorefront: React.FC = () => {
   const catalogGridRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const userChangedSortRef = useRef(false);
+  const userPickedCityRef = useRef(false);
 
   const cfg = useMemo(
     () => sanitizeStorefrontConfig(storeMeta.storefrontConfig),
@@ -422,7 +423,9 @@ export const ShopStorefront: React.FC = () => {
       };
       if (data.ok && data.customer) {
         setCustomer(data.customer);
-        setCheckoutCity((prev) => prev || data.customer!.city || 'طرابلس');
+        if (!userPickedCityRef.current && data.customer.city) {
+          setCheckoutCity(data.customer.city);
+        }
         setWalletTransactions(data.walletTransactions ?? []);
         setOrders(data.orders ?? []);
         return data.customer;
@@ -485,7 +488,11 @@ export const ShopStorefront: React.FC = () => {
             headers: reconcileHeaders,
             body: JSON.stringify({ custom, token }),
           });
-          const result = (await res.json()) as { ok?: boolean; status?: string };
+          const result = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            status?: string;
+            message?: string;
+          };
           if (res.ok && result.ok && result.status === 'success') {
             await Promise.all([loadCatalogAndConfig(), loadAuthenticatedProfile()]);
             if (kind === 'order') {
@@ -496,8 +503,17 @@ export const ShopStorefront: React.FC = () => {
               setWalletModalOpen(true);
               showBanner('تم شحن رصيد محفظتك بنجاح عبر MyPay!', 'success');
             }
+          } else if (!res.ok) {
+            await Promise.all([loadCatalogAndConfig(), loadAuthenticatedProfile()]);
+            showBanner(
+              result.message || 'تعذر تأكيد الدفع الإلكتروني حالياً، يرجى مراجعة قائمة طلباتك.',
+              'error'
+            );
           } else {
-            showBanner('بانتظار تأكيد الدفع النهائي من بوابة MyPay.', 'info');
+            showBanner(
+              result.message || 'بانتظار تأكيد الدفع النهائي من بوابة MyPay.',
+              'info'
+            );
           }
         } catch {
           showBanner('حدث خطأ أثناء التحقق من عملية الدفع، يمكنك التحقق من قائمة طلباتك.', 'error');
@@ -830,12 +846,11 @@ export const ShopStorefront: React.FC = () => {
       .filter((t) => t.price < product.price && t.price > 0)
       .sort((a, b) => a.price - b.price);
     const bestDealTier = lowerTiers[0] ?? null;
-    const displayPrice = bestDealTier ? bestDealTier.price : product.price;
-    const explicitCompare =
+    const displayPrice = product.price;
+    const strikePrice =
       product.compareAtPrice && product.compareAtPrice > displayPrice
         ? product.compareAtPrice
         : null;
-    const strikePrice = explicitCompare ?? (bestDealTier ? product.price : null);
     const discountPct =
       strikePrice && strikePrice > displayPrice
         ? Math.round(((strikePrice - displayPrice) / strikePrice) * 100)
@@ -974,6 +989,11 @@ export const ShopStorefront: React.FC = () => {
                 </span>
               )}
             </div>
+            {bestDealTier && (
+              <div className="text-[10.5px] font-bold text-[#9A7421] bg-[#FAF5E8] border border-[#E8D5A7]/70 rounded-full px-2 py-0.5 tabular-nums">
+                جملة {bestDealTier.minQty}+: {formatMoney(bestDealTier.price)} د.ل
+              </div>
+            )}
           </div>
         </div>
 
@@ -1314,11 +1334,17 @@ export const ShopStorefront: React.FC = () => {
                   whileTap={{ scale: 0.95 }}
                   onClick={() => {
                     if (activeSlide.filterKeyword) {
-                      const matchedCat = categories.find((c) =>
-                        c.includes(activeSlide.filterKeyword!)
-                      );
-                      scrollToCatalog(matchedCat || 'الكل');
+                      const kw = activeSlide.filterKeyword.trim();
+                      const matchedCat = categories.find((c) => c.includes(kw));
+                      if (matchedCat) {
+                        setSearchQuery('');
+                        scrollToCatalog(matchedCat);
+                      } else {
+                        setSearchQuery(kw);
+                        scrollToCatalog('الكل');
+                      }
                     } else {
+                      setSearchQuery('');
                       scrollToCatalog('الكل');
                     }
                   }}
@@ -1478,8 +1504,13 @@ export const ShopStorefront: React.FC = () => {
                   const handleSvcClick = () => {
                     if (svc.key === 'categories') {
                       setActiveBottomTab('categories');
-                      setShowCategoriesBar((v) => !v);
-                      scrollToCatalog(selectedCategory, { showCategories: true });
+                      setShowCategoriesBar((v) => {
+                        const next = !v;
+                        if (next) {
+                          scrollToCatalog(selectedCategory, { showCategories: true });
+                        }
+                        return next;
+                      });
                     } else if (svc.key === 'wallet') {
                       if (customer) setWalletModalOpen(true);
                       else setAuthModalOpen('login');
@@ -2050,9 +2081,21 @@ export const ShopStorefront: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-[440px] h-full bg-white shadow-2xl flex flex-col overflow-hidden"
             >
-              <div className="px-5 py-4 bg-gradient-to-l from-[#002A1B] to-[#003D26] text-white flex items-center justify-between">
+              <div
+                style={
+                  isCustomTheme
+                    ? {
+                        background: `linear-gradient(to left, ${cfg.deepColor}, ${cfg.primaryColor})`,
+                      }
+                    : undefined
+                }
+                className="px-5 py-4 bg-gradient-to-l from-[#002A1B] to-[#003D26] text-white flex items-center justify-between"
+              >
                 <div className="flex items-center gap-2">
-                  <ShoppingCart className="h-5 w-5 text-[#D6B66D]" />
+                  <ShoppingCart
+                    style={isCustomTheme ? { color: cfg.goldColor } : undefined}
+                    className="h-5 w-5 text-[#D6B66D]"
+                  />
                   <h3 className="text-[16px] font-extrabold">
                     سلة المشتريات <span className="tabular-nums">({cartCount})</span>
                   </h3>
@@ -2163,7 +2206,10 @@ export const ShopStorefront: React.FC = () => {
                             </label>
                             <select
                               value={checkoutCity}
-                              onChange={(e) => setCheckoutCity(e.target.value)}
+                              onChange={(e) => {
+                                userPickedCityRef.current = true;
+                                setCheckoutCity(e.target.value);
+                              }}
                               className="w-full h-9 rounded-xl border border-[#D1D5DB] bg-white px-2.5 text-[12.5px] font-semibold"
                             >
                               {citiesList.map((c) => (
@@ -2411,6 +2457,10 @@ export const ShopStorefront: React.FC = () => {
           initialMode={authModalOpen}
           cities={citiesList}
           storeName={storeMeta.storeName}
+          logoUrl={cfg.logoUrl || undefined}
+          primaryColor={isCustomTheme ? cfg.primaryColor : undefined}
+          deepColor={isCustomTheme ? cfg.deepColor : undefined}
+          goldColor={isCustomTheme ? cfg.goldColor : undefined}
           onAuthenticated={({
             sessionToken: tok,
             customer: c,
@@ -2422,7 +2472,9 @@ export const ShopStorefront: React.FC = () => {
             setCustomer(c);
             setWalletTransactions(tx);
             setOrders(ord);
-            setCheckoutCity((prev) => prev || c.city || citiesList[0] || 'طرابلس');
+            if (!userPickedCityRef.current && c.city) {
+              setCheckoutCity(c.city);
+            }
             setAuthModalOpen(null);
             showBanner(
               isNew
@@ -2441,6 +2493,9 @@ export const ShopStorefront: React.FC = () => {
           transactions={walletTransactions}
           gateways={gateways}
           sessionToken={sessionToken}
+          primaryColor={isCustomTheme ? cfg.primaryColor : undefined}
+          deepColor={isCustomTheme ? cfg.deepColor : undefined}
+          goldColor={isCustomTheme ? cfg.goldColor : undefined}
           onLogout={handleLogoutCustomer}
           onClose={() => setWalletModalOpen(false)}
         />

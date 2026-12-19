@@ -287,11 +287,28 @@ export function mergeShopDbFromRemote(remote: {
 }): ShopDatabaseState {
   const local = readShopDb();
 
+  const localLatestTxByCustomer = new Map<string, number>();
+  for (const t of local.walletTransactions) {
+    const cur = localLatestTxByCustomer.get(t.customerId) || 0;
+    if (t.createdAt > cur) localLatestTxByCustomer.set(t.customerId, t.createdAt);
+  }
+  const remoteLatestTxByCustomer = new Map<string, number>();
+  for (const t of remote.walletTransactions || []) {
+    const cur = remoteLatestTxByCustomer.get(t.customerId) || 0;
+    if (t.createdAt > cur) remoteLatestTxByCustomer.set(t.customerId, t.createdAt);
+  }
+
   const custMap = new Map<string, ShopCustomerProfile>();
   for (const c of remote.customers || []) custMap.set(c.id, c);
   for (const c of local.customers) {
     const prev = custMap.get(c.id);
-    if (!prev || local.updatedAt >= prev.lastLoginAt) {
+    if (!prev) {
+      custMap.set(c.id, c);
+      continue;
+    }
+    const localTs = Math.max(c.lastLoginAt || 0, localLatestTxByCustomer.get(c.id) || 0);
+    const remoteTs = Math.max(prev.lastLoginAt || 0, remoteLatestTxByCustomer.get(c.id) || 0);
+    if (localTs >= remoteTs) {
       custMap.set(c.id, c);
     }
   }
@@ -802,6 +819,17 @@ export function deleteShopListingById(
   shopDb.listingsInitialized = true;
   writeShopDb(shopDb);
   return { ok: true, deletedId: listingId, productId: target.productId };
+}
+
+export function removeShopListingForDeletedProduct(productId: string): string | null {
+  const shopDb = readShopDb();
+  const target = shopDb.listings.find((l) => l.productId === productId);
+  const hadExcluded = (shopDb.excludedProductIds || []).includes(productId);
+  if (!target && !hadExcluded) return null;
+  shopDb.listings = shopDb.listings.filter((l) => l.productId !== productId);
+  shopDb.excludedProductIds = (shopDb.excludedProductIds || []).filter((id) => id !== productId);
+  writeShopDb(shopDb);
+  return target ? target.id : null;
 }
 
 /* ============================================================================
@@ -1783,31 +1811,91 @@ export function settleShopOrderPaymentIdempotent(
   return { settled: true, posMutated: true, order };
 }
 
+export function refundOrderOnStockFailure(
+  orderId: string,
+  reason: string
+): ShopOrder | null {
+  const shopDb = readShopDb();
+  const order = shopDb.orders.find((o) => o.id === orderId);
+  if (!order) return null;
+
+  order.stockDeducted = false;
+  order.fulfillmentStatus = 'cancelled';
+  order.updatedAt = Date.now();
+  order.notes = order.notes ? `${order.notes} | ${reason}` : reason;
+
+  if (
+    order.paymentStatus === 'paid' &&
+    (order.paymentMethod === 'wallet' || order.paymentMethod === 'mypay')
+  ) {
+    const cust = shopDb.customers.find((c) => c.id === order.customerId);
+    if (cust) {
+      cust.walletBalance = round2(cust.walletBalance + order.grandTotal);
+      order.paymentStatus = 'refunded';
+      shopDb.walletTransactions.unshift({
+        id: `wtx-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        customerId: cust.id,
+        type: 'order_refund',
+        amount: order.grandTotal,
+        balanceAfter: cust.walletBalance,
+        reference: order.orderNumber,
+        gateway: 'wallet',
+        note: `استرداد تلقائي للطلب ${order.orderNumber} بسبب نفاد المخزون`,
+        createdAt: Date.now(),
+      });
+    }
+  } else if (order.paymentStatus === 'awaiting_payment') {
+    order.paymentStatus = 'unpaid';
+  }
+
+  writeShopDb(shopDb);
+  return order;
+}
+
 export function updateShopOrderStatusByPos(
   orderId: string,
   nextStatus: ShopOrderFulfillmentStatus,
   posDb: PosDatabaseBridge
-): { ok: true; order: ShopOrder; posMutated: boolean } | { ok: false; error: string } {
+):
+  | { ok: true; order: ShopOrder; posMutated: boolean; stockJustDeducted: boolean }
+  | { ok: false; status: number; error: string } {
   const shopDb = readShopDb();
   const order = shopDb.orders.find((o) => o.id === orderId);
   if (!order) {
-    return { ok: false, error: 'الطلب غير موجود' };
+    return { ok: false, status: 404, error: 'الطلب غير موجود' };
   }
 
   if (order.fulfillmentStatus === 'cancelled') {
-    return { ok: false, error: 'لا يمكن تعديل حالة طلب ملغي مسبقاً' };
+    return { ok: false, status: 409, error: 'لا يمكن تعديل حالة طلب ملغي مسبقاً' };
+  }
+
+  if (order.fulfillmentStatus === 'awaiting_payment' && nextStatus !== 'cancelled' && nextStatus !== 'awaiting_payment') {
+    return { ok: false, status: 409, error: 'لا يمكن تجهيز أو شحن طلب لم يتم تأكيد دفعه بعد' };
+  }
+
+  if (
+    order.fulfillmentStatus === 'delivered' &&
+    nextStatus !== 'delivered' &&
+    nextStatus !== 'cancelled'
+  ) {
+    return { ok: false, status: 409, error: 'لا يمكن إرجاع حالة طلب تم تسليمه مسبقاً' };
   }
 
   let posMutated = false;
+  let stockJustDeducted = false;
 
   if (nextStatus === 'delivered' && order.paymentMethod === 'cod' && order.paymentStatus === 'unpaid') {
+    const needsStockDeduct = !order.stockDeducted;
     order.paymentStatus = 'paid';
     syncConfirmedOrderIntoPos(order, posDb, {
-      deductStock: !order.stockDeducted,
+      deductStock: needsStockDeduct,
       createCompletedInvoice: true,
       notifTitle: `تحصيل طلب المتجر ${order.orderNumber}`,
       notifMsg: `تم تسليم الطلب وتحصيل ${order.grandTotal.toFixed(2)} د.ل وإصدار الفاتورة.`,
     });
+    if (needsStockDeduct && order.stockDeducted) {
+      stockJustDeducted = true;
+    }
     posMutated = true;
   }
 
@@ -1902,5 +1990,5 @@ export function updateShopOrderStatusByPos(
   order.updatedAt = Date.now();
   writeShopDb(shopDb);
 
-  return { ok: true, order, posMutated };
+  return { ok: true, order, posMutated, stockJustDeducted };
 }
